@@ -109,6 +109,11 @@ export interface Player {
   isFranchiseStar?: boolean;
   onTradeBlock?: boolean;
   preferredRole?: 'SP' | 'RP' | 'CL';
+  fame?: number; // 0..100 인기도/유명도
+  condition?: number; // 0..100 컨디션
+  favorite?: boolean; // 즐겨찾기
+  primaryPosition?: BatterPosition; // 원래 주포지션
+  secondaryPositions?: BatterPosition[]; // 멀티포지션(부포지션)
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout';

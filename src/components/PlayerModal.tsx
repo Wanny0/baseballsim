@@ -1,7 +1,7 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { getPlayerBattingMetrics, getPlayerPitchingMetrics } from '../sim/engine';
-import { X, ArrowLeftRight } from 'lucide-react';
+import { getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics } from '../sim/engine';
+import { X, ArrowLeftRight, Star } from 'lucide-react';
 
 interface Props {
   player: Player;
@@ -9,6 +9,7 @@ interface Props {
   isUserPlayer?: boolean;
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
+  onToggleFavorite?: (playerId: string) => void;
 }
 
 export const PlayerModal: React.FC<Props> = ({
@@ -17,11 +18,13 @@ export const PlayerModal: React.FC<Props> = ({
   isUserPlayer,
   onClose,
   onToggleTradeBlock,
+  onToggleFavorite,
 }) => {
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);
   const pCareer = getPlayerPitchingMetrics(player.careerStats);
+  const def = getEffectiveDefense(player);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
@@ -31,22 +34,57 @@ export const PlayerModal: React.FC<Props> = ({
       >
         <div className="flex items-start justify-between">
           <div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
                 {player.preferredRole ?? player.position}
               </span>
+              {!player.isPitcher && player.secondaryPositions && player.secondaryPositions.length > 0 && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                  부포지션: {player.secondaryPositions.join('/')}
+                </span>
+              )}
               {player.isForeign && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>}
               {player.onTradeBlock && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">트레이드 블록</span>}
             </div>
-            <h3 className="text-xl font-bold mt-1">{player.name}</h3>
+            <h3 className="text-xl font-bold mt-1 flex items-center gap-1.5">
+              {player.name}
+              {onToggleFavorite && (
+                <button
+                  onClick={() => onToggleFavorite(player.id)}
+                  className={player.favorite ? 'text-amber-300' : 'text-slate-600 hover:text-amber-300'}
+                >
+                  <Star className={`w-4 h-4 ${player.favorite ? 'fill-current' : ''}`} />
+                </button>
+              )}
+            </h3>
             <p className="text-xs text-slate-400">
-              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · {player.salary}억 ({player.contractYears}년)
+              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 잠재력 <b className="text-amber-300">{player.potential}</b> · {player.salary}억 ({player.contractYears}년)
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-full bg-slate-800 text-slate-300">
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Status Bar: Fame, Condition, Morale, Fatigue */}
+        <section className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-2">
+            <div className="text-[10px] text-slate-400">유명도</div>
+            <b className="text-amber-300">{player.fame ?? 30}</b>
+          </div>
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-2">
+            <div className="text-[10px] text-slate-400">컨디션</div>
+            <b className="text-emerald-300">{Math.round(player.condition ?? 70)}</b>
+          </div>
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-2">
+            <div className="text-[10px] text-slate-400">사기</div>
+            <b className="text-sky-300">{Math.round(player.morale)}</b>
+          </div>
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-2">
+            <div className="text-[10px] text-slate-400">피로도</div>
+            <b className={player.fatigue > 70 ? 'text-rose-400' : 'text-slate-200'}>{Math.round(player.fatigue)}%</b>
+          </div>
+        </section>
 
         {/* Ratings */}
         <section className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
@@ -64,7 +102,12 @@ export const PlayerModal: React.FC<Props> = ({
               <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">파워</div><b>{player.batter.power}</b></div>
               <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">선구</div><b>{player.batter.eye}</b></div>
               <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">주력</div><b>{player.batter.speed}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">수비</div><b>{player.batter.defense}</b></div>
+              <div className="bg-slate-900 rounded-lg p-2">
+                <div className="text-[10px] text-slate-400">수비</div>
+                <b className={def.kind !== 'primary' ? 'text-amber-300' : ''}>
+                  {def.kind === 'primary' ? def.base : `${def.base}(${def.effective})`}
+                </b>
+              </div>
             </div>
           ) : null}
           <div className="grid grid-cols-3 gap-2 text-center text-[11px] mt-2">

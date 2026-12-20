@@ -190,6 +190,27 @@ export function generatePlayer(opts: {
   const upside = age <= 24 ? randInt(5, 22) : age <= 28 ? randInt(1, 8) : 0;
   player.potential = clamp(player.overall + upside, player.overall, 93);
   player.salary = opts.salary ?? calcSuggestedSalary(player.overall, age, isForeign);
+  player.fame = clamp(Math.round((player.overall - 36) * 1.45 + (isForeign ? 14 : 0) + (age >= 26 ? 6 : 0) + rand(-8, 12)), 5, 96);
+  player.condition = randInt(55, 85);
+  player.favorite = false;
+  if (!isPitcher) {
+    const bp = opts.position as BatterPosition;
+    player.primaryPosition = bp;
+    const secondaryMap: Record<BatterPosition, BatterPosition[]> = {
+      C: ['DH', '1B'],
+      '1B': ['DH', '3B'],
+      '2B': ['SS', '3B'],
+      '3B': ['1B', '2B'],
+      SS: ['2B', '3B'],
+      LF: ['RF', 'CF', 'DH'],
+      CF: ['LF', 'RF'],
+      RF: ['LF', 'CF', 'DH'],
+      DH: ['1B', 'LF'],
+    };
+    const candidates = secondaryMap[bp] ?? ['DH'];
+    const count = Math.random() < 0.65 ? 1 : 2;
+    player.secondaryPositions = candidates.slice(0, count);
+  }
   return player;
 }
 
@@ -231,27 +252,27 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   const roster: Player[] = [];
   const batterPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 
-  // Starting 9 + 5 bench batters (1군 14타자)
+  // Starting 9 + 4 bench batters (1군 타자 13명)
   for (const pos of batterPositions) {
     roster.push(generatePlayer({ teamId, position: pos, age: randInt(22, 33), meanOvr: meanOvr + 2, rosterLevel: 1 }));
   }
-  const benchPos: BatterPosition[] = ['C', '2B', 'SS', 'LF', 'CF'];
+  const benchPos: BatterPosition[] = ['C', '2B', 'SS', 'LF'];
   for (const pos of benchPos) {
     roster.push(generatePlayer({ teamId, position: pos, age: randInt(20, 31), meanOvr: meanOvr - 4, rosterLevel: 1 }));
   }
 
-  // Starting 5 + 7 relievers (1군 12투수)
+  // Starting 5 + 5 relievers (1군 투수 10명 → 합계 정확히 23명!)
   for (let i = 0; i < 5; i++) {
     roster.push(generatePlayer({ teamId, position: 'SP', age: randInt(22, 33), meanOvr: meanOvr + (i < 2 ? 4 : -1), rosterLevel: 1 }));
   }
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 5; i++) {
     roster.push(generatePlayer({ teamId, position: 'RP', age: randInt(21, 33), meanOvr: meanOvr + (i === 0 ? 3 : -2), rosterLevel: 1 }));
   }
 
-  // 2군 유망주 6명
-  const farmPos: Position[] = ['SP', 'SP', 'RP', 'C', 'SS', 'RF'];
+  // 2군 유망주/백업 8명
+  const farmPos: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', 'SS', 'LF', 'RF'];
   for (const pos of farmPos) {
-    roster.push(generatePlayer({ teamId, position: pos, age: randInt(19, 22), meanOvr: meanOvr - 11, rosterLevel: 2 }));
+    roster.push(generatePlayer({ teamId, position: pos, age: randInt(19, 24), meanOvr: meanOvr - 10, rosterLevel: 2 }));
   }
 
   return roster;
@@ -689,18 +710,22 @@ export function createNewGame(config: {
     players.push(...generateRosterForTeam(teamId, 56 + (preset.tier === 4 ? 3 : preset.tier === 3 ? 1 : -1)));
   });
 
-  // Auto set lineup & rotation for every team
+  // Auto set lineup & rotation for every team + AI foreign players
   for (const t of teams) {
-    autoSetLineupAndRotation(t, players);
-    // Mark 2 surplus AI players on trade block for easy browsing
     if (!t.isUser) {
+      // AI teams start with 2 foreign players (1 SP + 1 hitter) so they feel competitive!
+      const fSp = generatePlayer({ teamId: t.id, position: 'SP', age: randInt(25, 31), meanOvr: 66, stdOvr: 4.5, isForeign: true, rosterLevel: 1 });
+      const fBat = generatePlayer({ teamId: t.id, position: pick(['LF', 'RF', '1B', '3B']), age: randInt(25, 31), meanOvr: 66, stdOvr: 4.5, isForeign: true, rosterLevel: 1 });
+      players.push(fSp, fBat);
+      // Mark 2 surplus AI players on trade block
       const candidates = players
-        .filter((p) => p.teamId === t.id && (p.age >= 29 || p.rosterLevel === 2 || p.overall < 56))
+        .filter((p) => p.teamId === t.id && !p.isForeign && (p.age >= 29 || p.rosterLevel === 2 || p.overall < 56))
         .sort((a, b) => a.overall - b.overall);
       candidates.slice(0, 2).forEach((p) => {
         p.onTradeBlock = true;
       });
     }
+    autoSetLineupAndRotation(t, players);
   }
 
   const offers = generateSponsorOffers(userTeam, userRegion);

@@ -233,6 +233,18 @@ export const HomeTab: React.FC<Props> = ({
         </div>
       </section>
 
+      {/* Recent League News (AI trades, coach changes, offers) */}
+      {state.notifications.length > 0 && (
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-1.5">
+          <div className="text-xs font-semibold text-slate-300 px-1">리그 소식</div>
+          {state.notifications.slice(0, 4).map((n) => (
+            <div key={n.id} className="text-[11px] bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-slate-300">
+              {n.text}
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Recent Game Logs */}
       <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
         <div className="text-xs font-semibold text-slate-300 px-1">최근 우리 팀 경기</div>

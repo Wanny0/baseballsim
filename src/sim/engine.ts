@@ -137,17 +137,19 @@ function resolvePlateAppearance(
   const b = batter.batter!;
   const pt = pitcher.pitcher!;
 
-  const bFatiguePenalty = batter.fatigue * 0.08;
-  const pFatiguePenalty = pitcher.fatigue * 0.14;
+  const bFatiguePenalty = batter.fatigue * 0.05;
+  const pFatiguePenalty = pitcher.fatigue * 0.08;
+  const bCondBonus = (((batter.condition ?? 70) - 65) * 0.06) + ((batter.morale - 65) * 0.04);
+  const pCondBonus = (((pitcher.condition ?? 70) - 65) * 0.06) + ((pitcher.morale - 65) * 0.04);
   const clutchMod = isPostseason ? (batter.personality.clutch - pitcher.personality.clutch) * 0.06 : 0;
 
-  const bCon = (b.contact + hitBonus - bFatiguePenalty + clutchMod) * synHit;
-  const bPow = (b.power + hitBonus - bFatiguePenalty + clutchMod) * synHit;
-  const bEye = (b.eye + hitBonus - bFatiguePenalty * 0.5) * synHit;
+  const bCon = (b.contact + hitBonus + bCondBonus - bFatiguePenalty + clutchMod) * synHit;
+  const bPow = (b.power + hitBonus + bCondBonus - bFatiguePenalty + clutchMod) * synHit;
+  const bEye = (b.eye + hitBonus + bCondBonus - bFatiguePenalty * 0.5) * synHit;
 
-  const pStu = (pt.stuff + pitBonus - pFatiguePenalty) * synPit;
-  const pCtl = (pt.control + pitBonus - pFatiguePenalty) * synPit;
-  const pBrk = (pt.breaking + pitBonus - pFatiguePenalty) * synPit;
+  const pStu = (pt.stuff + pitBonus + pCondBonus - pFatiguePenalty) * synPit;
+  const pCtl = (pt.control + pitBonus + pCondBonus - pFatiguePenalty) * synPit;
+  const pBrk = (pt.breaking + pitBonus + pCondBonus - pFatiguePenalty) * synPit;
 
   const contactDiff = bCon - (pStu * 0.55 + pBrk * 0.45);
   const powerDiff = bPow - (pStu * 0.5 + pBrk * 0.5);
@@ -477,19 +479,19 @@ export function simulateMatch(
       away.record.last10 = [...away.record.last10, 'D' as const].slice(-10);
     }
 
-    // Apply fatigue & injury risk
+    // Apply fatigue & injury risk (tuned gentler for realistic 144-game pacing)
     const applyWear = (team: Team, line: Player[], sp: Player | null) => {
       const trainingReduction = 1 - (team.facilities.trainingLevel - 1) * 0.1;
       for (const b of line) {
-        b.fatigue = clamp(b.fatigue + rand(2.5, 4.5) * trainingReduction, 0, 100);
-        if (Math.random() < (0.002 + (b.fatigue > 75 ? 0.006 : 0)) * trainingReduction) {
-          b.injuryDays = randInt(5, 18);
+        b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * trainingReduction, 0, 100);
+        if (Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * trainingReduction) {
+          b.injuryDays = randInt(4, 15);
         }
       }
       if (sp) {
-        sp.fatigue = clamp(sp.fatigue + 32 * trainingReduction, 0, 100);
-        if (Math.random() < (0.004 + (sp.fatigue > 80 ? 0.01 : 0)) * trainingReduction) {
-          sp.injuryDays = randInt(8, 28);
+        sp.fatigue = clamp(sp.fatigue + 18 * trainingReduction, 0, 100);
+        if (Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * trainingReduction) {
+          sp.injuryDays = randInt(7, 22);
         }
       }
     };
@@ -497,22 +499,24 @@ export function simulateMatch(
     applyWear(away, aLineup, aStarter);
   }
 
-  // Calculate attendance & ticket/goods revenue for home team
+  // Calculate attendance & ticket/goods revenue for home team (includes Team Fame!)
   const homeRegion = REGIONS.find((r) => r.id === home.regionId) ?? REGIONS[0];
   const capacity = 12000 + (home.facilities.stadiumLevel - 1) * 4500 + (home.facilities.dome ? 5000 : 0);
   const derbyBoost = opts.isDerby ? 1.2 : 1.0;
   const winBoost = home.record.wins + home.record.losses > 10 ? 0.8 + (home.record.wins / (home.record.wins + home.record.losses)) * 0.55 : 1.0;
+  const fameAvg = getTeamFame(home, players);
+  const fameBoost = 0.86 + (fameAvg / 100) * 0.34;
   const fillRate = clamp(
-    (0.32 + (home.fanLoyalty / 100) * 0.42 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost,
+    (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost * fameBoost,
     0.22,
     1.0,
   );
   const attendance = Math.round(capacity * fillRate);
   if (!opts.isPostseason) {
-    const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018; // 억 원 per fan (~9,500원 순수익 기준)
+    const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018;
     home.finances.totalAttendance += attendance;
     home.finances.ticketIncome += attendance * ticketPrice;
-    home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000028);
+    home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018);
   }
 
   return {
@@ -539,7 +543,15 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
       p.injuryDays = Math.max(0, p.injuryDays - 1);
     }
     if (p.fatigue > 0) {
-      p.fatigue = Math.max(0, p.fatigue - (p.isPitcher ? 6.5 : 2.6) - recBoost);
+      p.fatigue = Math.max(0, p.fatigue - (p.isPitcher ? 7.5 : 2.8) - recBoost);
+    }
+    // Gentle daily condition fluctuation
+    const curCond = p.condition ?? 70;
+    p.condition = clamp(Math.round(curCond + rand(-3.5, 3.5) + (p.fatigue > 70 ? -1.5 : 0.3)), 30, 99);
+    // Morale drifts gently toward team streak/chemistry
+    if (t) {
+      const targetMorale = clamp(t.chemistry + t.record.streak * 2.5, 35, 95);
+      p.morale = clamp(p.morale + (targetMorale - p.morale) * 0.03, 25, 99);
     }
   }
 }
@@ -568,9 +580,12 @@ export function simulateDays(state: GameState, numDays: number): GameState {
       state.tradeDeadlinePassed = true;
       state.notifications.unshift({ id: uid('n'), day: d, text: '트레이드 마감시한이 지났습니다.', type: 'info' });
     }
-    // Periodically generate incoming AI trade offers for players on user's trade block
+    // Periodically generate incoming AI trade offers & AI-to-AI trades
     if (!state.tradeDeadlinePassed && d % 7 === 0) {
       maybeGenerateTradeOffer(state, d);
+    }
+    if (!state.tradeDeadlinePassed && d % 12 === 0) {
+      simulateAiToAiTrade(state, d);
     }
   }
 
@@ -782,6 +797,21 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       .map((s) => ({ ...s, yearsLeft: s.yearsLeft - 1 }))
       .filter((s) => s.yearsLeft > 0);
 
+    // AI teams replace poor coaches when finishing in bottom half
+    if (!t.isUser && (rank >= 7 || t.coaches.some((c) => c.rating < 52))) {
+      const weakest = [...t.coaches].sort((a, b) => a.rating - b.rating)[0];
+      if (weakest) {
+        const replacement = generateCoach(weakest.role, rank >= 8 ? 64 : 62);
+        t.coaches = t.coaches.map((c) => (c.id === weakest.id ? replacement : c));
+        state.notifications.unshift({
+          id: uid('n'),
+          day: state.day,
+          text: `${t.branding.shortName}, ${weakest.role === 'manager' ? '감독' : '코치'} 교체 (${replacement.name})`,
+          type: 'info',
+        });
+      }
+    }
+
     t.history.push({
       year: state.year,
       rank,
@@ -944,6 +974,35 @@ export function repairAiRosters(state: GameState): void {
         const replacement = generatePlayer({ teamId: t.id, position: pos, age: randInt(21, 28), meanOvr: 53, rosterLevel: 1 });
         state.players.push(replacement);
         tp.push(replacement);
+      }
+    }
+    // AI teams actively sign foreign players up to 2~3 slots
+    let fCount = tp.filter((p) => p.isForeign).length;
+    const targetForeign = t.aiMode === 'winNow' ? 3 : 2;
+    while (fCount < targetForeign && t.finances.cash >= 15) {
+      const pickIdx = state.foreignPool.findIndex((fp) => fp.overall >= 60);
+      if (pickIdx >= 0) {
+        const [signed] = state.foreignPool.splice(pickIdx, 1);
+        signed.teamId = t.id;
+        signed.rosterLevel = 1;
+        signed.contractYears = 1;
+        state.players.push(signed);
+        tp.push(signed);
+      } else {
+        const pos: Position = fCount === 0 ? 'SP' : 'LF';
+        const signed = generatePlayer({ teamId: t.id, position: pos, age: randInt(25, 30), meanOvr: 66, stdOvr: 4.5, isForeign: true, rosterLevel: 1 });
+        state.players.push(signed);
+        tp.push(signed);
+      }
+      fCount += 1;
+    }
+    // Keep AI 1st team at <= 23 players cleanly
+    const level1 = tp.filter((p) => p.rosterLevel === 1).sort((a, b) => a.overall - b.overall);
+    let overflow = level1.length - 23;
+    for (let i = 0; i < level1.length && overflow > 0; i++) {
+      if (!level1[i].isForeign) {
+        level1[i].rosterLevel = 2;
+        overflow -= 1;
       }
     }
     autoSetLineupAndRotation(t, state.players);
@@ -1155,4 +1214,59 @@ export function maybeGenerateTradeOffer(state: GameState, day: number): void {
   };
   state.incomingOffers = [offer, ...offers].slice(0, 4);
   state.notifications.unshift({ id: uid('n'), day, text: `트레이드 오퍼 도착: ${aiTeam.branding.shortName} → ${target.name}`, type: 'info' });
+}
+
+export function getTeamFame(team: Team, players: Player[]): number {
+  const top = players
+    .filter((p) => p.teamId === team.id && p.rosterLevel === 1)
+    .map((p) => p.fame ?? clamp(Math.round((p.overall - 36) * 1.4), 5, 95))
+    .sort((a, b) => b - a)
+    .slice(0, 10);
+  if (top.length === 0) return 40;
+  return top.reduce((a, b) => a + b, 0) / top.length;
+}
+
+export function getEffectiveDefense(p: Player): { base: number; effective: number; kind: 'primary' | 'secondary' | 'out' } {
+  const base = p.batter?.defense ?? 50;
+  if (p.isPitcher || !p.primaryPosition) return { base, effective: base, kind: 'primary' };
+  if (p.position === p.primaryPosition) return { base, effective: base, kind: 'primary' };
+  if (p.secondaryPositions?.includes(p.position as any)) {
+    return { base, effective: Math.round(base * 0.88), kind: 'secondary' };
+  }
+  return { base, effective: Math.round(base * 0.68), kind: 'out' };
+}
+
+export function simulateAiToAiTrade(state: GameState, day: number): void {
+  const buyers = state.teams.filter((t) => !t.isUser && t.aiMode === 'winNow');
+  const sellers = state.teams.filter((t) => !t.isUser && t.aiMode === 'rebuild');
+  if (buyers.length === 0 || sellers.length === 0) return;
+  if (Math.random() > 0.45) return;
+
+  const buyer = buyers[randInt(0, buyers.length - 1)];
+  const seller = sellers[randInt(0, sellers.length - 1)];
+  if (buyer.id === seller.id) return;
+
+  // Seller offers a veteran (age >= 28), buyer offers a prospect (age <= 24)
+  const vet = state.players
+    .filter((p) => p.teamId === seller.id && !p.isForeign && p.age >= 28 && p.overall >= 58)
+    .sort((a, b) => b.overall - a.overall)[0];
+  const prospect = state.players
+    .filter((p) => p.teamId === buyer.id && !p.isForeign && p.age <= 24 && p.potential >= 62)
+    .sort((a, b) => b.potential - a.potential)[0];
+  if (!vet || !prospect) return;
+
+  vet.teamId = buyer.id;
+  vet.rosterLevel = 1;
+  vet.onTradeBlock = false;
+  prospect.teamId = seller.id;
+  prospect.rosterLevel = 2;
+  prospect.onTradeBlock = false;
+  autoSetLineupAndRotation(buyer, state.players);
+  autoSetLineupAndRotation(seller, state.players);
+  state.notifications.unshift({
+    id: uid('n'),
+    day,
+    text: `[리그 트레이드] ${buyer.branding.shortName} ${prospect.name} ↔ ${seller.branding.shortName} ${vet.name}`,
+    type: 'info',
+  });
 }

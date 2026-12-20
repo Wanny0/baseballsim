@@ -19,6 +19,8 @@ interface Props {
   onMoveRotation: (index: number, dir: -1 | 1) => void;
   onToggleTradeBlock: (playerId: string) => void;
   onToggleFavorite: (playerId: string) => void;
+  onReleasePlayer: (playerId: string) => void;
+  onRetirePlayer: (playerId: string) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -73,6 +75,8 @@ export const RosterTab: React.FC<Props> = ({
   onMoveRotation,
   onToggleTradeBlock,
   onToggleFavorite,
+  onReleasePlayer,
+  onRetirePlayer,
 }) => {
   const [sub, setSub] = useState<'all' | 'batters' | 'pitchers' | 'strategy' | 'coaches'>('all');
   const [viewMode, setViewMode] = useState<'ratings' | 'traits' | 'stats'>('ratings');
@@ -178,6 +182,7 @@ export const RosterTab: React.FC<Props> = ({
                   <span>{p.name}</span>
                   {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                   {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
+                  {p.injuryDays > 0 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">{p.injuryType ?? '부상'} {p.injuryDays}일</span>}
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode)}</div>
               </button>
@@ -487,6 +492,8 @@ export const RosterTab: React.FC<Props> = ({
           onClose={() => setSelectedPlayerId(null)}
           onToggleTradeBlock={onToggleTradeBlock}
           onToggleFavorite={onToggleFavorite}
+          onReleasePlayer={onReleasePlayer}
+          onRetirePlayer={onRetirePlayer}
         />
       )}
     </div>

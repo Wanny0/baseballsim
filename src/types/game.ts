@@ -96,6 +96,7 @@ export interface Player {
   scoutNoise: number; // error for scout display (-12..+12)
   fatigue: number; // 0..100 (higher = more tired)
   injuryDays: number;
+  injuryType?: string; // e.g. '햄스트링 염좌'
   morale: number; // 0..100
   peakAge: number;
   personality: Personality;
@@ -206,6 +207,7 @@ export interface TeamFinances {
   coachExpense: number;
   upkeepExpense: number;
   luxuryTaxExpense: number;
+  deadCapExpense?: number; // 방출 선수 올해 잔여 연봉 지급액
   totalAttendance: number;
   avgAttendance: number;
 }
@@ -308,6 +310,14 @@ export interface SeasonArchive {
   leagueEra: number;
   leagueHr: number;
   summary: string;
+  awards?: {
+    battingTitle?: string;
+    hrLeader?: string;
+    rbiLeader?: string;
+    winsLeader?: string;
+    eraLeader?: string;
+    savesLeader?: string;
+  };
 }
 
 export interface OfferPool {

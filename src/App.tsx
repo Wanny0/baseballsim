@@ -292,6 +292,46 @@ export default function App() {
                 p.favorite = !p.favorite;
                 commit(next);
               }}
+              onReleasePlayer={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (!p) return;
+                const deadPay = p.salary;
+                t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + deadPay) * 10) / 10;
+                t.finances.cash = Math.round((t.finances.cash - deadPay) * 10) / 10;
+                next.players = next.players.filter((x) => x.id !== playerId);
+                autoSetLineupAndRotation(t, next.players);
+                next.notifications.unshift({
+                  id: uid('n'),
+                  day: next.day,
+                  text: `${p.name} 방출 (올해 연봉 ${deadPay}억 지급 처리)`,
+                  type: 'warn',
+                });
+                commit(next, `${p.name} 방출 (연봉 ${deadPay}억 지급)`);
+              }}
+              onRetirePlayer={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (!p) return;
+                next.retiredLegends.unshift({
+                  name: p.name,
+                  teamName: t.branding.fullName,
+                  year: next.year,
+                  line: p.isPitcher ? `통산 ${p.careerStats.wins}승 ${p.careerStats.saves}세` : `통산 ${p.careerStats.hits}안타 ${p.careerStats.hr}HR`,
+                });
+                next.players = next.players.filter((x) => x.id !== playerId);
+                t.fanLoyalty = clamp(t.fanLoyalty + 1.5, 10, 100);
+                autoSetLineupAndRotation(t, next.players);
+                next.notifications.unshift({
+                  id: uid('n'),
+                  day: next.day,
+                  text: `${p.name} 선수가 현역 은퇴를 선언했습니다.`,
+                  type: 'info',
+                });
+                commit(next, `${p.name} 선수 은퇴 처리 완료`);
+              }}
             />
           )}
 
@@ -350,10 +390,15 @@ export default function App() {
               }}
               onReleasePlayer={(playerId) => {
                 const next = structuredClone(state);
-                next.players = next.players.filter((x) => x.id !== playerId);
+                const p = next.players.find((x) => x.id === playerId);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (!p) return;
+                const deadPay = p.salary;
+                t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + deadPay) * 10) / 10;
+                t.finances.cash = Math.round((t.finances.cash - deadPay) * 10) / 10;
+                next.players = next.players.filter((x) => x.id !== playerId);
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, '선수 방출 완료');
+                commit(next, `${p.name} 방출 (연봉 ${deadPay}억 지급)`);
               }}
               onTrade={(myPlayerId, aiTeamId, aiPlayerId) => {
                 const next = structuredClone(state);

@@ -479,19 +479,23 @@ export function simulateMatch(
       away.record.last10 = [...away.record.last10, 'D' as const].slice(-10);
     }
 
-    // Apply fatigue & injury risk (tuned gentler for realistic 144-game pacing)
+    // Apply fatigue & injury risk (tuned gentler for realistic 144-game pacing + named injuries)
+    const BATTER_INJURIES = ['햄스트링 염좌', '발목 염좌', '허리 근육통', '손목 타박상', '내복사근 통증', '어깨 결림'];
+    const PITCHER_INJURIES = ['어깨 피로', '팔꿈치 통증', '손가락 물집', '허리 근육통', '전완근 염좌', '무릎 통증'];
     const applyWear = (team: Team, line: Player[], sp: Player | null) => {
       const trainingReduction = 1 - (team.facilities.trainingLevel - 1) * 0.1;
       for (const b of line) {
         b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * trainingReduction, 0, 100);
-        if (Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * trainingReduction) {
-          b.injuryDays = randInt(4, 15);
+        if (b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * trainingReduction) {
+          b.injuryDays = Math.max(3, Math.round(randInt(4, 16) * trainingReduction));
+          b.injuryType = BATTER_INJURIES[randInt(0, BATTER_INJURIES.length - 1)];
         }
       }
       if (sp) {
         sp.fatigue = clamp(sp.fatigue + 18 * trainingReduction, 0, 100);
-        if (Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * trainingReduction) {
-          sp.injuryDays = randInt(7, 22);
+        if (sp.injuryDays === 0 && Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * trainingReduction) {
+          sp.injuryDays = Math.max(5, Math.round(randInt(7, 24) * trainingReduction));
+          sp.injuryType = PITCHER_INJURIES[randInt(0, PITCHER_INJURIES.length - 1)];
         }
       }
     };
@@ -541,6 +545,7 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
     const recBoost = t ? (t.facilities.trainingLevel - 1) * 1.4 : 0;
     if (p.injuryDays > 0) {
       p.injuryDays = Math.max(0, p.injuryDays - 1);
+      if (p.injuryDays === 0) p.injuryType = undefined;
     }
     if (p.fatigue > 0) {
       p.fatigue = Math.max(0, p.fatigue - (p.isPitcher ? 7.5 : 2.8) - recBoost);
@@ -580,9 +585,12 @@ export function simulateDays(state: GameState, numDays: number): GameState {
       state.tradeDeadlinePassed = true;
       state.notifications.unshift({ id: uid('n'), day: d, text: '트레이드 마감시한이 지났습니다.', type: 'info' });
     }
-    // Periodically generate incoming AI trade offers & AI-to-AI trades
+    // Periodically generate incoming AI trade offers, AI-to-AI trades, & AI fatigue/injury roster management
     if (!state.tradeDeadlinePassed && d % 7 === 0) {
       maybeGenerateTradeOffer(state, d);
+    }
+    if (d % 7 === 0) {
+      manageAiRostersInSeason(state);
     }
     if (!state.tradeDeadlinePassed && d % 12 === 0) {
       simulateAiToAiTrade(state, d);
@@ -763,6 +771,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       t.facilities.trainingLevel * 4.5 +
       t.facilities.farmLevel * 3.5;
     const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * 0.6 : 0;
+    const deadCap = t.finances.deadCapExpense ?? 0;
 
     t.finances.tvIncome = tvIncome;
     t.finances.sponsorIncome = Math.round(sponsorIncome * 10) / 10;
@@ -779,8 +788,38 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       sponsorIncome +
       t.finances.goodsIncome +
       postseasonIncome -
-      (payroll + coachExp + upkeep + luxuryTax);
+      (payroll + coachExp + upkeep + luxuryTax + deadCap);
     t.finances.cash = Math.round(clamp(t.finances.cash + net, -30, 800) * 10) / 10;
+
+    // AI invests surplus cash into stadium/training/farm facilities & dome!
+    if (!t.isUser && t.finances.cash > 95) {
+      if (!t.facilities.dome && t.finances.cash >= 210 && Math.random() < 0.35) {
+        t.finances.cash = Math.round((t.finances.cash - 180) * 10) / 10;
+        t.facilities.dome = true;
+        state.notifications.unshift({ id: uid('n'), day: state.day, text: `[시설 투자] ${t.branding.shortName} 구단, 돔구장 완공!`, type: 'info' });
+      } else {
+        const upgOptions: Array<'stadiumLevel' | 'amenitiesLevel' | 'trainingLevel' | 'farmLevel'> = [
+          'trainingLevel',
+          'farmLevel',
+          'amenitiesLevel',
+          'stadiumLevel',
+        ];
+        const targetKey = upgOptions.find((k) => t.facilities[k] < 5);
+        if (targetKey) {
+          const kindMap = {
+            stadiumLevel: 'stadium',
+            amenitiesLevel: 'amenities',
+            trainingLevel: 'training',
+            farmLevel: 'farm',
+          } as const;
+          const cost = upgradeFacilityCost(kindMap[targetKey], t.facilities[targetKey]);
+          if (t.finances.cash - cost >= 35) {
+            t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+            t.facilities[targetKey] += 1;
+          }
+        }
+      }
+    }
 
     // Update AI mode
     if (!t.isUser) {
@@ -822,15 +861,23 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     });
   });
 
-  // MVP & Rookie of the Year
+  // MVP, Rookie, and 6 Title Holders
   const batters = state.players.filter((p) => !p.isPitcher && p.stats.ab >= 200);
+  const qualPitchers = state.players.filter((p) => p.isPitcher && p.stats.ipOuts >= 150);
   const mvp = [...batters].sort(
     (a, b) => (b.stats.hits + b.stats.hr * 3 + b.stats.bb * 0.7 + b.stats.rbi * 0.5) - (a.stats.hits + a.stats.hr * 3 + a.stats.bb * 0.7 + a.stats.rbi * 0.5),
   )[0];
   const rookies = state.players.filter((p) => !p.isPitcher && p.serviceYears <= 1 && p.stats.ab >= 80);
   const rookie = [...rookies].sort((a, b) => b.stats.hits + b.stats.hr * 2 - (a.stats.hits + a.stats.hr * 2))[0] ?? mvp;
+  const batKing = [...batters].sort((a, b) => b.stats.hits / b.stats.ab - a.stats.hits / a.stats.ab)[0];
+  const hrKing = [...batters].sort((a, b) => b.stats.hr - a.stats.hr)[0];
+  const rbiKing = [...batters].sort((a, b) => b.stats.rbi - a.stats.rbi)[0];
+  const winsKing = [...state.players.filter((p) => p.isPitcher)].sort((a, b) => b.stats.wins - a.stats.wins)[0];
+  const eraKing = [...qualPitchers].sort((a, b) => a.stats.er / a.stats.ipOuts - b.stats.er / b.stats.ipOuts)[0];
+  const svKing = [...state.players.filter((p) => p.isPitcher && p.stats.saves > 0)].sort((a, b) => b.stats.saves - a.stats.saves)[0];
   const mvpTeam = state.teams.find((t) => t.id === mvp?.teamId);
   const rookieTeam = state.teams.find((t) => t.id === rookie?.teamId);
+  const fmtTeam = (p?: Player) => (p ? `${p.name}(${state.teams.find((t) => t.id === p.teamId)?.branding.shortName ?? '-'})` : '-');
 
   const archive: SeasonArchive = {
     year: state.year,
@@ -856,6 +903,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     leagueEra: Math.round(leagueEra * 100) / 100,
     leagueHr: totHR,
     summary: `${state.year}년 우승: ${champion.branding.fullName} (준우승 ${runnerUp.branding.fullName}) · MVP ${mvp?.name ?? '-'}`,
+    awards: {
+      battingTitle: batKing ? `${fmtTeam(batKing)} ${(batKing.stats.hits / batKing.stats.ab).toFixed(3)}` : undefined,
+      hrLeader: hrKing ? `${fmtTeam(hrKing)} ${hrKing.stats.hr}개` : undefined,
+      rbiLeader: rbiKing ? `${fmtTeam(rbiKing)} ${rbiKing.stats.rbi}타점` : undefined,
+      winsLeader: winsKing ? `${fmtTeam(winsKing)} ${winsKing.stats.wins}승` : undefined,
+      eraLeader: eraKing ? `${fmtTeam(eraKing)} ${((eraKing.stats.er * 27) / eraKing.stats.ipOuts).toFixed(2)}` : undefined,
+      savesLeader: svKing ? `${fmtTeam(svKing)} ${svKing.stats.saves}세` : undefined,
+    },
   };
   state.archives = [archive, ...state.archives].slice(0, 60);
   state.leagueAvgHistory.push({
@@ -996,6 +1051,26 @@ export function repairAiRosters(state: GameState): void {
       }
       fCount += 1;
     }
+    // AI competitive FA signing (uses Team Need & budget!)
+    const targetNeed = getTeamWeakestPosition(t, state.players);
+    if (t.finances.cash >= 35 && state.faPool.length > 0 && (t.aiMode === 'winNow' || Math.random() < 0.6)) {
+      const idx = state.faPool.findIndex((fa) => fa.position === targetNeed && fa.salary <= t.finances.cash * 0.35);
+      const bestIdx = idx >= 0 ? idx : state.faPool.findIndex((fa) => fa.overall >= 61 && fa.salary <= t.finances.cash * 0.35);
+      if (bestIdx >= 0) {
+        const [signed] = state.faPool.splice(bestIdx, 1);
+        signed.teamId = t.id;
+        signed.rosterLevel = 1;
+        signed.contractYears = 3;
+        state.players.push(signed);
+        tp.push(signed);
+        state.notifications.unshift({
+          id: uid('n'),
+          day: state.day,
+          text: `[FA 계약] ${t.branding.shortName}, ${signed.name}(${signed.position}, OVR ${signed.overall}) 영입`,
+          type: 'info',
+        });
+      }
+    }
     // Keep AI 1st team at <= 23 players cleanly
     const level1 = tp.filter((p) => p.rosterLevel === 1).sort((a, b) => a.overall - b.overall);
     let overflow = level1.length - 23;
@@ -1040,6 +1115,7 @@ export function startNextSeason(state: GameState): GameState {
       coachExpense: 0,
       upkeepExpense: 0,
       luxuryTaxExpense: 0,
+      deadCapExpense: 0,
       totalAttendance: 0,
       avgAttendance: 0,
     };
@@ -1269,4 +1345,40 @@ export function simulateAiToAiTrade(state: GameState, day: number): void {
     text: `[리그 트레이드] ${buyer.branding.shortName} ${prospect.name} ↔ ${seller.branding.shortName} ${vet.name}`,
     type: 'info',
   });
+}
+
+export function getTeamWeakestPosition(team: Team, players: Player[]): Position {
+  const checkPos: Position[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'SP', 'RP'];
+  const tp = players.filter((p) => p.teamId === team.id);
+  let worstPos: Position = 'SP';
+  let worstOvr = 999;
+  for (const pos of checkPos) {
+    const best = tp.filter((p) => p.position === pos).sort((a, b) => b.overall - a.overall)[0];
+    const score = best ? best.overall : 30;
+    if (score < worstOvr) {
+      worstOvr = score;
+      worstPos = pos;
+    }
+  }
+  return worstPos;
+}
+
+export function manageAiRostersInSeason(state: GameState): void {
+  for (const t of state.teams) {
+    if (t.isUser) continue;
+    const tp = state.players.filter((p) => p.teamId === t.id);
+    // Demote injured 1군 players and call up healthy 2군 replacements
+    for (const p of tp) {
+      if (p.rosterLevel === 1 && (p.injuryDays > 0 || p.fatigue >= 82)) {
+        const sub = tp
+          .filter((x) => x.rosterLevel === 2 && x.injuryDays === 0 && x.isPitcher === p.isPitcher && x.fatigue < 45)
+          .sort((a, b) => b.overall - a.overall)[0];
+        if (sub) {
+          p.rosterLevel = 2;
+          sub.rosterLevel = 1;
+        }
+      }
+    }
+    autoSetLineupAndRotation(t, state.players);
+  }
 }

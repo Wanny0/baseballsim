@@ -208,6 +208,16 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
                   <div className="text-[11px] text-slate-400 mt-0.5">
                     MVP {a.mvpName}({a.mvpTeam}) · {a.mvpLine}
                   </div>
+                  {a.awards && (
+                    <div className="grid grid-cols-2 gap-1 mt-2 text-[10px] text-slate-300">
+                      {a.awards.battingTitle && <div className="bg-slate-900 rounded px-2 py-1">타격왕: <b>{a.awards.battingTitle}</b></div>}
+                      {a.awards.hrLeader && <div className="bg-slate-900 rounded px-2 py-1">홈런왕: <b>{a.awards.hrLeader}</b></div>}
+                      {a.awards.rbiLeader && <div className="bg-slate-900 rounded px-2 py-1">타점왕: <b>{a.awards.rbiLeader}</b></div>}
+                      {a.awards.winsLeader && <div className="bg-slate-900 rounded px-2 py-1">다승왕: <b>{a.awards.winsLeader}</b></div>}
+                      {a.awards.eraLeader && <div className="bg-slate-900 rounded px-2 py-1">방어율왕: <b>{a.awards.eraLeader}</b></div>}
+                      {a.awards.savesLeader && <div className="bg-slate-900 rounded px-2 py-1">세이브왕: <b>{a.awards.savesLeader}</b></div>}
+                    </div>
+                  )}
                 </div>
               ))
             )}

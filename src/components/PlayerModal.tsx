@@ -10,6 +10,8 @@ interface Props {
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
   onToggleFavorite?: (playerId: string) => void;
+  onReleasePlayer?: (playerId: string) => void;
+  onRetirePlayer?: (playerId: string) => void;
 }
 
 export const PlayerModal: React.FC<Props> = ({
@@ -19,6 +21,8 @@ export const PlayerModal: React.FC<Props> = ({
   onClose,
   onToggleTradeBlock,
   onToggleFavorite,
+  onReleasePlayer,
+  onRetirePlayer,
 }) => {
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
@@ -45,6 +49,12 @@ export const PlayerModal: React.FC<Props> = ({
               )}
               {player.isForeign && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>}
               {player.onTradeBlock && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">트레이드 블록</span>}
+              {player.injuryDays > 0 && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                  부상: {player.injuryType ?? '회복중'} ({player.injuryDays}일)
+                </span>
+              )}
+              {player.age >= 36 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴 검토 대상</span>}
             </div>
             <h3 className="text-xl font-bold mt-1 flex items-center gap-1.5">
               {player.name}
@@ -207,18 +217,55 @@ export const PlayerModal: React.FC<Props> = ({
           )}
         </section>
 
-        {isUserPlayer && onToggleTradeBlock && (
-          <button
-            onClick={() => onToggleTradeBlock(player.id)}
-            className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
-              player.onTradeBlock
-                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
-            }`}
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            {player.onTradeBlock ? '트레이드 블록 해제' : '트레이드 블록 등록 (타팀 오퍼 받기)'}
-          </button>
+        {isUserPlayer && (
+          <div className="space-y-2">
+            {onToggleTradeBlock && (
+              <button
+                onClick={() => onToggleTradeBlock(player.id)}
+                className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                  player.onTradeBlock
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                {player.onTradeBlock ? '트레이드 블록 해제' : '트레이드 블록 등록 (타팀 오퍼 받기)'}
+              </button>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              {onReleasePlayer && (
+                <button
+                  onClick={() => {
+                    if (window.confirm(`${player.name} 선수를 방출할까요?\n올해 남은 연봉 ${player.salary}억은 그대로 지급(지출 처리)됩니다.`)) {
+                      onReleasePlayer(player.id);
+                      onClose();
+                    }
+                  }}
+                  className="py-2 rounded-xl text-[11px] font-bold bg-rose-500/15 border border-rose-500/30 text-rose-300"
+                >
+                  방출 (연봉 {player.salary}억 지급)
+                </button>
+              )}
+              {onRetirePlayer && (
+                <button
+                  disabled={player.age < 32}
+                  onClick={() => {
+                    if (window.confirm(`${player.name} 선수의 은퇴를 진행할까요?`)) {
+                      onRetirePlayer(player.id);
+                      onClose();
+                    }
+                  }}
+                  className={`py-2 rounded-xl text-[11px] font-bold border ${
+                    player.age >= 32
+                      ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
+                      : 'bg-slate-800/50 border-slate-800 text-slate-500'
+                  }`}
+                >
+                  {player.age >= 32 ? '은퇴 처리 (32세+)' : '은퇴 불가 (32세 미만)'}
+                </button>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </div>

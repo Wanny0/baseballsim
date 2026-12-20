@@ -299,54 +299,147 @@ export function generateForeignPool(): Player[] {
 }
 
 export function generateSponsorOffers(team: Team, region: RegionInfo): OfferPool {
-  const rankFactor = team.lastRank <= 2 ? 1.35 : team.lastRank <= 5 ? 1.12 : 0.88;
-  const loyaltyFactor = 0.75 + team.fanLoyalty / 200;
+  const rankFactor = team.lastRank <= 2 ? 1.3 : team.lastRank <= 5 ? 1.1 : 0.92;
+  const loyaltyFactor = 0.78 + team.fanLoyalty / 200;
   const marketFactor = region.marketScore;
   const power = rankFactor * loyaltyFactor * marketFactor;
 
-  const namingOffers: NamingSponsor[] = NAMING_SPONSOR_POOL.filter((s) => {
-    if (s.tier === 1) return true;
-    if (s.tier === 2) return true;
-    if (s.tier === 3) return power >= 1.05 || team.lastRank <= 5;
-    if (s.tier === 4) return power >= 1.32 || team.lastRank <= 2 || team.championships > 0;
-    return false;
-  }).map((s) => ({
-    ...s,
-    id: uid('ns'),
-    annualSupport: Math.round(s.annualSupport * (0.85 + marketFactor * 0.12) * 10) / 10,
-    yearsLeft: s.tier === 4 ? 3 : 2,
-    pressure: s.tier === 4 ? 85 : s.tier === 3 ? 65 : s.tier === 2 ? 40 : 15,
-  }));
+  // Goal-based naming sponsors: Low-base/High-bonus vs Balanced vs Guaranteed
+  const namingOffers: NamingSponsor[] = [
+    {
+      id: uid('ns'),
+      name: `${region.shortName}시민`,
+      tier: 1,
+      industry: '공공/안정형',
+      annualSupport: Math.round(28 * (0.9 + marketFactor * 0.08) * 10) / 10,
+      bonusTarget: 'none',
+      bonusGoalType: 'none',
+      bonusAmount: 0,
+      yearsLeft: 99,
+      pressure: 15,
+      description: '보장 위주 안정 계약 (압박 없음)',
+    },
+    {
+      id: uid('ns'),
+      name: '오빗모바일',
+      tier: 2,
+      industry: 'IT/팬덤형',
+      annualSupport: Math.round(24 * power * 10) / 10,
+      bonusTarget: 'fiveHundred',
+      bonusGoalType: 'loyalty70',
+      bonusAmount: Math.round(32 * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 2,
+      pressure: 45,
+      description: '낮은 기본금 · 팬 충성도 70↑ 달성 시 고액 보너스',
+    },
+    {
+      id: uid('ns'),
+      name: '넥스트뱅크',
+      tier: 3,
+      industry: '금융/성적형',
+      annualSupport: Math.round(30 * power * 10) / 10,
+      bonusTarget: 'postseason',
+      bonusGoalType: 'rank5',
+      bonusAmount: Math.round(38 * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 2,
+      pressure: 60,
+      description: '가을야구(5위 이상) 진출 시 대폭 추가 지원',
+    },
+    {
+      id: uid('ns'),
+      name: '태양에너지',
+      tier: 3,
+      industry: '에너지/타격형',
+      annualSupport: Math.round(26 * power * 10) / 10,
+      bonusTarget: 'fiveHundred',
+      bonusGoalType: 'teamHr120',
+      bonusAmount: Math.round(34 * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 2,
+      pressure: 55,
+      description: '팀 홈런 120개↑ 달성 시 빅볼 인센티브',
+    },
+    {
+      id: uid('ns'),
+      name: '코리아그룹',
+      tier: 4,
+      industry: '대기업/우승도전형',
+      annualSupport: Math.round(38 * power * 10) / 10,
+      bonusTarget: 'champion',
+      bonusGoalType: 'champion',
+      bonusAmount: Math.round(68 * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 3,
+      pressure: 85,
+      description: '기본금 준수 + 우승 시 초대형 프리미엄 보너스',
+    },
+    {
+      id: uid('ns'),
+      name: '글로벌스타',
+      tier: 3,
+      industry: '엔터/흥행형',
+      annualSupport: Math.round(25 * power * 10) / 10,
+      bonusTarget: 'none',
+      bonusGoalType: 'starSigning',
+      bonusAmount: Math.round(30 * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 2,
+      pressure: 50,
+      description: '유명 선수(OVR 68+ / 외인·FA 스타) 영입 시 보너스',
+    },
+  ];
 
-  const stadiumOffers: StadiumNamingDeal[] = Array.from({ length: 3 }).map((_, idx) => {
-    const brand = pick(STADIUM_BRAND_POOL);
-    const suffix = team.facilities.dome ? '돔' : brand.suffix === '돔' ? '파크' : brand.suffix;
-    const baseFee = 6 + team.facilities.stadiumLevel * 5 + (team.facilities.dome ? 14 : 0) + team.facilities.amenitiesLevel * 2.5;
-    const contractType = idx === 2 ? 'performance' : 'fixed';
-    const fee = Math.round(baseFee * (0.82 + marketFactor * 0.16) * (contractType === 'performance' ? 1.18 : 1.0) * 10) / 10;
-    return {
+  const stadiumOffers: StadiumNamingDeal[] = [
+    {
       id: uid('std'),
-      sponsorName: brand.name,
-      stadiumFullName: `${brand.name} ${suffix}`,
-      annualFee: fee,
-      yearsLeft: contractType === 'fixed' ? 4 : 2,
-      contractType,
-    };
-  });
+      sponsorName: pick(STADIUM_BRAND_POOL).name,
+      stadiumFullName: `${pick(STADIUM_BRAND_POOL).name} ${team.facilities.dome ? '돔' : '파크'}`,
+      annualFee: Math.round((10 + team.facilities.stadiumLevel * 4 + (team.facilities.dome ? 14 : 0)) * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 4,
+      contractType: 'fixed',
+      bonusGoalType: 'none',
+      bonusAmount: 0,
+    },
+    {
+      id: uid('std'),
+      sponsorName: '메가쇼핑',
+      stadiumFullName: team.facilities.dome ? '메가쇼핑 돔' : '메가쇼핑 아레나',
+      annualFee: Math.round((6 + team.facilities.stadiumLevel * 2.5 + (team.facilities.dome ? 10 : 0)) * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 2,
+      contractType: 'performance',
+      bonusGoalType: 'attendance600k',
+      bonusAmount: Math.round((14 + team.facilities.stadiumLevel * 4) * 10) / 10,
+    },
+    {
+      id: uid('std'),
+      sponsorName: '솔라에너지',
+      stadiumFullName: team.facilities.dome ? '솔라 돔' : '솔라 볼파크',
+      annualFee: Math.round((5 + team.facilities.stadiumLevel * 2.5 + (team.facilities.dome ? 8 : 0)) * (0.85 + marketFactor * 0.15) * 10) / 10,
+      yearsLeft: 2,
+      contractType: 'performance',
+      bonusGoalType: 'rank3',
+      bonusAmount: Math.round((18 + team.facilities.stadiumLevel * 3.5) * 10) / 10,
+    },
+  ];
 
-  const slots: SubSponsorDeal['slot'][] = ['uniform', 'scoreboard', 'fence', 'digital'];
-  const subOffers: SubSponsorDeal[] = slots.map((slot) => {
+  const slots: { slot: SubSponsorDeal['slot']; goal: SubSponsorDeal['bonusGoalType']; cond: SubSponsorDeal['bonusCondition']; risk: SubSponsorDeal['riskProfile'] }[] = [
+    { slot: 'uniform', goal: 'rank5', cond: 'postseason', risk: 'balanced' },
+    { slot: 'scoreboard', goal: 'teamHr150', cond: 'hrTop3', risk: 'highBonus' },
+    { slot: 'fence', goal: 'loyalty80', cond: 'attendance', risk: 'highBonus' },
+    { slot: 'digital', goal: 'starSigning', cond: 'none', risk: 'safe' },
+  ];
+  const subOffers: SubSponsorDeal[] = slots.map(({ slot, goal, cond, risk }) => {
     const brand = pick(SUB_SPONSOR_BRANDS);
-    const isChallenge = Math.random() > 0.45;
-    const baseFee = (slot === 'uniform' ? 12 : slot === 'scoreboard' ? 9 : 7) * (0.75 + power * 0.28);
+    const base = (slot === 'uniform' ? 10 : slot === 'scoreboard' ? 7 : 6) * (0.78 + power * 0.25);
+    const annualFee = Math.round(base * (risk === 'highBonus' ? 0.55 : risk === 'balanced' ? 0.78 : 0.9) * 10) / 10;
+    const bonusAmount = Math.round(base * (risk === 'highBonus' ? 1.5 : risk === 'balanced' ? 0.95 : 0.7) * 10) / 10;
     return {
       id: uid('sub'),
       slot,
       sponsorName: brand,
-      annualFee: Math.round(baseFee * (isChallenge ? 0.85 : 1.0) * 10) / 10,
-      bonusCondition: isChallenge ? pick(['postseason', 'hrTop3', 'attendance']) : 'none',
-      bonusAmount: isChallenge ? Math.round(baseFee * 0.65 * 10) / 10 : 0,
+      annualFee,
+      bonusCondition: cond,
+      bonusGoalType: goal,
+      bonusAmount,
       yearsLeft: randInt(1, 2),
+      riskProfile: risk,
     };
   });
 
@@ -599,12 +692,21 @@ export function createNewGame(config: {
   // Auto set lineup & rotation for every team
   for (const t of teams) {
     autoSetLineupAndRotation(t, players);
+    // Mark 2 surplus AI players on trade block for easy browsing
+    if (!t.isUser) {
+      const candidates = players
+        .filter((p) => p.teamId === t.id && (p.age >= 29 || p.rosterLevel === 2 || p.overall < 56))
+        .sort((a, b) => a.overall - b.overall);
+      candidates.slice(0, 2).forEach((p) => {
+        p.onTradeBlock = true;
+      });
+    }
   }
 
   const offers = generateSponsorOffers(userTeam, userRegion);
 
   return {
-    version: 1,
+    version: 2,
     year: 2026,
     day: 1,
     phase: 'regular',
@@ -642,5 +744,8 @@ export function createNewGame(config: {
     leagueAvgHistory: [],
     retiredLegends: [],
     tradeDeadlinePassed: false,
+    incomingOffers: [],
+    starSigningsThisYear: 0,
+    starBuzzBoost: 0,
   };
 }

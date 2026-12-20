@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
+import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
 import { advancePostseason, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
@@ -212,6 +212,70 @@ export default function App() {
                 next.coachPool = next.coachPool.filter((c) => c.id !== coach.id);
                 commit(next, `${coach.name} 선임 완료`);
               }}
+              onMoveLineup={(index, dir) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const swapIdx = index + dir;
+                if (swapIdx < 0 || swapIdx >= t.lineupIds.length) return;
+                const arr = [...t.lineupIds];
+                [arr[index], arr[swapIdx]] = [arr[swapIdx], arr[index]];
+                t.lineupIds = arr;
+                commit(next);
+              }}
+              onSwapIntoLineup={(playerId) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.rosterLevel = 1;
+                if (!t.lineupIds.includes(playerId)) {
+                  if (t.lineupIds.length < 9) t.lineupIds.push(playerId);
+                  else t.lineupIds[t.lineupIds.length - 1] = playerId;
+                }
+                commit(next, `${p.name} 선발 라인업 투입`);
+              }}
+              onChangeBatterPosition={(playerId, pos: BatterPosition) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.position = pos;
+                commit(next, `${p.name} 포지션 변경: ${pos}`);
+              }}
+              onSetPitcherRole={(playerId, role) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.preferredRole = role;
+                p.rosterLevel = 1;
+                p.position = role === 'SP' ? 'SP' : 'RP';
+                t.rotationIds = t.rotationIds.filter((id) => id !== playerId);
+                if (t.closerId === playerId) t.closerId = null;
+                if (role === 'SP') {
+                  if (t.rotationIds.length < 5) t.rotationIds.push(playerId);
+                  else t.rotationIds[4] = playerId;
+                } else if (role === 'CL') {
+                  t.closerId = playerId;
+                }
+                commit(next, `${p.name} 역할 변경: ${role === 'SP' ? '선발' : role === 'CL' ? '마무리' : '중간'}`);
+              }}
+              onMoveRotation={(index, dir) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const swapIdx = index + dir;
+                if (swapIdx < 0 || swapIdx >= t.rotationIds.length) return;
+                const arr = [...t.rotationIds];
+                [arr[index], arr[swapIdx]] = [arr[swapIdx], arr[index]];
+                t.rotationIds = arr;
+                commit(next);
+              }}
+              onToggleTradeBlock={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.onTradeBlock = !p.onTradeBlock;
+                commit(next, `${p.name} 트레이드 블록 ${p.onTradeBlock ? '등록' : '해제'}`);
+              }}
             />
           )}
 
@@ -239,9 +303,14 @@ export default function App() {
                 p.rosterLevel = 1;
                 p.contractYears = 3;
                 next.players.push(p);
-                t.fanLoyalty = clamp(t.fanLoyalty + (p.overall >= 70 ? 3 : 1), 10, 100);
+                const isStar = p.overall >= 68;
+                t.fanLoyalty = clamp(t.fanLoyalty + (isStar ? 5 : 1.5), 10, 100);
+                if (isStar) {
+                  next.starSigningsThisYear = (next.starSigningsThisYear ?? 0) + 1;
+                  next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.08, 0, 0.25);
+                }
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억)`);
+                commit(next, `FA 영입: ${p.name}${isStar ? ' (스타 효과! 팬심/관중↑)' : ''}`);
               }}
               onSignForeign={(playerId) => {
                 const next = structuredClone(state);
@@ -255,6 +324,11 @@ export default function App() {
                 p.rosterLevel = 1;
                 p.contractYears = 1;
                 next.players.push(p);
+                if (p.overall >= 68) {
+                  t.fanLoyalty = clamp(t.fanLoyalty + 3, 10, 100);
+                  next.starSigningsThisYear = (next.starSigningsThisYear ?? 0) + 1;
+                  next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.06, 0, 0.25);
+                }
                 autoSetLineupAndRotation(t, next.players);
                 commit(next, `외국인 영입: ${p.name}`);
               }}
@@ -271,13 +345,48 @@ export default function App() {
                 const aiP = next.players.find((x) => x.id === aiPlayerId);
                 if (!myP || !aiP) return;
                 myP.teamId = aiTeamId;
+                myP.onTradeBlock = false;
                 aiP.teamId = next.userTeamId;
+                aiP.onTradeBlock = false;
                 const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
                 const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
                 autoSetLineupAndRotation(uTeam, next.players);
                 autoSetLineupAndRotation(aTeam, next.players);
                 next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
                 commit(next, `트레이드 성사: ${aiP.name} 합류!`);
+              }}
+              onToggleTradeBlock={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.onTradeBlock = !p.onTradeBlock;
+                commit(next, `${p.name} 트레이드 블록 ${p.onTradeBlock ? '등록' : '해제'}`);
+              }}
+              onRespondOffer={(offerId, accept) => {
+                const next = structuredClone(state);
+                const offer = (next.incomingOffers ?? []).find((o) => o.id === offerId);
+                next.incomingOffers = (next.incomingOffers ?? []).filter((o) => o.id !== offerId);
+                if (!offer) {
+                  commit(next);
+                  return;
+                }
+                if (accept) {
+                  const giveP = next.players.find((x) => x.id === offer.givePlayerId);
+                  const wantP = next.players.find((x) => x.id === offer.wantPlayerId);
+                  if (giveP && wantP) {
+                    giveP.teamId = next.userTeamId;
+                    giveP.onTradeBlock = false;
+                    wantP.teamId = offer.fromTeamId;
+                    wantP.onTradeBlock = false;
+                    const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
+                    const aTeam = next.teams.find((x) => x.id === offer.fromTeamId)!;
+                    autoSetLineupAndRotation(uTeam, next.players);
+                    autoSetLineupAndRotation(aTeam, next.players);
+                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!`);
+                    return;
+                  }
+                }
+                commit(next, '트레이드 오퍼를 거절했습니다.');
               }}
             />
           )}

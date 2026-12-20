@@ -1,41 +1,47 @@
 import React, { useState } from 'react';
 import { GameState } from '../types/game';
-import { getStandings } from '../sim/engine';
+import { getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamStatsSummary } from '../sim/engine';
 import { Trophy, Award } from 'lucide-react';
+import { PlayerModal } from './PlayerModal';
 
 interface Props {
   state: GameState;
 }
 
 export const RecordsTab: React.FC<Props> = ({ state }) => {
-  const [sub, setSub] = useState<'standings' | 'bat' | 'pit' | 'history'>('standings');
+  const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'history'>('standings');
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+
   const standings = getStandings(state.teams);
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const leader = standings[0];
 
   const batters = state.players
     .filter((p) => !p.isPitcher && p.stats.ab >= 20)
-    .sort((a, b) => b.stats.hits / b.stats.ab - a.stats.hits / a.stats.ab)
-    .slice(0, 12);
+    .sort((a, b) => getPlayerBattingMetrics(b.stats).ops - getPlayerBattingMetrics(a.stats).ops)
+    .slice(0, 15);
 
   const pitchers = state.players
-    .filter((p) => p.isPitcher && p.stats.ipOuts >= 15)
+    .filter((p) => p.isPitcher && p.stats.ipOuts >= 12)
     .sort((a, b) => (a.stats.er * 27) / a.stats.ipOuts - (b.stats.er * 27) / b.stats.ipOuts)
-    .slice(0, 12);
+    .slice(0, 15);
+
+  const modalPlayer = selectedPlayerId ? state.players.find((p) => p.id === selectedPlayerId) : null;
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'standings', label: '순위표' },
-          { id: 'bat', label: '타자 TOP' },
-          { id: 'pit', label: '투수 TOP' },
+          { id: 'team', label: '팀기록' },
+          { id: 'bat', label: '타자' },
+          { id: 'pit', label: '투수' },
           { id: 'history', label: '연대기' },
         ].map((item) => (
           <button
             key={item.id}
             onClick={() => setSub(item.id as typeof sub)}
-            className={`py-2 rounded-lg text-[11px] font-semibold transition ${
+            className={`py-2 rounded-lg text-[10px] font-semibold transition ${
               sub === item.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
             }`}
           >
@@ -46,7 +52,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
       {sub === 'standings' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[24px_1fr_36px_36px_42px_34px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+          <div className="grid grid-cols-[24px_1fr_34px_34px_42px_34px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
             <span>#</span>
             <span>구단</span>
             <span className="text-right">승</span>
@@ -62,7 +68,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
             return (
               <div
                 key={t.id}
-                className={`grid grid-cols-[24px_1fr_36px_36px_42px_34px] items-center px-3 py-2.5 text-xs border-t border-slate-800/80 ${
+                className={`grid grid-cols-[24px_1fr_34px_34px_42px_34px] items-center px-3 py-2.5 text-xs border-t border-slate-800/80 ${
                   t.isUser ? 'bg-emerald-500/10 font-bold' : ''
                 }`}
               >
@@ -81,54 +87,105 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
         </section>
       )}
 
+      {sub === 'team' && (
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+          <div className="grid grid-cols-[1fr_42px_34px_38px_42px_36px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+            <span>구단</span>
+            <span className="text-right">타율</span>
+            <span className="text-right">HR</span>
+            <span className="text-right">득실</span>
+            <span className="text-right">ERA</span>
+            <span className="text-right">팬심</span>
+          </div>
+          {standings.map((t) => {
+            const ts = getTeamStatsSummary(state, t);
+            return (
+              <div
+                key={t.id}
+                className={`grid grid-cols-[1fr_42px_34px_38px_42px_36px] items-center px-3 py-2.5 text-[11px] border-t border-slate-800/80 ${
+                  t.isUser ? 'bg-emerald-500/10 font-bold' : ''
+                }`}
+              >
+                <span className="truncate">{t.branding.emblem} {t.branding.shortName}</span>
+                <span className="text-right text-emerald-300">{ts.teamAvg.toFixed(3)}</span>
+                <span className="text-right">{ts.teamHr}</span>
+                <span className={`text-right ${ts.runDiff >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {ts.runDiff >= 0 ? `+${ts.runDiff}` : ts.runDiff}
+                </span>
+                <span className="text-right text-sky-300">{ts.teamEra.toFixed(2)}</span>
+                <span className="text-right text-slate-300">{Math.round(t.fanLoyalty)}</span>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {sub === 'bat' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_42px_38px_38px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
-            <span>선수</span>
+          <div className="grid grid-cols-[1fr_42px_34px_34px_44px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+            <span>선수 (탭하여 상세)</span>
             <span className="text-right">타율</span>
             <span className="text-right">HR</span>
             <span className="text-right">타점</span>
+            <span className="text-right">OPS</span>
           </div>
           {batters.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6">경기 진행 후 집계됩니다.</div>
           ) : (
-            batters.map((p) => (
-              <div key={p.id} className="grid grid-cols-[1fr_42px_38px_38px] items-center px-3 py-2 text-xs border-t border-slate-800/80">
-                <div className="truncate">
-                  <span className="font-bold">{p.name}</span>{' '}
-                  <span className="text-[10px] text-slate-400">{teamById.get(p.teamId ?? '')?.branding.shortName}</span>
-                </div>
-                <span className="text-right text-emerald-300 font-semibold">{(p.stats.hits / p.stats.ab).toFixed(3)}</span>
-                <span className="text-right">{p.stats.hr}</span>
-                <span className="text-right text-slate-300">{p.stats.rbi}</span>
-              </div>
-            ))
+            batters.map((p) => {
+              const m = getPlayerBattingMetrics(p.stats);
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => setSelectedPlayerId(p.id)}
+                  className="w-full grid grid-cols-[1fr_42px_34px_34px_44px] items-center px-3 py-2 text-xs border-t border-slate-800/80 text-left hover:bg-slate-800/50"
+                >
+                  <div className="truncate">
+                    <span className="font-bold">{p.name}</span>{' '}
+                    <span className="text-[10px] text-slate-400">{teamById.get(p.teamId ?? '')?.branding.shortName}</span>
+                  </div>
+                  <span className="text-right">{m.avg.toFixed(3)}</span>
+                  <span className="text-right">{p.stats.hr}</span>
+                  <span className="text-right text-slate-300">{p.stats.rbi}</span>
+                  <span className="text-right text-emerald-300 font-bold">{m.ops.toFixed(3)}</span>
+                </button>
+              );
+            })
           )}
         </section>
       )}
 
       {sub === 'pit' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_44px_34px_38px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
-            <span>선수</span>
+          <div className="grid grid-cols-[1fr_42px_28px_28px_36px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+            <span>선수 (탭하여 상세)</span>
             <span className="text-right">ERA</span>
             <span className="text-right">승</span>
-            <span className="text-right">탈삼진</span>
+            <span className="text-right">세</span>
+            <span className="text-right">SO</span>
           </div>
           {pitchers.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6">경기 진행 후 집계됩니다.</div>
           ) : (
-            pitchers.map((p) => (
-              <div key={p.id} className="grid grid-cols-[1fr_44px_34px_38px] items-center px-3 py-2 text-xs border-t border-slate-800/80">
-                <div className="truncate">
-                  <span className="font-bold">{p.name}</span>{' '}
-                  <span className="text-[10px] text-slate-400">{teamById.get(p.teamId ?? '')?.branding.shortName}</span>
-                </div>
-                <span className="text-right text-sky-300 font-semibold">{((p.stats.er * 27) / p.stats.ipOuts).toFixed(2)}</span>
-                <span className="text-right">{p.stats.wins}</span>
-                <span className="text-right text-slate-300">{p.stats.soPitched}</span>
-              </div>
-            ))
+            pitchers.map((p) => {
+              const m = getPlayerPitchingMetrics(p.stats);
+              return (
+                <button
+                  key={p.id}
+                  onClick={() => setSelectedPlayerId(p.id)}
+                  className="w-full grid grid-cols-[1fr_42px_28px_28px_36px] items-center px-3 py-2 text-xs border-t border-slate-800/80 text-left hover:bg-slate-800/50"
+                >
+                  <div className="truncate">
+                    <span className="font-bold">{p.name}</span>{' '}
+                    <span className="text-[10px] text-slate-400">{teamById.get(p.teamId ?? '')?.branding.shortName}</span>
+                  </div>
+                  <span className="text-right text-sky-300 font-bold">{m.era.toFixed(2)}</span>
+                  <span className="text-right">{p.stats.wins}</span>
+                  <span className="text-right text-rose-300">{p.stats.saves}</span>
+                  <span className="text-right text-slate-300">{p.stats.soPitched}</span>
+                </button>
+              );
+            })
           )}
         </section>
       )}
@@ -170,6 +227,14 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
             </section>
           )}
         </div>
+      )}
+
+      {modalPlayer && (
+        <PlayerModal
+          player={modalPlayer}
+          teamName={teamById.get(modalPlayer.teamId ?? '')?.branding.fullName ?? 'FA'}
+          onClose={() => setSelectedPlayerId(null)}
+        />
       )}
     </div>
   );

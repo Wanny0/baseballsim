@@ -10,6 +10,8 @@ interface Props {
   onSignForeign: (playerId: string) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
+  onToggleTradeBlock: (playerId: string) => void;
+  onRespondOffer: (offerId: string, accept: boolean) => void;
 }
 
 export const MarketTab: React.FC<Props> = ({
@@ -20,9 +22,11 @@ export const MarketTab: React.FC<Props> = ({
   onSignForeign,
   onReleasePlayer,
   onTrade,
+  onToggleTradeBlock,
+  onRespondOffer,
 }) => {
-  const [sub, setSub] = useState<'draft' | 'fa' | 'foreign' | 'trade'>(
-    state.phase === 'offseason' && state.draftPool.length > 0 ? 'draft' : 'fa',
+  const [sub, setSub] = useState<'draft' | 'fa' | 'foreign' | 'block' | 'trade'>(
+    state.phase === 'offseason' && state.draftPool.length > 0 ? 'draft' : 'block',
   );
   const [selectedMyId, setSelectedMyId] = useState<string>('');
   const [targetTeamId, setTargetTeamId] = useState<string>(state.teams.find((t) => !t.isUser)?.id ?? '');
@@ -30,23 +34,30 @@ export const MarketTab: React.FC<Props> = ({
   const scoutRating = userTeam.coaches.find((c) => c.role === 'scout')?.rating ?? 55;
   const myForeign = state.players.filter((p) => p.teamId === userTeam.id && p.isForeign);
   const myPlayers = state.players.filter((p) => p.teamId === userTeam.id).sort((a, b) => b.overall - a.overall);
+  const myBlock = myPlayers.filter((p) => p.onTradeBlock);
+  const leagueBlock = state.players
+    .filter((p) => p.teamId && p.teamId !== userTeam.id && p.onTradeBlock)
+    .sort((a, b) => b.overall - a.overall);
   const targetTeam = state.teams.find((t) => t.id === targetTeamId);
   const targetPlayers = state.players.filter((p) => p.teamId === targetTeamId).sort((a, b) => b.overall - a.overall);
   const mySel = myPlayers.find((p) => p.id === selectedMyId) ?? myPlayers[0];
+  const teamById = new Map(state.teams.map((t) => [t.id, t]));
+  const incoming = state.incomingOffers ?? [];
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
-          { id: 'draft', label: `드래프트` },
-          { id: 'fa', label: `FA (${state.faPool.length})` },
-          { id: 'foreign', label: `외인 (${myForeign.length}/3)` },
+          { id: 'block', label: `블록${incoming.length > 0 ? `(${incoming.length})` : ''}` },
           { id: 'trade', label: '트레이드' },
+          { id: 'draft', label: '드래프트' },
+          { id: 'fa', label: `FA` },
+          { id: 'foreign', label: `외인${myForeign.length}/3` },
         ].map((item) => (
           <button
             key={item.id}
             onClick={() => setSub(item.id as typeof sub)}
-            className={`py-2 rounded-lg text-[11px] font-semibold transition ${
+            className={`py-2 rounded-lg text-[10px] font-semibold transition ${
               sub === item.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
             }`}
           >
@@ -54,6 +65,117 @@ export const MarketTab: React.FC<Props> = ({
           </button>
         ))}
       </div>
+
+      {sub === 'block' && (
+        <div className="space-y-3">
+          {/* Incoming AI Offers */}
+          {incoming.length > 0 && (
+            <section className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-3 space-y-2">
+              <div className="text-xs font-bold text-amber-300">도착한 타팀 트레이드 오퍼 ({incoming.length}건)</div>
+              {incoming.map((o) => {
+                const aiTeam = teamById.get(o.fromTeamId);
+                const giveP = state.players.find((p) => p.id === o.givePlayerId);
+                const wantP = state.players.find((p) => p.id === o.wantPlayerId);
+                if (!giveP || !wantP) return null;
+                return (
+                  <div key={o.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-xs space-y-2">
+                    <div className="text-[11px] text-slate-300">
+                      <b>{aiTeam?.branding.fullName}</b> 제안: 내 <b className="text-rose-300">{wantP.name}</b>(OVR {wantP.overall}) ↔ 상대{' '}
+                      <b className="text-emerald-300">{giveP.name}</b>(OVR {giveP.overall})
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        onClick={() => onRespondOffer(o.id, true)}
+                        className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px]"
+                      >
+                        수락
+                      </button>
+                      <button
+                        onClick={() => onRespondOffer(o.id, false)}
+                        className="py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold text-[11px]"
+                      >
+                        거절
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          {/* My Trade Block */}
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-200">내 트레이드 블록 ({myBlock.length}명)</h3>
+              <span className="text-[10px] text-slate-400">등록 시 경기 진행 중 타팀 오퍼 도착</span>
+            </div>
+            {myBlock.length === 0 ? (
+              <div className="text-[11px] text-slate-500">아래 선수나 선수단 탭에서 블록에 등록해 보세요.</div>
+            ) : (
+              myBlock.map((p) => (
+                <div key={p.id} className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-2 flex items-center justify-between text-xs">
+                  <span>
+                    <b className="text-amber-300">[{p.position}]</b> {p.name} · OVR {p.overall} · {p.salary}억
+                  </span>
+                  <button
+                    onClick={() => onToggleTradeBlock(p.id)}
+                    className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px]"
+                  >
+                    해제
+                  </button>
+                </div>
+              ))
+            )}
+          </section>
+
+          {/* League Trade Block */}
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
+            <h3 className="text-xs font-bold text-sky-300">타팀 트레이드 매물 (쉽게 영입 가능)</h3>
+            {!mySel && <div className="text-[11px] text-slate-500">내 선수가 없습니다.</div>}
+            <select
+              value={mySel?.id ?? ''}
+              onChange={(e) => setSelectedMyId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
+            >
+              {myPlayers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  교환 카드: [{p.position}] {p.name} (OVR {p.overall}, {p.age}세)
+                </option>
+              ))}
+            </select>
+            <div className="space-y-1.5 pt-1">
+              {leagueBlock.map((aiP) => {
+                const t = teamById.get(aiP.teamId ?? '');
+                const myVal = mySel ? calcTradeValue(mySel, t?.aiMode ?? 'balanced') : 0;
+                const aiVal = Math.round(calcTradeValue(aiP, t?.aiMode ?? 'balanced') * 0.85); // trade block discount!
+                const accepted = !state.tradeDeadlinePassed && myVal >= aiVal;
+                return (
+                  <div key={aiP.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold truncate">
+                        <span className="text-[10px] text-sky-300 mr-1">{t?.branding.shortName}</span>
+                        [{aiP.position}] {aiP.name} ({aiP.age}세)
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        OVR {aiP.overall} · {aiP.salary}억 · 할인가치 <b className={accepted ? 'text-emerald-300' : 'text-rose-300'}>{aiVal}</b>
+                      </div>
+                    </div>
+                    <button
+                      disabled={!accepted || !mySel}
+                      onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
+                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                        accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {state.tradeDeadlinePassed ? '마감' : accepted ? '영입' : '부족'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
 
       {sub === 'draft' && (
         <section className="space-y-2">
@@ -91,6 +213,9 @@ export const MarketTab: React.FC<Props> = ({
 
       {sub === 'fa' && (
         <section className="space-y-2">
+          <div className="text-[11px] text-amber-300/90 bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+            OVR 68+ 스타 선수 영입 시 <b>팬 충성도 · 관중 · 스폰서 옵션</b>이 함께 상승합니다.
+          </div>
           {state.faPool.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6 bg-slate-900 rounded-2xl border border-slate-800">
               현재 영입 가능한 FA 선수가 없습니다. (오프시즌에 갱신)
@@ -102,6 +227,7 @@ export const MarketTab: React.FC<Props> = ({
                   <div className="font-bold">
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
                     {p.name} ({p.age}세)
+                    {p.overall >= 68 && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-1">
                     OVR <b className="text-slate-100">{p.overall}</b> · 요구 연봉 <b className="text-emerald-300">{p.salary}억</b>
@@ -151,6 +277,7 @@ export const MarketTab: React.FC<Props> = ({
                   <div className="font-bold">
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 mr-1.5">{p.position}</span>
                     {p.name} <span className="text-slate-400 font-normal">({p.nationality})</span>
+                    {p.overall >= 68 && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-1">
                     {p.age}세 · OVR <b className="text-slate-100">{p.overall}</b> · 연봉 <b className="text-emerald-300">{p.salary}억</b>
@@ -224,6 +351,7 @@ export const MarketTab: React.FC<Props> = ({
                       <div>
                         <div className="font-bold">
                           [{aiP.position}] {aiP.name} ({aiP.age}세)
+                          {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                         </div>
                         <div className="text-[10px] text-slate-400">
                           OVR {aiP.overall} · {aiP.salary}억 · 요구가치 <b className={accepted ? 'text-emerald-300' : 'text-rose-300'}>{aiVal}</b>

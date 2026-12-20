@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
-import { upgradeFacilityCost } from '../sim/engine';
+import { getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
 import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award } from 'lucide-react';
 
@@ -24,6 +24,21 @@ const slotLabels: Record<SubSponsorDeal['slot'], string> = {
   digital: '구단 앱·배너',
 };
 
+const goalBar = (label: string, current: string, target: string, ratio: number, achieved: boolean) => (
+  <div className="mt-1.5 space-y-1">
+    <div className="flex justify-between text-[10px]">
+      <span className={achieved ? 'text-emerald-300 font-bold' : 'text-slate-400'}>{label}</span>
+      <span className="text-slate-300">{current} / {target}</span>
+    </div>
+    <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+      <div
+        className={`h-full transition-all ${achieved ? 'bg-emerald-400' : 'bg-amber-400'}`}
+        style={{ width: `${Math.round(ratio * 100)}%` }}
+      />
+    </div>
+  </div>
+);
+
 export const ManageTab: React.FC<Props> = ({
   state,
   userTeam,
@@ -40,9 +55,13 @@ export const ManageTab: React.FC<Props> = ({
   const fileRef = useRef<HTMLInputElement>(null);
   const payroll = state.players.filter((p) => p.teamId === userTeam.id).reduce((acc, p) => acc + p.salary, 0);
 
+  const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
+  const activeStadiumGoal = userTeam.stadiumDeal
+    ? getSponsorGoalProgress(state, userTeam, userTeam.stadiumDeal.bonusGoalType)
+    : null;
+
   return (
     <div className="space-y-4">
-      {/* Sub-navigation pills */}
       <div className="grid grid-cols-4 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'sponsor', label: '스폰서', icon: Briefcase },
@@ -69,48 +88,73 @@ export const ManageTab: React.FC<Props> = ({
 
       {section === 'sponsor' && (
         <div className="space-y-4">
-          {/* Current Naming Sponsor */}
+          {/* Active Naming Sponsor with Goal Progress */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-                <Award className="w-3.5 h-3.5" /> 현재 모기업 (메인 네이밍 스폰서)
+                <Award className="w-3.5 h-3.5" /> 현재 메인 스폰서 (보장 + 성과 옵션)
               </h3>
               <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                Tier {userTeam.namingSponsor.tier}
+                {userTeam.namingSponsor.industry}
               </span>
             </div>
             <div className="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
-              <div className="font-bold text-base">{userTeam.namingSponsor.name}</div>
-              <div className="text-xs text-slate-400 mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                <span>연간 지원: <b className="text-emerald-300">{userTeam.namingSponsor.annualSupport}억</b></span>
-                <span>업종: {userTeam.namingSponsor.industry}</span>
-                <span>압박도: {userTeam.namingSponsor.pressure}</span>
+              <div className="flex justify-between items-center">
+                <span className="font-bold text-base">{userTeam.namingSponsor.name}</span>
+                <span className="text-xs text-emerald-300 font-bold">
+                  보장 {userTeam.namingSponsor.annualSupport}억
+                  {userTeam.namingSponsor.bonusAmount > 0 && ` + 옵션 ${userTeam.namingSponsor.bonusAmount}억`}
+                </span>
               </div>
+              {userTeam.namingSponsor.bonusAmount > 0 &&
+                goalBar(activeNamingGoal.label, activeNamingGoal.current, activeNamingGoal.target, activeNamingGoal.ratio, activeNamingGoal.achieved)}
             </div>
+
+            {/* Active Stadium Deal progress */}
+            {userTeam.stadiumDeal && (
+              <div className="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-bold text-sky-300">구장명: {userTeam.stadiumDeal.stadiumFullName}</span>
+                  <span>
+                    보장 {userTeam.stadiumDeal.annualFee}억
+                    {userTeam.stadiumDeal.bonusAmount ? ` + ${userTeam.stadiumDeal.bonusAmount}억` : ''}
+                  </span>
+                </div>
+                {activeStadiumGoal && userTeam.stadiumDeal.bonusAmount ? (
+                  goalBar(activeStadiumGoal.label, activeStadiumGoal.current, activeStadiumGoal.target, activeStadiumGoal.ratio, activeStadiumGoal.achieved)
+                ) : null}
+              </div>
+            )}
           </section>
 
-          {/* Corporate Takeover / Naming Offers */}
+          {/* Goal-Based Naming Sponsor Offers */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
-            <h3 className="text-xs font-bold text-slate-300">대기업 유치 · 모기업 입찰 제안</h3>
-            <p className="text-[11px] text-slate-400">성적·팬심·시장 규모가 높아질수록 Tier 3~4 대기업 제안이 열립니다. 교체 시 구단명이 바뀝니다.</p>
+            <h3 className="text-xs font-bold text-slate-300">목적별 메인 스폰서 계약 (구단명 변경)</h3>
+            <p className="text-[11px] text-slate-400">
+              보장금을 낮추는 대신 <b>순위 · 팬심 · 팀 홈런 · 스타 영입</b> 조건 달성 시 고액 보너스를 받을 수 있습니다.
+            </p>
             <div className="space-y-2 pt-1">
               {state.offers.namingOffers.map((o) => {
                 const isCurrent = userTeam.namingSponsor.name === o.name;
+                const g = getSponsorGoalProgress(state, userTeam, o.bonusGoalType);
                 return (
                   <div key={o.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                          o.tier === 4 ? 'bg-amber-500/20 text-amber-300' : o.tier === 3 ? 'bg-sky-500/20 text-sky-300' : 'bg-slate-700 text-slate-300'
-                        }`}>
-                          T{o.tier}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">
+                          {o.industry}
                         </span>
                         <span className="font-bold text-sm">{o.name}</span>
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
-                        연 {o.annualSupport}억 · {o.industry}
-                        {o.bonusAmount > 0 && ` · 보너스 +${o.bonusAmount}억`}
+                      <div className="text-[11px] text-slate-300 mt-1">
+                        보장 <b className="text-emerald-300">{o.annualSupport}억</b>
+                        {o.bonusAmount > 0 ? (
+                          <> · {g.label} 시 <b className="text-amber-300">+{o.bonusAmount}억</b></>
+                        ) : (
+                          ' · 추가 옵션 없음'
+                        )}
                       </div>
+                      {o.description && <div className="text-[10px] text-slate-500 mt-0.5">{o.description}</div>}
                     </div>
                     <button
                       disabled={isCurrent}
@@ -119,7 +163,7 @@ export const ManageTab: React.FC<Props> = ({
                         isCurrent ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 active:scale-95'
                       }`}
                     >
-                      {isCurrent ? '계약중' : '유치'}
+                      {isCurrent ? '계약중' : '선택'}
                     </button>
                   </div>
                 );
@@ -129,54 +173,61 @@ export const ManageTab: React.FC<Props> = ({
 
           {/* Stadium Naming Rights */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
-            <h3 className="text-xs font-bold text-slate-300">구장 네이밍 라이츠 (구장 스폰서)</h3>
-            <div className="text-[11px] text-slate-400">
-              현재 구장명: <b className="text-slate-100">{userTeam.stadiumDeal ? userTeam.stadiumDeal.stadiumFullName : userTeam.stadiumBaseName}</b>
-              {userTeam.stadiumDeal && ` (연 ${userTeam.stadiumDeal.annualFee}억 · 잔여 ${userTeam.stadiumDeal.yearsLeft}년)`}
-            </div>
+            <h3 className="text-xs font-bold text-slate-300">구장 네이밍 라이츠 (고정형 vs 성과형)</h3>
             <div className="space-y-2 pt-1">
-              {state.offers.stadiumOffers.map((d) => (
-                <div key={d.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-xs">{d.stadiumFullName}</div>
-                    <div className="text-[11px] text-slate-400">
-                      연 {d.annualFee}억 · {d.yearsLeft}년 · {d.contractType === 'fixed' ? '고정형' : '성과형'}
+              {state.offers.stadiumOffers.map((d) => {
+                const g = getSponsorGoalProgress(state, userTeam, d.bonusGoalType);
+                return (
+                  <div key={d.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-xs">{d.stadiumFullName}</div>
+                      <div className="text-[11px] text-slate-400">
+                        보장 <b className="text-emerald-300">{d.annualFee}억</b>
+                        {d.bonusAmount ? (
+                          <> · {g.label} 시 <b className="text-amber-300">+{d.bonusAmount}억</b></>
+                        ) : ' · 고정형'}
+                        {' '}({d.yearsLeft}년)
+                      </div>
                     </div>
+                    <button
+                      onClick={() => onAcceptStadiumDeal(d)}
+                      className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 active:scale-95"
+                    >
+                      계약
+                    </button>
                   </div>
-                  <button
-                    onClick={() => onAcceptStadiumDeal(d)}
-                    className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 active:scale-95"
-                  >
-                    계약
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
           {/* Sub Sponsors */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
-            <h3 className="text-xs font-bold text-slate-300">서브 스폰서 슬롯</h3>
+            <h3 className="text-xs font-bold text-slate-300">목적별 서브 스폰서</h3>
             <div className="space-y-2">
               {state.offers.subOffers.map((s) => {
                 const active = userTeam.subSponsors.find((x) => x.slot === s.slot);
+                const goalObj = getSponsorGoalProgress(state, userTeam, active?.bonusGoalType ?? s.bonusGoalType);
                 return (
-                  <div key={s.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                    <div>
-                      <div className="text-[10px] text-slate-400">{slotLabels[s.slot]}</div>
-                      <div className="font-bold text-xs">
-                        {active ? `${active.sponsorName} (계약중 연 ${active.annualFee}억)` : `${s.sponsorName} 제안`}
+                  <div key={s.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] text-slate-400">{slotLabels[s.slot]}</div>
+                        <div className="font-bold text-xs">
+                          {active ? `${active.sponsorName} (계약중)` : `${s.sponsorName} 제안`}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          보장 {s.annualFee}억 · {goalObj.label} <b className="text-amber-300">+{s.bonusAmount}억</b>
+                        </div>
                       </div>
-                      <div className="text-[11px] text-slate-400">
-                        연 {s.annualFee}억{s.bonusAmount > 0 ? ` + 조건보너스 ${s.bonusAmount}억` : ''}
-                      </div>
+                      <button
+                        onClick={() => onAcceptSubSponsor(s)}
+                        className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 hover:bg-emerald-500 hover:text-slate-950 transition"
+                      >
+                        {active ? '교체' : '체결'}
+                      </button>
                     </div>
-                    <button
-                      onClick={() => onAcceptSubSponsor(s)}
-                      className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 hover:bg-emerald-500 hover:text-slate-950 transition"
-                    >
-                      {active ? '교체' : '체결'}
-                    </button>
+                    {active && goalBar(goalObj.label, goalObj.current, goalObj.target, goalObj.ratio, goalObj.achieved)}
                   </div>
                 );
               })}
@@ -225,7 +276,6 @@ export const ManageTab: React.FC<Props> = ({
             );
           })}
 
-          {/* Dome Stadium */}
           <div className="bg-gradient-to-r from-sky-500/15 to-slate-950 border border-sky-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
             <div>
               <div className="font-bold text-sm text-sky-300">
@@ -325,7 +375,7 @@ export const ManageTab: React.FC<Props> = ({
                 <div className="font-bold">{userTeam.finances.totalAttendance.toLocaleString()}명</div>
               </div>
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
-                <div className="text-slate-400">스폰서 예상 합계</div>
+                <div className="text-slate-400">스폰서 보장 합계</div>
                 <div className="font-bold text-sky-300">
                   {(
                     userTeam.namingSponsor.annualSupport * 0.65 +

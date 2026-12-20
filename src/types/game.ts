@@ -107,6 +107,8 @@ export interface Player {
   loyaltyTeamId: string | null;
   retiredYear?: number;
   isFranchiseStar?: boolean;
+  onTradeBlock?: boolean;
+  preferredRole?: 'SP' | 'RP' | 'CL';
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout';
@@ -122,35 +124,62 @@ export interface Coach {
   formerPlayerId?: string;
 }
 
+export type SponsorGoalType =
+  | 'none'
+  | 'rank5'
+  | 'rank3'
+  | 'champion'
+  | 'loyalty70'
+  | 'loyalty80'
+  | 'teamHr120'
+  | 'teamHr150'
+  | 'attendance600k'
+  | 'starSigning';
+
 export interface NamingSponsor {
   id: string;
   name: string;
   tier: 1 | 2 | 3 | 4;
   industry: string;
-  annualSupport: number; // 억 원
+  annualSupport: number; // 억 원 (기본 보장금)
   bonusTarget: 'none' | 'fiveHundred' | 'postseason' | 'champion';
+  bonusGoalType?: SponsorGoalType;
   bonusAmount: number;
   yearsLeft: number;
   pressure: number; // 0..100
+  description?: string;
 }
 
 export interface StadiumNamingDeal {
   id: string;
   sponsorName: string;
   stadiumFullName: string; // e.g., "넥스트뱅크 파크"
-  annualFee: number; // 억 원
+  annualFee: number; // 억 원 (기본 보장금)
   yearsLeft: number;
   contractType: 'fixed' | 'performance';
+  bonusGoalType?: SponsorGoalType;
+  bonusAmount?: number;
 }
 
 export interface SubSponsorDeal {
   id: string;
   slot: 'uniform' | 'scoreboard' | 'fence' | 'digital';
   sponsorName: string;
-  annualFee: number; // 억 원
+  annualFee: number; // 억 원 (기본 보장금)
   bonusCondition: 'none' | 'postseason' | 'hrTop3' | 'attendance';
+  bonusGoalType?: SponsorGoalType;
   bonusAmount: number;
   yearsLeft: number;
+  riskProfile?: 'safe' | 'balanced' | 'highBonus';
+}
+
+export interface TradeOffer {
+  id: string;
+  day: number;
+  fromTeamId: string;
+  givePlayerId: string; // AI gives this player to user
+  wantPlayerId: string; // AI wants this player from user (usually on user's trade block)
+  note: string;
 }
 
 export interface Facilities {
@@ -310,4 +339,7 @@ export interface GameState {
   leagueAvgHistory: { year: number; avg: number; era: number; hrPerGame: number }[];
   retiredLegends: { name: string; teamName: string; year: number; line: string }[];
   tradeDeadlinePassed: boolean;
+  incomingOffers?: TradeOffer[];
+  starSigningsThisYear?: number;
+  starBuzzBoost?: number; // temporary fan/attendance boost from signing star players
 }

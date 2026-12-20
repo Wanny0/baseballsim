@@ -1,0 +1,646 @@
+import {
+  BatterPosition,
+  Coach,
+  CoachRole,
+  GameState,
+  NamingSponsor,
+  OfferPool,
+  Player,
+  PlayerSeasonStats,
+  Position,
+  RegionInfo,
+  StadiumNamingDeal,
+  Strategy,
+  SubSponsorDeal,
+  Team,
+} from '../types/game';
+import {
+  AI_TEAM_PRESETS,
+  FOREIGN_FIRST_NAMES,
+  FOREIGN_LAST_NAMES,
+  KOR_FIRST_NAMES,
+  KOR_LAST_NAMES,
+  NAMING_SPONSOR_POOL,
+  NATIONALITIES,
+  REGIONS,
+  STADIUM_BRAND_POOL,
+  SUB_SPONSOR_BRANDS,
+} from '../data/world';
+
+let idCounter = 1;
+export function uid(prefix: string): string {
+  idCounter += 1;
+  return `${prefix}-${Date.now().toString(36)}-${idCounter.toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+}
+
+export function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+export function rand(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+export function randInt(min: number, max: number): number {
+  return Math.floor(rand(min, max + 1));
+}
+
+export function gaussian(mean: number, stdDev: number): number {
+  const u1 = Math.max(1e-7, Math.random());
+  const u2 = Math.random();
+  const z = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+  return mean + z * stdDev;
+}
+
+export function pick<T>(arr: readonly T[]): T {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+export function emptyStats(): PlayerSeasonStats {
+  return {
+    games: 0,
+    pa: 0,
+    ab: 0,
+    hits: 0,
+    doubles: 0,
+    triples: 0,
+    hr: 0,
+    bb: 0,
+    so: 0,
+    rbi: 0,
+    runs: 0,
+    sb: 0,
+    ipOuts: 0,
+    er: 0,
+    runsAllowed: 0,
+    hitsAllowed: 0,
+    bbAllowed: 0,
+    soPitched: 0,
+    hrAllowed: 0,
+    wins: 0,
+    losses: 0,
+    saves: 0,
+    gs: 0,
+  };
+}
+
+export function calcOverall(p: Pick<Player, 'isPitcher' | 'batter' | 'pitcher' | 'position'>): number {
+  if (p.isPitcher && p.pitcher) {
+    const { stuff, control, breaking, stamina } = p.pitcher;
+    if (p.position === 'SP') {
+      return Math.round(stuff * 0.34 + control * 0.3 + breaking * 0.22 + stamina * 0.14);
+    }
+    return Math.round(stuff * 0.42 + control * 0.28 + breaking * 0.24 + stamina * 0.06);
+  }
+  if (p.batter) {
+    const { contact, power, eye, speed, defense } = p.batter;
+    const defWeight = p.position === 'C' || p.position === 'SS' || p.position === 'CF' ? 0.2 : 0.1;
+    const powWeight = p.position === 'DH' || p.position === '1B' ? 0.32 : 0.24;
+    const conWeight = 0.36;
+    const eyeWeight = 0.2;
+    const spdWeight = Math.max(0.05, 1 - (defWeight + powWeight + conWeight + eyeWeight));
+    return Math.round(contact * conWeight + power * powWeight + eye * eyeWeight + speed * spdWeight + defense * defWeight);
+  }
+  return 50;
+}
+
+export function calcSuggestedSalary(overall: number, age: number, isForeign: boolean): number {
+  const base = Math.max(0.3, Math.pow(Math.max(1, overall - 35) / 15, 2.2) * 1.4);
+  const ageFactor = age <= 23 ? 0.55 : age <= 26 ? 0.85 : 1.0;
+  const foreignFactor = isForeign ? 1.8 : 1.0;
+  return Math.round(clamp(base * ageFactor * foreignFactor, 0.3, isForeign ? 22 : 25) * 10) / 10;
+}
+
+export function randomKoreanName(): string {
+  return `${pick(KOR_LAST_NAMES)}${pick(KOR_FIRST_NAMES)}`;
+}
+
+export function randomForeignName(): string {
+  return `${pick(FOREIGN_FIRST_NAMES)} ${pick(FOREIGN_LAST_NAMES)}`;
+}
+
+export function generatePlayer(opts: {
+  teamId: string | null;
+  position: Position;
+  age?: number;
+  meanOvr?: number;
+  stdOvr?: number;
+  isForeign?: boolean;
+  rosterLevel?: 1 | 2;
+  salary?: number;
+}): Player {
+  const isPitcher = opts.position === 'SP' || opts.position === 'RP';
+  const isForeign = Boolean(opts.isForeign);
+  const age = opts.age ?? randInt(19, 34);
+  const targetMean = opts.meanOvr ?? 58;
+  const targetStd = opts.stdOvr ?? 7.5;
+  const baseAbility = clamp(gaussian(targetMean, targetStd), 34, 88);
+
+  const player: Player = {
+    id: uid('p'),
+    name: isForeign ? randomForeignName() : randomKoreanName(),
+    age,
+    position: opts.position,
+    isPitcher,
+    isForeign,
+    nationality: isForeign ? pick(NATIONALITIES) : '대한민국',
+    teamId: opts.teamId,
+    rosterLevel: opts.rosterLevel ?? 1,
+    salary: 1,
+    contractYears: isForeign ? 1 : randInt(1, 3),
+    overall: 50,
+    potential: 55,
+    scoutNoise: randInt(-9, 9),
+    fatigue: 0,
+    injuryDays: 0,
+    morale: randInt(60, 82),
+    peakAge: randInt(26, 30),
+    personality: {
+      workEthic: clamp(Math.round(gaussian(58, 16)), 20, 98),
+      clutch: clamp(Math.round(gaussian(55, 16)), 20, 98),
+      loyalty: clamp(Math.round(gaussian(55, 18)), 15, 98),
+    },
+    stats: emptyStats(),
+    careerStats: emptyStats(),
+    serviceYears: Math.max(0, age - 19),
+    loyaltyTeamId: opts.teamId,
+  };
+
+  if (isPitcher) {
+    player.pitcher = {
+      stuff: clamp(Math.round(baseAbility + gaussian(0, 5.5)), 28, 95),
+      control: clamp(Math.round(baseAbility + gaussian(0, 5.5)), 28, 95),
+      breaking: clamp(Math.round(baseAbility + gaussian(0, 5.5)), 28, 95),
+      stamina:
+        opts.position === 'SP'
+          ? clamp(Math.round(gaussian(68, 8)), 45, 94)
+          : clamp(Math.round(gaussian(42, 8)), 25, 68),
+    };
+  } else {
+    player.batter = {
+      contact: clamp(Math.round(baseAbility + gaussian(0, 5.5)), 28, 95),
+      power: clamp(Math.round(baseAbility + gaussian(0, 7)), 25, 96),
+      eye: clamp(Math.round(baseAbility + gaussian(0, 6)), 25, 95),
+      speed: clamp(Math.round(gaussian(56, 12)), 25, 95),
+      defense: clamp(Math.round(gaussian(58, 9)), 30, 94),
+    };
+  }
+
+  player.overall = calcOverall(player);
+  const upside = age <= 24 ? randInt(5, 22) : age <= 28 ? randInt(1, 8) : 0;
+  player.potential = clamp(player.overall + upside, player.overall, 93);
+  player.salary = opts.salary ?? calcSuggestedSalary(player.overall, age, isForeign);
+  return player;
+}
+
+export function randomStrategy(): Strategy {
+  return {
+    offense: pick(['bigball', 'balanced', 'smallball']),
+    baserunning: pick(['aggressive', 'balanced', 'conservative']),
+    starterHook: pick(['quick', 'normal', 'long']),
+    bullpen: pick(['fixed', 'situational']),
+  };
+}
+
+export function generateCoach(role: CoachRole, meanRating = 60, formerPlayer?: Player): Coach {
+  const rating = clamp(Math.round(gaussian(meanRating, 9)), 42, 92);
+  const salary = Math.round(clamp((rating - 30) * 0.14, 1.5, 9) * 10) / 10;
+  return {
+    id: uid('c'),
+    name: formerPlayer ? formerPlayer.name : randomKoreanName(),
+    role,
+    rating,
+    salary,
+    tendency: randomStrategy(),
+    satisfaction: 75,
+    formerPlayerId: formerPlayer?.id,
+  };
+}
+
+export function generateTeamCoaches(): Coach[] {
+  return [
+    generateCoach('manager', 62),
+    generateCoach('hitting', 60),
+    generateCoach('pitching', 60),
+    generateCoach('development', 58),
+    generateCoach('scout', 58),
+  ];
+}
+
+export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
+  const roster: Player[] = [];
+  const batterPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+
+  // Starting 9 + 5 bench batters (1군 14타자)
+  for (const pos of batterPositions) {
+    roster.push(generatePlayer({ teamId, position: pos, age: randInt(22, 33), meanOvr: meanOvr + 2, rosterLevel: 1 }));
+  }
+  const benchPos: BatterPosition[] = ['C', '2B', 'SS', 'LF', 'CF'];
+  for (const pos of benchPos) {
+    roster.push(generatePlayer({ teamId, position: pos, age: randInt(20, 31), meanOvr: meanOvr - 4, rosterLevel: 1 }));
+  }
+
+  // Starting 5 + 7 relievers (1군 12투수)
+  for (let i = 0; i < 5; i++) {
+    roster.push(generatePlayer({ teamId, position: 'SP', age: randInt(22, 33), meanOvr: meanOvr + (i < 2 ? 4 : -1), rosterLevel: 1 }));
+  }
+  for (let i = 0; i < 7; i++) {
+    roster.push(generatePlayer({ teamId, position: 'RP', age: randInt(21, 33), meanOvr: meanOvr + (i === 0 ? 3 : -2), rosterLevel: 1 }));
+  }
+
+  // 2군 유망주 6명
+  const farmPos: Position[] = ['SP', 'SP', 'RP', 'C', 'SS', 'RF'];
+  for (const pos of farmPos) {
+    roster.push(generatePlayer({ teamId, position: pos, age: randInt(19, 22), meanOvr: meanOvr - 11, rosterLevel: 2 }));
+  }
+
+  return roster;
+}
+
+export function generateDraftPool(year: number): Player[] {
+  const positions: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+  const pool: Player[] = [];
+  for (let i = 0; i < 50; i++) {
+    const pos = pick(positions);
+    const p = generatePlayer({
+      teamId: null,
+      position: pos,
+      age: randInt(19, 22),
+      meanOvr: 49,
+      stdOvr: 7.5,
+      rosterLevel: 2,
+      salary: 0.4,
+    });
+    p.contractYears = 3;
+    p.potential = clamp(p.overall + randInt(8, 28), p.overall + 4, 92);
+    p.scoutNoise = randInt(-11, 11);
+    pool.push(p);
+  }
+  return pool.sort((a, b) => b.potential - a.potential);
+}
+
+export function generateForeignPool(): Player[] {
+  const pool: Player[] = [];
+  for (let i = 0; i < 8; i++) {
+    const pos: Position = i < 4 ? 'SP' : i < 6 ? pick(['LF', 'RF', 'CF']) : pick(['1B', '3B', 'DH']);
+    pool.push(
+      generatePlayer({
+        teamId: null,
+        position: pos,
+        age: randInt(25, 31),
+        meanOvr: 67,
+        stdOvr: 5,
+        isForeign: true,
+        rosterLevel: 1,
+      }),
+    );
+  }
+  return pool.sort((a, b) => b.overall - a.overall);
+}
+
+export function generateSponsorOffers(team: Team, region: RegionInfo): OfferPool {
+  const rankFactor = team.lastRank <= 2 ? 1.35 : team.lastRank <= 5 ? 1.12 : 0.88;
+  const loyaltyFactor = 0.75 + team.fanLoyalty / 200;
+  const marketFactor = region.marketScore;
+  const power = rankFactor * loyaltyFactor * marketFactor;
+
+  const namingOffers: NamingSponsor[] = NAMING_SPONSOR_POOL.filter((s) => {
+    if (s.tier === 1) return true;
+    if (s.tier === 2) return true;
+    if (s.tier === 3) return power >= 1.05 || team.lastRank <= 5;
+    if (s.tier === 4) return power >= 1.32 || team.lastRank <= 2 || team.championships > 0;
+    return false;
+  }).map((s) => ({
+    ...s,
+    id: uid('ns'),
+    annualSupport: Math.round(s.annualSupport * (0.85 + marketFactor * 0.12) * 10) / 10,
+    yearsLeft: s.tier === 4 ? 3 : 2,
+    pressure: s.tier === 4 ? 85 : s.tier === 3 ? 65 : s.tier === 2 ? 40 : 15,
+  }));
+
+  const stadiumOffers: StadiumNamingDeal[] = Array.from({ length: 3 }).map((_, idx) => {
+    const brand = pick(STADIUM_BRAND_POOL);
+    const suffix = team.facilities.dome ? '돔' : brand.suffix === '돔' ? '파크' : brand.suffix;
+    const baseFee = 6 + team.facilities.stadiumLevel * 5 + (team.facilities.dome ? 14 : 0) + team.facilities.amenitiesLevel * 2.5;
+    const contractType = idx === 2 ? 'performance' : 'fixed';
+    const fee = Math.round(baseFee * (0.82 + marketFactor * 0.16) * (contractType === 'performance' ? 1.18 : 1.0) * 10) / 10;
+    return {
+      id: uid('std'),
+      sponsorName: brand.name,
+      stadiumFullName: `${brand.name} ${suffix}`,
+      annualFee: fee,
+      yearsLeft: contractType === 'fixed' ? 4 : 2,
+      contractType,
+    };
+  });
+
+  const slots: SubSponsorDeal['slot'][] = ['uniform', 'scoreboard', 'fence', 'digital'];
+  const subOffers: SubSponsorDeal[] = slots.map((slot) => {
+    const brand = pick(SUB_SPONSOR_BRANDS);
+    const isChallenge = Math.random() > 0.45;
+    const baseFee = (slot === 'uniform' ? 12 : slot === 'scoreboard' ? 9 : 7) * (0.75 + power * 0.28);
+    return {
+      id: uid('sub'),
+      slot,
+      sponsorName: brand,
+      annualFee: Math.round(baseFee * (isChallenge ? 0.85 : 1.0) * 10) / 10,
+      bonusCondition: isChallenge ? pick(['postseason', 'hrTop3', 'attendance']) : 'none',
+      bonusAmount: isChallenge ? Math.round(baseFee * 0.65 * 10) / 10 : 0,
+      yearsLeft: randInt(1, 2),
+    };
+  });
+
+  return { namingOffers, stadiumOffers, subOffers };
+}
+
+export function generateSchedule(teams: Team[]): GameState['schedule'] {
+  const ids = teams.map((t) => t.id);
+  const n = ids.length; // 10
+  // Standard circle method: 9 rounds for 1 full cycle = 144 / 9 = 16 cycles
+  const schedule: GameState['schedule'] = [];
+  const rotation = [...ids];
+  let day = 1;
+
+  for (let cycle = 0; cycle < 16; cycle++) {
+    for (let r = 0; r < n - 1; r++) {
+      for (let i = 0; i < n / 2; i++) {
+        const a = rotation[i];
+        const b = rotation[n - 1 - i];
+        const homeId = (cycle + r + i) % 2 === 0 ? a : b;
+        const awayId = homeId === a ? b : a;
+        const homeTeam = teams.find((t) => t.id === homeId)!;
+        const awayTeam = teams.find((t) => t.id === awayId)!;
+        const homeRegion = REGIONS.find((rg) => rg.id === homeTeam.regionId);
+        const isDerby = Boolean(homeRegion?.rivals.includes(awayTeam.regionId));
+        schedule.push({
+          id: `g-${day}-${i}`,
+          day,
+          homeId,
+          awayId,
+          played: false,
+          isDerby,
+        });
+      }
+      day += 1;
+      // Rotate keeping index 0 fixed
+      const last = rotation.pop()!;
+      rotation.splice(1, 0, last);
+    }
+  }
+  return schedule;
+}
+
+export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
+  const teamPlayers = players.filter((p) => p.teamId === team.id && p.rosterLevel === 1 && p.injuryDays === 0);
+  const allTeamPlayers = players.filter((p) => p.teamId === team.id && p.injuryDays === 0);
+  const batterPool = teamPlayers.filter((p) => !p.isPitcher);
+  const fallbackBatters = allTeamPlayers.filter((p) => !p.isPitcher);
+  const bPool = batterPool.length >= 9 ? batterPool : fallbackBatters;
+
+  const sortedBatters = [...bPool].sort((a, b) => b.overall - a.overall).slice(0, 9);
+  // Put best contact/speed first, power in 3-4-5
+  if (sortedBatters.length >= 9) {
+    const byContact = [...sortedBatters].sort(
+      (a, b) => (b.batter!.contact + b.batter!.speed * 0.5 + b.batter!.eye * 0.5) - (a.batter!.contact + a.batter!.speed * 0.5 + a.batter!.eye * 0.5),
+    );
+    const byPower = [...sortedBatters].sort((a, b) => b.batter!.power - a.batter!.power);
+    const order: Player[] = [];
+    const addUnique = (p: Player) => {
+      if (!order.find((x) => x.id === p.id)) order.push(p);
+    };
+    addUnique(byContact[0]);
+    addUnique(byContact[1]);
+    addUnique(byPower[0]);
+    addUnique(byPower[1]);
+    addUnique(byPower[2]);
+    for (const p of sortedBatters) addUnique(p);
+    team.lineupIds = order.slice(0, 9).map((p) => p.id);
+  } else {
+    team.lineupIds = sortedBatters.map((p) => p.id);
+  }
+
+  const spPool = teamPlayers.filter((p) => p.isPitcher && p.position === 'SP');
+  const anyPitchers = teamPlayers.filter((p) => p.isPitcher);
+  const rpPool = teamPlayers.filter((p) => p.isPitcher && p.position === 'RP');
+  const chosenSP = [...spPool].sort((a, b) => b.overall - a.overall).slice(0, 5);
+  if (chosenSP.length < 5) {
+    for (const p of [...anyPitchers].sort((a, b) => b.overall - a.overall)) {
+      if (chosenSP.length >= 5) break;
+      if (!chosenSP.find((x) => x.id === p.id)) chosenSP.push(p);
+    }
+  }
+  team.rotationIds = chosenSP.map((p) => p.id);
+  const bestRP = [...rpPool].sort((a, b) => b.overall - a.overall)[0] ?? anyPitchers[0] ?? null;
+  team.closerId = bestRP ? bestRP.id : null;
+}
+
+export function createNewGame(config: {
+  regionId: string;
+  baseName: string;
+  shortName: string;
+  primaryColor: string;
+  secondaryColor: string;
+  emblem: string;
+  startTier: 1 | 2;
+}): GameState {
+  const userRegion = REGIONS.find((r) => r.id === config.regionId) ?? REGIONS[0];
+  const namingBase: NamingSponsor =
+    config.startTier === 1
+      ? {
+          id: uid('ns'),
+          name: `${userRegion.shortName}시민`,
+          tier: 1,
+          industry: '공공/시민',
+          annualSupport: 24,
+          bonusTarget: 'none',
+          bonusAmount: 0,
+          yearsLeft: 99,
+          pressure: 15,
+        }
+      : {
+          id: uid('ns'),
+          name: '새벽바이오',
+          tier: 2,
+          industry: '바이오',
+          annualSupport: 42,
+          bonusTarget: 'fiveHundred',
+          bonusAmount: 10,
+          yearsLeft: 2,
+          pressure: 45,
+        };
+
+  const userTeamId = 'team-user';
+  const userTeam: Team = {
+    id: userTeamId,
+    regionId: userRegion.id,
+    isUser: true,
+    branding: {
+      baseName: config.baseName || '드래곤즈',
+      fullName: config.startTier === 1 ? `${userRegion.shortName} ${config.baseName || '드래곤즈'}` : `${namingBase.name} ${config.baseName || '드래곤즈'}`,
+      shortName: config.shortName || userRegion.shortName.slice(0, 2),
+      primaryColor: config.primaryColor,
+      secondaryColor: config.secondaryColor,
+      emblem: config.emblem,
+    },
+    stadiumBaseName: userRegion.defaultStadium,
+    aiMode: 'balanced',
+    fanLoyalty: userRegion.market === 'large' ? 56 : userRegion.market === 'medium' ? 60 : 64,
+    chemistry: 72,
+    facilities: {
+      stadiumLevel: config.startTier === 1 ? 1 : 2,
+      dome: false,
+      amenitiesLevel: 1,
+      trainingLevel: 1,
+      farmLevel: 1,
+    },
+    namingSponsor: namingBase,
+    stadiumDeal: null,
+    subSponsors: [],
+    coaches: generateTeamCoaches(),
+    controlMode: 'delegated',
+    strategy: { offense: 'balanced', baserunning: 'balanced', starterHook: 'normal', bullpen: 'fixed' },
+    lineupIds: [],
+    rotationIds: [],
+    closerId: null,
+    record: { wins: 0, losses: 0, draws: 0, runsScored: 0, runsAllowed: 0, streak: 0, last10: [] },
+    finances: {
+      cash: config.startTier === 1 ? 45 : 70,
+      ticketIncome: 0,
+      tvIncome: 0,
+      sponsorIncome: 0,
+      goodsIncome: 0,
+      postseasonIncome: 0,
+      payrollExpense: 0,
+      coachExpense: 0,
+      upkeepExpense: 0,
+      luxuryTaxExpense: 0,
+      totalAttendance: 0,
+      avgAttendance: 0,
+    },
+    ownerGoal: config.startTier === 1 ? 'profit' : 'fiveHundred',
+    championships: 0,
+    lastRank: 6,
+    history: [],
+  };
+
+  const teams: Team[] = [userTeam];
+  const players: Player[] = [...generateRosterForTeam(userTeamId, 57)];
+
+  const availablePresets = AI_TEAM_PRESETS.filter((p) => p.regionId !== userRegion.id).slice(0, 9);
+  availablePresets.forEach((preset, idx) => {
+    const region = REGIONS.find((r) => r.id === preset.regionId) ?? REGIONS[0];
+    const teamId = `team-ai-${idx + 1}`;
+    const aiTeam: Team = {
+      id: teamId,
+      regionId: preset.regionId,
+      isUser: false,
+      branding: {
+        baseName: preset.baseName,
+        fullName: `${preset.sponsor} ${preset.baseName}`,
+        shortName: preset.shortName,
+        primaryColor: preset.primary,
+        secondaryColor: preset.secondary,
+        emblem: preset.emblem,
+      },
+      stadiumBaseName: region.defaultStadium,
+      aiMode: idx < 3 ? 'winNow' : idx < 7 ? 'balanced' : 'rebuild',
+      fanLoyalty: randInt(52, 74),
+      chemistry: randInt(60, 82),
+      facilities: {
+        stadiumLevel: preset.tier === 4 ? 3 : 2,
+        dome: preset.regionId === 'seoul' ? false : false,
+        amenitiesLevel: preset.tier === 4 ? 3 : 2,
+        trainingLevel: preset.tier === 4 ? 3 : 2,
+        farmLevel: 2,
+      },
+      namingSponsor: {
+        id: uid('ns'),
+        name: preset.sponsor,
+        tier: preset.tier,
+        industry: '기업',
+        annualSupport: preset.tier === 4 ? 85 : preset.tier === 3 ? 60 : 38,
+        bonusTarget: 'postseason',
+        bonusAmount: 18,
+        yearsLeft: randInt(2, 4),
+        pressure: preset.tier === 4 ? 75 : 50,
+      },
+      stadiumDeal: null,
+      subSponsors: [],
+      coaches: generateTeamCoaches(),
+      controlMode: 'delegated',
+      strategy: randomStrategy(),
+      lineupIds: [],
+      rotationIds: [],
+      closerId: null,
+      record: { wins: 0, losses: 0, draws: 0, runsScored: 0, runsAllowed: 0, streak: 0, last10: [] },
+      finances: {
+        cash: preset.tier === 4 ? 120 : 80,
+        ticketIncome: 0,
+        tvIncome: 0,
+        sponsorIncome: 0,
+        goodsIncome: 0,
+        postseasonIncome: 0,
+        payrollExpense: 0,
+        coachExpense: 0,
+        upkeepExpense: 0,
+        luxuryTaxExpense: 0,
+        totalAttendance: 0,
+        avgAttendance: 0,
+      },
+      ownerGoal: 'fiveHundred',
+      championships: 0,
+      lastRank: idx + 1,
+      history: [],
+    };
+    teams.push(aiTeam);
+    players.push(...generateRosterForTeam(teamId, 56 + (preset.tier === 4 ? 3 : preset.tier === 3 ? 1 : -1)));
+  });
+
+  // Auto set lineup & rotation for every team
+  for (const t of teams) {
+    autoSetLineupAndRotation(t, players);
+  }
+
+  const offers = generateSponsorOffers(userTeam, userRegion);
+
+  return {
+    version: 1,
+    year: 2026,
+    day: 1,
+    phase: 'regular',
+    offseasonStep: 'summary',
+    userTeamId,
+    teams,
+    players,
+    schedule: generateSchedule(teams),
+    recentLogs: [],
+    postseason: [],
+    archives: [],
+    draftPool: generateDraftPool(2026),
+    draftRound: 1,
+    draftPicksMade: 0,
+    faPool: [],
+    foreignPool: generateForeignPool(),
+    coachPool: [
+      generateCoach('manager', 68),
+      generateCoach('manager', 58),
+      generateCoach('hitting', 66),
+      generateCoach('pitching', 67),
+      generateCoach('development', 69),
+      generateCoach('scout', 68),
+    ],
+    offers,
+    notifications: [
+      {
+        id: uid('n'),
+        day: 1,
+        text: `${userTeam.branding.fullName} 창단을 축하합니다! 첫 시즌 144경기가 시작됩니다.`,
+        type: 'good',
+      },
+    ],
+    salaryCap: 145,
+    leagueAvgHistory: [],
+    retiredLegends: [],
+    tradeDeadlinePassed: false,
+  };
+}

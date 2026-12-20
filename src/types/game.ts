@@ -1,0 +1,313 @@
+export type Position = 'SP' | 'RP' | 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'DH';
+export type BatterPosition = 'C' | '1B' | '2B' | '3B' | 'SS' | 'LF' | 'CF' | 'RF' | 'DH';
+export type PitcherRole = 'SP' | 'RP';
+
+export type MarketTier = 'large' | 'medium' | 'small';
+export type OffenseStyle = 'bigball' | 'balanced' | 'smallball';
+export type BaseRunningStyle = 'aggressive' | 'balanced' | 'conservative';
+export type StarterHook = 'quick' | 'normal' | 'long';
+export type BullpenStyle = 'fixed' | 'situational';
+export type TeamControlMode = 'delegated' | 'manual';
+
+export interface Strategy {
+  offense: OffenseStyle;
+  baserunning: BaseRunningStyle;
+  starterHook: StarterHook;
+  bullpen: BullpenStyle;
+}
+
+export interface RegionInfo {
+  id: string;
+  name: string;
+  shortName: string;
+  market: MarketTier;
+  marketScore: number; // 1.0 (small) ~ 1.65 (large)
+  rainChance: number; // 0.02 ~ 0.10
+  x: number; // SVG 0..320
+  y: number; // SVG 0..420
+  rivals: string[]; // region ids
+  defaultStadium: string;
+  description: string;
+}
+
+export interface Personality {
+  workEthic: number; // 1..100 성실함
+  clutch: number; // 1..100 승부욕/큰경기
+  loyalty: number; // 1..100 충성도/스타성
+}
+
+export interface BatterRatings {
+  contact: number; // 20..99
+  power: number;
+  eye: number;
+  speed: number;
+  defense: number;
+}
+
+export interface PitcherRatings {
+  stuff: number; // 20..99 구위
+  control: number; // 20..99 제구
+  breaking: number; // 20..99 변화구
+  stamina: number; // 20..99 체력
+}
+
+export interface PlayerSeasonStats {
+  games: number;
+  // batting
+  pa: number;
+  ab: number;
+  hits: number;
+  doubles: number;
+  triples: number;
+  hr: number;
+  bb: number;
+  so: number;
+  rbi: number;
+  runs: number;
+  sb: number;
+  // pitching
+  ipOuts: number; // innings * 3
+  er: number;
+  runsAllowed: number;
+  hitsAllowed: number;
+  bbAllowed: number;
+  soPitched: number;
+  hrAllowed: number;
+  wins: number;
+  losses: number;
+  saves: number;
+  gs: number;
+}
+
+export interface Player {
+  id: string;
+  name: string;
+  age: number;
+  position: Position;
+  isPitcher: boolean;
+  isForeign: boolean;
+  nationality: string;
+  teamId: string | null;
+  rosterLevel: 1 | 2; // 1군 / 2군
+  salary: number; // 억 원 단위 (e.g., 1.5 = 1.5억)
+  contractYears: number;
+  overall: number; // computed 20..99
+  potential: number; // true potential 20..99
+  scoutNoise: number; // error for scout display (-12..+12)
+  fatigue: number; // 0..100 (higher = more tired)
+  injuryDays: number;
+  morale: number; // 0..100
+  peakAge: number;
+  personality: Personality;
+  batter?: BatterRatings;
+  pitcher?: PitcherRatings;
+  stats: PlayerSeasonStats;
+  careerStats: PlayerSeasonStats;
+  serviceYears: number;
+  loyaltyTeamId: string | null;
+  retiredYear?: number;
+  isFranchiseStar?: boolean;
+}
+
+export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout';
+
+export interface Coach {
+  id: string;
+  name: string;
+  role: CoachRole;
+  rating: number; // 40..95
+  salary: number; // 억 원/년
+  tendency: Strategy; // mainly used by manager
+  satisfaction: number; // 0..100
+  formerPlayerId?: string;
+}
+
+export interface NamingSponsor {
+  id: string;
+  name: string;
+  tier: 1 | 2 | 3 | 4;
+  industry: string;
+  annualSupport: number; // 억 원
+  bonusTarget: 'none' | 'fiveHundred' | 'postseason' | 'champion';
+  bonusAmount: number;
+  yearsLeft: number;
+  pressure: number; // 0..100
+}
+
+export interface StadiumNamingDeal {
+  id: string;
+  sponsorName: string;
+  stadiumFullName: string; // e.g., "넥스트뱅크 파크"
+  annualFee: number; // 억 원
+  yearsLeft: number;
+  contractType: 'fixed' | 'performance';
+}
+
+export interface SubSponsorDeal {
+  id: string;
+  slot: 'uniform' | 'scoreboard' | 'fence' | 'digital';
+  sponsorName: string;
+  annualFee: number; // 억 원
+  bonusCondition: 'none' | 'postseason' | 'hrTop3' | 'attendance';
+  bonusAmount: number;
+  yearsLeft: number;
+}
+
+export interface Facilities {
+  stadiumLevel: number; // 1..5 (좌석 규모)
+  dome: boolean;
+  amenitiesLevel: number; // 1..5 (전광판/푸드/굿즈존)
+  trainingLevel: number; // 1..5 (트레이닝/재활)
+  farmLevel: number; // 1..5 (2군 육성)
+}
+
+export interface TeamFinances {
+  cash: number; // 억 원
+  ticketIncome: number;
+  tvIncome: number;
+  sponsorIncome: number;
+  goodsIncome: number;
+  postseasonIncome: number;
+  payrollExpense: number;
+  coachExpense: number;
+  upkeepExpense: number;
+  luxuryTaxExpense: number;
+  totalAttendance: number;
+  avgAttendance: number;
+}
+
+export interface TeamBranding {
+  baseName: string; // 마스코트/애칭 (e.g., 웨이브스)
+  fullName: string; // [모기업] [연고지/애칭]
+  shortName: string; // 3자 약어
+  primaryColor: string;
+  secondaryColor: string;
+  emblem: string; // emoji/icon key
+}
+
+export interface TeamRecord {
+  wins: number;
+  losses: number;
+  draws: number;
+  runsScored: number;
+  runsAllowed: number;
+  streak: number; // + win, - loss
+  last10: ('W' | 'L' | 'D')[];
+}
+
+export interface Team {
+  id: string;
+  regionId: string;
+  isUser: boolean;
+  branding: TeamBranding;
+  stadiumBaseName: string;
+  aiMode: 'winNow' | 'balanced' | 'rebuild';
+  fanLoyalty: number; // 0..100
+  chemistry: number; // 0..100
+  facilities: Facilities;
+  namingSponsor: NamingSponsor;
+  stadiumDeal: StadiumNamingDeal | null;
+  subSponsors: SubSponsorDeal[];
+  coaches: Coach[];
+  controlMode: TeamControlMode;
+  strategy: Strategy;
+  lineupIds: string[]; // 9 batters in batting order
+  rotationIds: string[]; // 5 starting pitchers
+  closerId: string | null;
+  record: TeamRecord;
+  finances: TeamFinances;
+  ownerGoal: 'profit' | 'fiveHundred' | 'postseason' | 'champion';
+  championships: number;
+  lastRank: number;
+  history: { year: number; rank: number; wins: number; losses: number; cashEnd: number; champion: boolean }[];
+}
+
+export interface ScheduledGame {
+  id: string;
+  day: number; // 1..180ish
+  homeId: string;
+  awayId: string;
+  played: boolean;
+  rainout?: boolean;
+  homeScore?: number;
+  awayScore?: number;
+  isDerby?: boolean;
+}
+
+export interface GameLogSummary {
+  day: number;
+  homeId: string;
+  awayId: string;
+  homeScore: number;
+  awayScore: number;
+  attendance: number;
+  highlights: string[];
+  isPostseason?: boolean;
+  seriesLabel?: string;
+}
+
+export interface PostseasonSeries {
+  round: 'WC' | 'SEMI' | 'PO' | 'KS';
+  label: string;
+  higherSeedId: string;
+  lowerSeedId: string;
+  higherWins: number;
+  lowerWins: number;
+  targetWins: number;
+  winnerId: string | null;
+  games: { homeId: string; awayId: string; homeScore: number; awayScore: number }[];
+}
+
+export interface SeasonArchive {
+  year: number;
+  championId: string;
+  championName: string;
+  runnerUpId: string;
+  runnerUpName: string;
+  mvpName: string;
+  mvpTeam: string;
+  mvpLine: string;
+  rookieName: string;
+  rookieTeam: string;
+  standings: { teamId: string; name: string; wins: number; losses: number; draws: number; gb: number; fanLoyalty: number }[];
+  leagueAvg: number;
+  leagueEra: number;
+  leagueHr: number;
+  summary: string;
+}
+
+export interface OfferPool {
+  namingOffers: NamingSponsor[];
+  stadiumOffers: StadiumNamingDeal[];
+  subOffers: SubSponsorDeal[];
+}
+
+export type GamePhase = 'founding' | 'regular' | 'postseason' | 'offseason';
+export type OffseasonStep = 'summary' | 'sponsors' | 'draft' | 'fa' | 'ready';
+
+export interface GameState {
+  version: number;
+  year: number;
+  day: number;
+  phase: GamePhase;
+  offseasonStep: OffseasonStep;
+  userTeamId: string;
+  teams: Team[];
+  players: Player[];
+  schedule: ScheduledGame[];
+  recentLogs: GameLogSummary[]; // keep capped for mobile performance
+  postseason: PostseasonSeries[];
+  archives: SeasonArchive[];
+  draftPool: Player[];
+  draftRound: number;
+  draftPicksMade: number;
+  faPool: Player[];
+  foreignPool: Player[];
+  coachPool: Coach[];
+  offers: OfferPool;
+  notifications: { id: string; day: number; text: string; type: 'info' | 'good' | 'warn' }[];
+  salaryCap: number; // 억 원 (e.g., 140억)
+  leagueAvgHistory: { year: number; avg: number; era: number; hrPerGame: number }[];
+  retiredLegends: { name: string; teamName: string; year: number; line: string }[];
+  tradeDeadlinePassed: boolean;
+}

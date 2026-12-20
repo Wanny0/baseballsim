@@ -1,0 +1,325 @@
+import React, { useEffect, useState } from 'react';
+import { Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
+import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
+import { advancePostseason, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
+import { KoreaMapFounding } from './components/KoreaMapFounding';
+import { HomeTab } from './components/HomeTab';
+import { ManageTab } from './components/ManageTab';
+import { RosterTab } from './components/RosterTab';
+import { MarketTab } from './components/MarketTab';
+import { RecordsTab } from './components/RecordsTab';
+import { Home, Briefcase, Users, ArrowLeftRight, BarChart3 } from 'lucide-react';
+
+type Tab = 'home' | 'manage' | 'roster' | 'market' | 'records';
+
+export default function App() {
+  const [state, setState] = useState<GameState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<Tab>('home');
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    loadGameState().then((saved) => {
+      if (saved) setState(saved);
+      setLoading(false);
+    });
+  }, []);
+
+  const commit = (next: GameState, msg?: string) => {
+    const cloned: GameState = { ...next };
+    setState(cloned);
+    void saveGameState(cloned);
+    if (msg) {
+      setToast(msg);
+      window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center text-sm">
+        세이브 데이터를 불러오는 중...
+      </div>
+    );
+  }
+
+  if (!state) {
+    return (
+      <KoreaMapFounding
+        onCreate={(config) => {
+          const fresh = createNewGame(config);
+          commit(fresh, '신생 구단 창단 완료!');
+        }}
+      />
+    );
+  }
+
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <div className="max-w-lg mx-auto min-h-screen flex flex-col">
+        {/* Top Slim Header */}
+        <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
+              style={{ backgroundColor: userTeam.branding.primaryColor }}
+            >
+              {userTeam.branding.emblem}
+            </span>
+            <span className="font-bold text-sm truncate">{userTeam.branding.fullName}</span>
+          </div>
+          <div className="text-[11px] font-semibold text-emerald-300 shrink-0">
+            {state.year} · {userTeam.finances.cash.toFixed(0)}억
+          </div>
+        </header>
+
+        {/* Main Content */}
+        <main className="flex-1 px-3 pt-3 pb-24">
+          {tab === 'home' && (
+            <HomeTab
+              state={state}
+              userTeam={userTeam}
+              onSimDays={(days) => commit(simulateDays(structuredClone(state), days))}
+              onAdvancePostseason={() => commit(advancePostseason(structuredClone(state)))}
+              onStartNextSeason={() => {
+                const next = startNextSeason(structuredClone(state));
+                commit(next, `${next.year} 시즌 개막!`);
+              }}
+              onGoTab={setTab}
+            />
+          )}
+
+          {tab === 'manage' && (
+            <ManageTab
+              state={state}
+              userTeam={userTeam}
+              onAcceptNamingSponsor={(sponsor: NamingSponsor) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const changed = t.namingSponsor.name !== sponsor.name;
+                t.namingSponsor = sponsor;
+                t.branding.fullName = `${sponsor.tier === 1 ? sponsor.name : sponsor.name} ${t.branding.baseName}`;
+                if (changed && sponsor.tier > 1) {
+                  t.fanLoyalty = clamp(t.fanLoyalty - 3, 10, 100);
+                }
+                commit(next, `모기업 계약 완료: ${t.branding.fullName}`);
+              }}
+              onAcceptStadiumDeal={(deal: StadiumNamingDeal) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                t.stadiumDeal = deal;
+                commit(next, `구장명 변경: ${deal.stadiumFullName}`);
+              }}
+              onAcceptSubSponsor={(deal: SubSponsorDeal) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                t.subSponsors = [...t.subSponsors.filter((x) => x.slot !== deal.slot), deal];
+                commit(next, `${deal.sponsorName} 서브 스폰서 체결`);
+              }}
+              onUpgradeFacility={(kind) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (kind === 'dome') {
+                  if (t.facilities.dome || t.finances.cash < 180) return;
+                  t.finances.cash = Math.round((t.finances.cash - 180) * 10) / 10;
+                  t.facilities.dome = true;
+                  t.fanLoyalty = clamp(t.fanLoyalty + 8, 10, 100);
+                  commit(next, '돔구장이 완공되었습니다!');
+                  return;
+                }
+                const key =
+                  kind === 'stadium'
+                    ? 'stadiumLevel'
+                    : kind === 'amenities'
+                    ? 'amenitiesLevel'
+                    : kind === 'training'
+                    ? 'trainingLevel'
+                    : 'farmLevel';
+                const cost = upgradeFacilityCost(kind, t.facilities[key]);
+                if (t.facilities[key] >= 5 || t.finances.cash < cost) return;
+                t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                t.facilities[key] += 1;
+                t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                commit(next, `시설 업그레이드 완료 (Lv.${t.facilities[key]})`);
+              }}
+              onUpdateBranding={(patch) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (patch.baseName !== undefined) {
+                  t.branding.baseName = patch.baseName;
+                  t.branding.fullName = `${t.namingSponsor.name} ${patch.baseName || '구단'}`;
+                }
+                if (patch.emblem) t.branding.emblem = patch.emblem;
+                if (patch.primaryColor) t.branding.primaryColor = patch.primaryColor;
+                if (patch.secondaryColor) t.branding.secondaryColor = patch.secondaryColor;
+                commit(next);
+              }}
+              onExportJson={() => exportGameJson(state)}
+              onImportJson={async (file) => {
+                try {
+                  const imported = await importGameJson(file);
+                  commit(imported, '세이브 파일을 복원했습니다!');
+                } catch {
+                  setToast('올바른 JSON 파일이 아닙니다.');
+                }
+              }}
+              onResetGame={async () => {
+                if (!window.confirm('현재 세이브를 삭제하고 새 구단을 창단할까요?')) return;
+                await clearGameState();
+                setState(null);
+              }}
+            />
+          )}
+
+          {tab === 'roster' && (
+            <RosterTab
+              state={state}
+              userTeam={userTeam}
+              onToggleControlMode={(mode) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                t.controlMode = mode;
+                commit(next, mode === 'delegated' ? '감독 위임 모드로 전환' : '직접 지휘 모드로 전환');
+              }}
+              onUpdateStrategy={(patch: Partial<Strategy>) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                t.strategy = { ...t.strategy, ...patch };
+                commit(next);
+              }}
+              onAutoLineup={() => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                autoSetLineupAndRotation(t, next.players);
+                commit(next, 'AI 최적 라인업·로테이션 적용 완료');
+              }}
+              onToggleRosterLevel={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.rosterLevel = p.rosterLevel === 1 ? 2 : 1;
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                autoSetLineupAndRotation(t, next.players);
+                commit(next, `${p.name}: ${p.rosterLevel === 1 ? '1군 콜업' : '2군 말소'}`);
+              }}
+              onHireCoach={(coach: Coach) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                t.coaches = [...t.coaches.filter((c) => c.role !== coach.role), coach];
+                next.coachPool = next.coachPool.filter((c) => c.id !== coach.id);
+                commit(next, `${coach.name} 선임 완료`);
+              }}
+            />
+          )}
+
+          {tab === 'market' && (
+            <MarketTab
+              state={state}
+              userTeam={userTeam}
+              onDraftPlayer={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.draftPool.find((x) => x.id === playerId);
+                if (!p) return;
+                next.draftPool = next.draftPool.filter((x) => x.id !== playerId);
+                p.teamId = next.userTeamId;
+                p.rosterLevel = 2;
+                next.players.push(p);
+                commit(next, `신인 지명 완료: ${p.name}`);
+              }}
+              onSignFA={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.faPool.find((x) => x.id === playerId);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (!p) return;
+                next.faPool = next.faPool.filter((x) => x.id !== playerId);
+                p.teamId = next.userTeamId;
+                p.rosterLevel = 1;
+                p.contractYears = 3;
+                next.players.push(p);
+                t.fanLoyalty = clamp(t.fanLoyalty + (p.overall >= 70 ? 3 : 1), 10, 100);
+                autoSetLineupAndRotation(t, next.players);
+                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억)`);
+              }}
+              onSignForeign={(playerId) => {
+                const next = structuredClone(state);
+                const myForeignCount = next.players.filter((x) => x.teamId === next.userTeamId && x.isForeign).length;
+                if (myForeignCount >= 3) return;
+                const p = next.foreignPool.find((x) => x.id === playerId);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (!p) return;
+                next.foreignPool = next.foreignPool.filter((x) => x.id !== playerId);
+                p.teamId = next.userTeamId;
+                p.rosterLevel = 1;
+                p.contractYears = 1;
+                next.players.push(p);
+                autoSetLineupAndRotation(t, next.players);
+                commit(next, `외국인 영입: ${p.name}`);
+              }}
+              onReleasePlayer={(playerId) => {
+                const next = structuredClone(state);
+                next.players = next.players.filter((x) => x.id !== playerId);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                autoSetLineupAndRotation(t, next.players);
+                commit(next, '선수 방출 완료');
+              }}
+              onTrade={(myPlayerId, aiTeamId, aiPlayerId) => {
+                const next = structuredClone(state);
+                const myP = next.players.find((x) => x.id === myPlayerId);
+                const aiP = next.players.find((x) => x.id === aiPlayerId);
+                if (!myP || !aiP) return;
+                myP.teamId = aiTeamId;
+                aiP.teamId = next.userTeamId;
+                const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
+                const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
+                autoSetLineupAndRotation(uTeam, next.players);
+                autoSetLineupAndRotation(aTeam, next.players);
+                next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
+                commit(next, `트레이드 성사: ${aiP.name} 합류!`);
+              }}
+            />
+          )}
+
+          {tab === 'records' && <RecordsTab state={state} />}
+        </main>
+
+        {/* Toast Notification */}
+        {toast && (
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-100 text-slate-950 font-bold text-xs shadow-xl">
+            {toast}
+          </div>
+        )}
+
+        {/* Bottom 5-Tab Navigation */}
+        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-2 pt-1.5 safe-pb">
+          <div className="grid grid-cols-5">
+            {[
+              { id: 'home', label: '홈', icon: Home },
+              { id: 'manage', label: '경영·스폰', icon: Briefcase },
+              { id: 'roster', label: '선수·전략', icon: Users },
+              { id: 'market', label: '이적·드래', icon: ArrowLeftRight },
+              { id: 'records', label: '순위·기록', icon: BarChart3 },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id as Tab)}
+                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
+                    active ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[10px] font-semibold mt-0.5">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
+    </div>
+  );
+}

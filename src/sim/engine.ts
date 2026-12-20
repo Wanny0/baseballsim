@@ -1,0 +1,983 @@
+import {
+  GameLogSummary,
+  GameState,
+  Player,
+  PlayerSeasonStats,
+  Position,
+  PostseasonSeries,
+  SeasonArchive,
+  Strategy,
+  Team,
+} from '../types/game';
+import { REGIONS } from '../data/world';
+import {
+  autoSetLineupAndRotation,
+  calcOverall,
+  calcSuggestedSalary,
+  clamp,
+  emptyStats,
+  generateCoach,
+  generateDraftPool,
+  generateForeignPool,
+  generatePlayer,
+  generateSchedule,
+  generateSponsorOffers,
+  rand,
+  randInt,
+  uid,
+} from './generator';
+
+export function getEffectiveStrategy(team: Team): { strategy: Strategy; synergy: number } {
+  const manager = team.coaches.find((c) => c.role === 'manager');
+  if (!manager || team.controlMode === 'delegated') {
+    return { strategy: manager ? manager.tendency : team.strategy, synergy: 1.0 };
+  }
+  let mismatch = 0;
+  if (manager.tendency.offense !== team.strategy.offense) mismatch += 1;
+  if (manager.tendency.baserunning !== team.strategy.baserunning) mismatch += 1;
+  if (manager.tendency.starterHook !== team.strategy.starterHook) mismatch += 1;
+  if (manager.tendency.bullpen !== team.strategy.bullpen) mismatch += 1;
+  const synergy = mismatch === 0 ? 1.02 : mismatch === 1 ? 1.0 : mismatch === 2 ? 0.985 : 0.97;
+  return { strategy: team.strategy, synergy };
+}
+
+export function getCoachBonus(team: Team, role: 'manager' | 'hitting' | 'pitching' | 'development' | 'scout'): number {
+  const c = team.coaches.find((x) => x.role === role);
+  if (!c) return 0;
+  return (c.rating - 60) * 0.14; // approx -2.5 to +4.5
+}
+
+export function getStandings(teams: Team[]): Team[] {
+  return [...teams].sort((a, b) => {
+    const aGames = a.record.wins + a.record.losses;
+    const bGames = b.record.wins + b.record.losses;
+    const aPct = aGames > 0 ? a.record.wins / aGames : 0;
+    const bPct = bGames > 0 ? b.record.wins / bGames : 0;
+    if (bPct !== aPct) return bPct - aPct;
+    return b.record.runsScored - b.record.runsAllowed - (a.record.runsScored - a.record.runsAllowed);
+  });
+}
+
+export function addStats(target: PlayerSeasonStats, delta: PlayerSeasonStats): void {
+  target.games += delta.games;
+  target.pa += delta.pa;
+  target.ab += delta.ab;
+  target.hits += delta.hits;
+  target.doubles += delta.doubles;
+  target.triples += delta.triples;
+  target.hr += delta.hr;
+  target.bb += delta.bb;
+  target.so += delta.so;
+  target.rbi += delta.rbi;
+  target.runs += delta.runs;
+  target.sb += delta.sb;
+  target.ipOuts += delta.ipOuts;
+  target.er += delta.er;
+  target.runsAllowed += delta.runsAllowed;
+  target.hitsAllowed += delta.hitsAllowed;
+  target.bbAllowed += delta.bbAllowed;
+  target.soPitched += delta.soPitched;
+  target.hrAllowed += delta.hrAllowed;
+  target.wins += delta.wins;
+  target.losses += delta.losses;
+  target.saves += delta.saves;
+  target.gs += delta.gs;
+}
+
+export function getTeamLineup(team: Team, players: Player[]): Player[] {
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const res: Player[] = [];
+  for (const id of team.lineupIds) {
+    const p = byId.get(id);
+    if (p && p.teamId === team.id && !p.isPitcher && p.injuryDays === 0) res.push(p);
+  }
+  if (res.length < 9) {
+    const extra = players
+      .filter((p) => p.teamId === team.id && !p.isPitcher && p.injuryDays === 0 && !res.find((x) => x.id === p.id))
+      .sort((a, b) => b.overall - a.overall);
+    for (const p of extra) {
+      if (res.length >= 9) break;
+      res.push(p);
+    }
+  }
+  return res;
+}
+
+export function getTeamStarter(team: Team, players: Player[], gameNum: number): Player | null {
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const rot = team.rotationIds
+    .map((id) => byId.get(id))
+    .filter((p): p is Player => Boolean(p && p.teamId === team.id && p.isPitcher && p.injuryDays === 0));
+  if (rot.length > 0) return rot[gameNum % rot.length];
+  return players.find((p) => p.teamId === team.id && p.isPitcher && p.injuryDays === 0) ?? null;
+}
+
+export function getTeamRelievers(team: Team, players: Player[], starterId: string | null): Player[] {
+  return players
+    .filter((p) => p.teamId === team.id && p.isPitcher && p.id !== starterId && p.injuryDays === 0 && p.rosterLevel === 1)
+    .sort((a, b) => a.fatigue - b.fatigue || b.overall - a.overall);
+}
+
+interface PAOutcome {
+  type: 'SO' | 'BB' | '1B' | '2B' | '3B' | 'HR' | 'OUT';
+}
+
+function resolvePlateAppearance(
+  batter: Player,
+  pitcher: Player,
+  offStrat: Strategy,
+  pitStrat: Strategy,
+  hitBonus: number,
+  pitBonus: number,
+  synHit: number,
+  synPit: number,
+  isPostseason: boolean,
+): PAOutcome {
+  const b = batter.batter!;
+  const pt = pitcher.pitcher!;
+
+  const bFatiguePenalty = batter.fatigue * 0.08;
+  const pFatiguePenalty = pitcher.fatigue * 0.14;
+  const clutchMod = isPostseason ? (batter.personality.clutch - pitcher.personality.clutch) * 0.06 : 0;
+
+  const bCon = (b.contact + hitBonus - bFatiguePenalty + clutchMod) * synHit;
+  const bPow = (b.power + hitBonus - bFatiguePenalty + clutchMod) * synHit;
+  const bEye = (b.eye + hitBonus - bFatiguePenalty * 0.5) * synHit;
+
+  const pStu = (pt.stuff + pitBonus - pFatiguePenalty) * synPit;
+  const pCtl = (pt.control + pitBonus - pFatiguePenalty) * synPit;
+  const pBrk = (pt.breaking + pitBonus - pFatiguePenalty) * synPit;
+
+  const contactDiff = bCon - (pStu * 0.55 + pBrk * 0.45);
+  const powerDiff = bPow - (pStu * 0.5 + pBrk * 0.5);
+  const eyeDiff = bEye - pCtl;
+
+  const smallBallOff = offStrat.offense === 'smallball' ? 1 : offStrat.offense === 'bigball' ? -1 : 0;
+
+  const pSO = clamp(0.195 - contactDiff * 0.0022 - smallBallOff * 0.02 + pStu * 0.0005 - 0.029, 0.08, 0.36);
+  const pBB = clamp(0.082 + eyeDiff * 0.0018 + smallBallOff * 0.006, 0.03, 0.18);
+  const pHR = clamp(0.024 + powerDiff * 0.00075 - smallBallOff * 0.0055, 0.005, 0.068);
+  const pHitTotal = clamp(0.242 + contactDiff * 0.0022 + smallBallOff * 0.012, 0.15, 0.35);
+  const p3B = clamp(0.0035 + (b.speed - 55) * 0.00009, 0.001, 0.01);
+  const p2B = clamp(0.044 + (powerDiff + (b.speed - 55) * 0.4) * 0.0005, 0.02, 0.08);
+  const p1B = Math.max(0.08, pHitTotal - pHR - p2B - p3B);
+
+  const r = Math.random();
+  let acc = pSO;
+  if (r < acc) return { type: 'SO' };
+  acc += pBB;
+  if (r < acc) return { type: 'BB' };
+  acc += pHR;
+  if (r < acc) return { type: 'HR' };
+  acc += p3B;
+  if (r < acc) return { type: '3B' };
+  acc += p2B;
+  if (r < acc) return { type: '2B' };
+  acc += p1B;
+  if (r < acc) return { type: '1B' };
+  return { type: 'OUT' };
+}
+
+function advanceBases(
+  bases: [boolean, boolean, boolean],
+  type: PAOutcome['type'],
+  batter: Player,
+  pitcher: Player,
+): number {
+  let runs = 0;
+  if (type === 'BB') {
+    if (bases[0] && bases[1] && bases[2]) runs += 1;
+    if (bases[0] && bases[1]) bases[2] = true;
+    if (bases[0]) bases[1] = true;
+    bases[0] = true;
+  } else if (type === '1B') {
+    if (bases[2]) {
+      runs += 1;
+      bases[2] = false;
+    }
+    if (bases[1]) {
+      if (Math.random() < 0.6) {
+        runs += 1;
+      } else {
+        bases[2] = true;
+      }
+      bases[1] = false;
+    }
+    if (bases[0]) {
+      if (Math.random() < 0.28) bases[2] = true;
+      else bases[1] = true;
+    }
+    bases[0] = true;
+  } else if (type === '2B') {
+    if (bases[2]) { runs += 1; bases[2] = false; }
+    if (bases[1]) { runs += 1; bases[1] = false; }
+    if (bases[0]) {
+      if (Math.random() < 0.5) runs += 1;
+      else bases[2] = true;
+      bases[0] = false;
+    }
+    bases[1] = true;
+  } else if (type === '3B') {
+    if (bases[2]) runs += 1;
+    if (bases[1]) runs += 1;
+    if (bases[0]) runs += 1;
+    bases[0] = false;
+    bases[1] = false;
+    bases[2] = true;
+  } else if (type === 'HR') {
+    runs = 1 + (bases[0] ? 1 : 0) + (bases[1] ? 1 : 0) + (bases[2] ? 1 : 0);
+    bases[0] = false;
+    bases[1] = false;
+    bases[2] = false;
+  }
+  if (runs > 0) {
+    batter.stats.rbi += runs;
+    batter.careerStats.rbi += runs;
+    pitcher.stats.runsAllowed += runs;
+    pitcher.careerStats.runsAllowed += runs;
+    // Approx ER
+    pitcher.stats.er += runs;
+    pitcher.careerStats.er += runs;
+  }
+  return runs;
+}
+
+export function simulateMatch(
+  home: Team,
+  away: Team,
+  players: Player[],
+  opts: { day: number; isDerby?: boolean; isPostseason?: boolean; seriesLabel?: string; recordStats?: boolean },
+): GameLogSummary {
+  const recordStats = opts.recordStats !== false;
+  const hLineup = getTeamLineup(home, players);
+  const aLineup = getTeamLineup(away, players);
+  const hNum = home.record.wins + home.record.losses + home.record.draws;
+  const aNum = away.record.wins + away.record.losses + away.record.draws;
+  const hStarter = getTeamStarter(home, players, hNum);
+  const aStarter = getTeamStarter(away, players, aNum);
+  const hRelievers = getTeamRelievers(home, players, hStarter?.id ?? null);
+  const aRelievers = getTeamRelievers(away, players, aStarter?.id ?? null);
+
+  const hStrat = getEffectiveStrategy(home);
+  const aStrat = getEffectiveStrategy(away);
+  const hHitB = getCoachBonus(home, 'hitting') + (home.chemistry - 65) * 0.05 + 1.2; // home edge
+  const aHitB = getCoachBonus(away, 'hitting') + (away.chemistry - 65) * 0.05;
+  const hPitB = getCoachBonus(home, 'pitching') + (home.chemistry - 65) * 0.04;
+  const aPitB = getCoachBonus(away, 'pitching') + (away.chemistry - 65) * 0.04;
+
+  const hHookOuts = hStrat.strategy.starterHook === 'quick' ? 14 : hStrat.strategy.starterHook === 'long' ? 21 : 17;
+  const aHookOuts = aStrat.strategy.starterHook === 'quick' ? 14 : aStrat.strategy.starterHook === 'long' ? 21 : 17;
+
+  let hScore = 0;
+  let aScore = 0;
+  let hIdx = 0;
+  let aIdx = 0;
+  let hOutsPitched = 0;
+  let aOutsPitched = 0;
+  let hCurrentP = hStarter ?? hRelievers[0];
+  let aCurrentP = aStarter ?? aRelievers[0];
+  let hRelIdx = 0;
+  let aRelIdx = 0;
+  const highlights: string[] = [];
+
+  if (hCurrentP && recordStats) {
+    hCurrentP.stats.games += 1;
+    hCurrentP.stats.gs += 1;
+    hCurrentP.careerStats.games += 1;
+    hCurrentP.careerStats.gs += 1;
+  }
+  if (aCurrentP && recordStats) {
+    aCurrentP.stats.games += 1;
+    aCurrentP.stats.gs += 1;
+    aCurrentP.careerStats.games += 1;
+    aCurrentP.careerStats.gs += 1;
+  }
+  if (recordStats) {
+    for (const b of hLineup) { b.stats.games += 1; b.careerStats.games += 1; }
+    for (const b of aLineup) { b.stats.games += 1; b.careerStats.games += 1; }
+  }
+
+  const maxInnings = opts.isPostseason ? 15 : 12;
+
+  for (let inning = 1; inning <= maxInnings; inning++) {
+    // Top half: away bats vs home pitcher
+    let outs = 0;
+    let bases: [boolean, boolean, boolean] = [false, false, false];
+    if (inning >= 6 && (hOutsPitched >= hHookOuts || (hCurrentP === hStarter && aScore >= 5)) && hRelIdx < hRelievers.length) {
+      hCurrentP = hRelievers[hRelIdx++];
+      if (recordStats) { hCurrentP.stats.games += 1; hCurrentP.careerStats.games += 1; }
+    }
+    while (outs < 3) {
+      const batter = aLineup[aIdx % aLineup.length];
+      aIdx += 1;
+      if (!batter || !hCurrentP) break;
+      const out = resolvePlateAppearance(batter, hCurrentP, aStrat.strategy, hStrat.strategy, aHitB, hPitB, aStrat.synergy, hStrat.synergy, Boolean(opts.isPostseason));
+      if (recordStats) {
+        batter.stats.pa += 1;
+        batter.careerStats.pa += 1;
+      }
+      if (out.type === 'SO') {
+        outs += 1; hOutsPitched += 1;
+        if (recordStats) {
+          batter.stats.ab += 1; batter.stats.so += 1; batter.careerStats.ab += 1; batter.careerStats.so += 1;
+          hCurrentP.stats.ipOuts += 1; hCurrentP.stats.soPitched += 1; hCurrentP.careerStats.ipOuts += 1; hCurrentP.careerStats.soPitched += 1;
+        }
+      } else if (out.type === 'OUT') {
+        outs += 1; hOutsPitched += 1;
+        if (recordStats) {
+          batter.stats.ab += 1; batter.careerStats.ab += 1;
+          hCurrentP.stats.ipOuts += 1; hCurrentP.careerStats.ipOuts += 1;
+        }
+        // Smallball sacrifice advance
+        if (aStrat.strategy.offense === 'smallball' && bases[1] && outs < 3 && Math.random() < 0.25) {
+          bases[2] = true; bases[1] = false;
+        }
+      } else if (out.type === 'BB') {
+        if (recordStats) {
+          batter.stats.bb += 1; batter.careerStats.bb += 1;
+          hCurrentP.stats.bbAllowed += 1; hCurrentP.careerStats.bbAllowed += 1;
+        }
+        const r = advanceBases(bases, 'BB', batter, hCurrentP);
+        aScore += r;
+      } else {
+        if (recordStats) {
+          batter.stats.ab += 1; batter.stats.hits += 1; batter.careerStats.ab += 1; batter.careerStats.hits += 1;
+          hCurrentP.stats.hitsAllowed += 1; hCurrentP.careerStats.hitsAllowed += 1;
+          if (out.type === '2B') { batter.stats.doubles += 1; batter.careerStats.doubles += 1; }
+          if (out.type === '3B') { batter.stats.triples += 1; batter.careerStats.triples += 1; }
+          if (out.type === 'HR') {
+            batter.stats.hr += 1; batter.careerStats.hr += 1;
+            hCurrentP.stats.hrAllowed += 1; hCurrentP.careerStats.hrAllowed += 1;
+            if (highlights.length < 4) highlights.push(`${inning}회초 ${batter.name} 홈런! (${away.branding.shortName})`);
+          }
+        }
+        const r = advanceBases(bases, out.type, batter, hCurrentP);
+        aScore += r;
+        // Steal attempt
+        if (out.type === '1B' && aStrat.strategy.baserunning === 'aggressive' && Math.random() < 0.14 && !bases[1]) {
+          if (Math.random() < 0.72) {
+            bases[1] = true; bases[0] = false;
+            if (recordStats) { batter.stats.sb += 1; batter.careerStats.sb += 1; }
+          }
+        }
+      }
+    }
+
+    // Bottom 9+ skip if home already leads
+    if (inning >= 9 && hScore > aScore) break;
+
+    outs = 0;
+    bases = [false, false, false];
+    if (inning >= 6 && (aOutsPitched >= aHookOuts || (aCurrentP === aStarter && hScore >= 5)) && aRelIdx < aRelievers.length) {
+      aCurrentP = aRelievers[aRelIdx++];
+      if (recordStats) { aCurrentP.stats.games += 1; aCurrentP.careerStats.games += 1; }
+    }
+    while (outs < 3) {
+      const batter = hLineup[hIdx % hLineup.length];
+      hIdx += 1;
+      if (!batter || !aCurrentP) break;
+      const out = resolvePlateAppearance(batter, aCurrentP, hStrat.strategy, aStrat.strategy, hHitB, aPitB, hStrat.synergy, aStrat.synergy, Boolean(opts.isPostseason));
+      if (recordStats) {
+        batter.stats.pa += 1;
+        batter.careerStats.pa += 1;
+      }
+      if (out.type === 'SO') {
+        outs += 1; aOutsPitched += 1;
+        if (recordStats) {
+          batter.stats.ab += 1; batter.stats.so += 1; batter.careerStats.ab += 1; batter.careerStats.so += 1;
+          aCurrentP.stats.ipOuts += 1; aCurrentP.stats.soPitched += 1; aCurrentP.careerStats.ipOuts += 1; aCurrentP.careerStats.soPitched += 1;
+        }
+      } else if (out.type === 'OUT') {
+        outs += 1; aOutsPitched += 1;
+        if (recordStats) {
+          batter.stats.ab += 1; batter.careerStats.ab += 1;
+          aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1;
+        }
+      } else if (out.type === 'BB') {
+        if (recordStats) {
+          batter.stats.bb += 1; batter.careerStats.bb += 1;
+          aCurrentP.stats.bbAllowed += 1; aCurrentP.careerStats.bbAllowed += 1;
+        }
+        const r = advanceBases(bases, 'BB', batter, aCurrentP);
+        hScore += r;
+      } else {
+        if (recordStats) {
+          batter.stats.ab += 1; batter.stats.hits += 1; batter.careerStats.ab += 1; batter.careerStats.hits += 1;
+          aCurrentP.stats.hitsAllowed += 1; aCurrentP.careerStats.hitsAllowed += 1;
+          if (out.type === '2B') { batter.stats.doubles += 1; batter.careerStats.doubles += 1; }
+          if (out.type === '3B') { batter.stats.triples += 1; batter.careerStats.triples += 1; }
+          if (out.type === 'HR') {
+            batter.stats.hr += 1; batter.careerStats.hr += 1;
+            aCurrentP.stats.hrAllowed += 1; aCurrentP.careerStats.hrAllowed += 1;
+            if (highlights.length < 4) highlights.push(`${inning}회말 ${batter.name} 홈런! (${home.branding.shortName})`);
+          }
+        }
+        const r = advanceBases(bases, out.type, batter, aCurrentP);
+        hScore += r;
+      }
+      if (inning >= 9 && hScore > aScore) {
+        if (highlights.length < 4) highlights.push(`${inning}회말 ${home.branding.shortName} 끝내기 승리!`);
+        break;
+      }
+    }
+    if (inning >= 9 && hScore !== aScore) break;
+  }
+
+  // Record W/L/D & fatigue
+  if (!opts.isPostseason) {
+    home.record.runsScored += hScore;
+    home.record.runsAllowed += aScore;
+    away.record.runsScored += aScore;
+    away.record.runsAllowed += hScore;
+
+    if (hScore > aScore) {
+      home.record.wins += 1; away.record.losses += 1;
+      home.record.streak = home.record.streak >= 0 ? home.record.streak + 1 : 1;
+      away.record.streak = away.record.streak <= 0 ? away.record.streak - 1 : -1;
+      home.record.last10 = [...home.record.last10, 'W' as const].slice(-10);
+      away.record.last10 = [...away.record.last10, 'L' as const].slice(-10);
+      if (hStarter) { hStarter.stats.wins += 1; hStarter.careerStats.wins += 1; }
+      if (aStarter) { aStarter.stats.losses += 1; aStarter.careerStats.losses += 1; }
+      home.fanLoyalty = clamp(home.fanLoyalty + (opts.isDerby ? 0.5 : 0.25), 10, 100);
+      away.fanLoyalty = clamp(away.fanLoyalty - (opts.isDerby ? 0.35 : 0.18), 10, 100);
+    } else if (aScore > hScore) {
+      away.record.wins += 1; home.record.losses += 1;
+      away.record.streak = away.record.streak >= 0 ? away.record.streak + 1 : 1;
+      home.record.streak = home.record.streak <= 0 ? home.record.streak - 1 : -1;
+      away.record.last10 = [...away.record.last10, 'W' as const].slice(-10);
+      home.record.last10 = [...home.record.last10, 'L' as const].slice(-10);
+      if (aStarter) { aStarter.stats.wins += 1; aStarter.careerStats.wins += 1; }
+      if (hStarter) { hStarter.stats.losses += 1; hStarter.careerStats.losses += 1; }
+      away.fanLoyalty = clamp(away.fanLoyalty + (opts.isDerby ? 0.5 : 0.25), 10, 100);
+      home.fanLoyalty = clamp(home.fanLoyalty - (opts.isDerby ? 0.35 : 0.18), 10, 100);
+    } else {
+      home.record.draws += 1; away.record.draws += 1;
+      home.record.last10 = [...home.record.last10, 'D' as const].slice(-10);
+      away.record.last10 = [...away.record.last10, 'D' as const].slice(-10);
+    }
+
+    // Apply fatigue & injury risk
+    const applyWear = (team: Team, line: Player[], sp: Player | null) => {
+      const trainingReduction = 1 - (team.facilities.trainingLevel - 1) * 0.1;
+      for (const b of line) {
+        b.fatigue = clamp(b.fatigue + rand(2.5, 4.5) * trainingReduction, 0, 100);
+        if (Math.random() < (0.002 + (b.fatigue > 75 ? 0.006 : 0)) * trainingReduction) {
+          b.injuryDays = randInt(5, 18);
+        }
+      }
+      if (sp) {
+        sp.fatigue = clamp(sp.fatigue + 32 * trainingReduction, 0, 100);
+        if (Math.random() < (0.004 + (sp.fatigue > 80 ? 0.01 : 0)) * trainingReduction) {
+          sp.injuryDays = randInt(8, 28);
+        }
+      }
+    };
+    applyWear(home, hLineup, hStarter);
+    applyWear(away, aLineup, aStarter);
+  }
+
+  // Calculate attendance & ticket/goods revenue for home team
+  const homeRegion = REGIONS.find((r) => r.id === home.regionId) ?? REGIONS[0];
+  const capacity = 12000 + (home.facilities.stadiumLevel - 1) * 4500 + (home.facilities.dome ? 5000 : 0);
+  const derbyBoost = opts.isDerby ? 1.2 : 1.0;
+  const winBoost = home.record.wins + home.record.losses > 10 ? 0.8 + (home.record.wins / (home.record.wins + home.record.losses)) * 0.55 : 1.0;
+  const fillRate = clamp(
+    (0.32 + (home.fanLoyalty / 100) * 0.42 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost,
+    0.22,
+    1.0,
+  );
+  const attendance = Math.round(capacity * fillRate);
+  if (!opts.isPostseason) {
+    const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018; // 억 원 per fan (~9,500원 순수익 기준)
+    home.finances.totalAttendance += attendance;
+    home.finances.ticketIncome += attendance * ticketPrice;
+    home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000028);
+  }
+
+  return {
+    day: opts.day,
+    homeId: home.id,
+    awayId: away.id,
+    homeScore: hScore,
+    awayScore: aScore,
+    attendance,
+    highlights: highlights.length > 0 ? highlights : [`${home.branding.shortName} ${hScore} : ${aScore} ${away.branding.shortName}`],
+    isPostseason: opts.isPostseason,
+    seriesLabel: opts.seriesLabel,
+  };
+}
+
+export function recoverTeams(teams: Team[], players: Player[]): void {
+  const byTeam = new Map<string, Team>();
+  for (const t of teams) byTeam.set(t.id, t);
+  for (const p of players) {
+    if (!p.teamId) continue;
+    const t = byTeam.get(p.teamId);
+    const recBoost = t ? (t.facilities.trainingLevel - 1) * 1.4 : 0;
+    if (p.injuryDays > 0) {
+      p.injuryDays = Math.max(0, p.injuryDays - 1);
+    }
+    if (p.fatigue > 0) {
+      p.fatigue = Math.max(0, p.fatigue - (p.isPitcher ? 6.5 : 2.6) - recBoost);
+    }
+  }
+}
+
+export function simulateDays(state: GameState, numDays: number): GameState {
+  if (state.phase !== 'regular') return state;
+  const maxDay = Math.max(...state.schedule.map((g) => g.day));
+  const endDay = Math.min(maxDay, state.day + numDays - 1);
+  const newLogs: GameLogSummary[] = [];
+
+  for (let d = state.day; d <= endDay; d++) {
+    const todays = state.schedule.filter((g) => g.day === d && !g.played);
+    for (const g of todays) {
+      const home = state.teams.find((t) => t.id === g.homeId)!;
+      const away = state.teams.find((t) => t.id === g.awayId)!;
+      const log = simulateMatch(home, away, state.players, { day: d, isDerby: g.isDerby });
+      g.played = true;
+      g.homeScore = log.homeScore;
+      g.awayScore = log.awayScore;
+      if (home.isUser || away.isUser) {
+        newLogs.push(log);
+      }
+    }
+    recoverTeams(state.teams, state.players);
+    if (d === 90 && !state.tradeDeadlinePassed) {
+      state.tradeDeadlinePassed = true;
+      state.notifications.unshift({ id: uid('n'), day: d, text: '트레이드 마감시한이 지났습니다.', type: 'info' });
+    }
+  }
+
+  state.recentLogs = [...newLogs.reverse(), ...state.recentLogs].slice(0, 80);
+  state.day = endDay + 1;
+
+  // Check if regular season finished
+  const remaining = state.schedule.some((g) => !g.played);
+  if (!remaining) {
+    startPostseason(state);
+  }
+  return { ...state };
+}
+
+export function startPostseason(state: GameState): void {
+  const standings = getStandings(state.teams);
+  state.phase = 'postseason';
+  state.postseason = [
+    {
+      round: 'WC',
+      label: '와일드카드 결정전',
+      higherSeedId: standings[3].id,
+      lowerSeedId: standings[4].id,
+      higherWins: 1, // KBO rule: 4th seed starts with 1 win advantage
+      lowerWins: 0,
+      targetWins: 2,
+      winnerId: null,
+      games: [],
+    },
+  ];
+  state.notifications.unshift({
+    id: uid('n'),
+    day: state.day,
+    text: `정규시즌 종료! 1위 ${standings[0].branding.fullName}. 가을야구가 시작됩니다!`,
+    type: 'good',
+  });
+}
+
+export function advancePostseason(state: GameState): GameState {
+  if (state.phase !== 'postseason') return state;
+  const standings = getStandings(state.teams);
+  const current = state.postseason[state.postseason.length - 1];
+  if (!current) return state;
+
+  if (!current.winnerId) {
+    const higher = state.teams.find((t) => t.id === current.higherSeedId)!;
+    const lower = state.teams.find((t) => t.id === current.lowerSeedId)!;
+    while (!current.winnerId) {
+      const log = simulateMatch(higher, lower, state.players, {
+        day: state.day,
+        isPostseason: true,
+        seriesLabel: current.label,
+        recordStats: false,
+      });
+      current.games.push({ homeId: higher.id, awayId: lower.id, homeScore: log.homeScore, awayScore: log.awayScore });
+      if (log.homeScore >= log.awayScore) current.higherWins += 1;
+      else current.lowerWins += 1;
+      if (current.higherWins >= current.targetWins) current.winnerId = higher.id;
+      if (current.lowerWins >= current.targetWins) current.winnerId = lower.id;
+      if (higher.isUser || lower.isUser) {
+        state.recentLogs = [log, ...state.recentLogs].slice(0, 80);
+      }
+    }
+  }
+
+  if (current.round === 'WC') {
+    state.postseason.push({
+      round: 'SEMI',
+      label: '준플레이오프',
+      higherSeedId: standings[2].id,
+      lowerSeedId: current.winnerId!,
+      higherWins: 0,
+      lowerWins: 0,
+      targetWins: 3,
+      winnerId: null,
+      games: [],
+    });
+  } else if (current.round === 'SEMI') {
+    state.postseason.push({
+      round: 'PO',
+      label: '플레이오프',
+      higherSeedId: standings[1].id,
+      lowerSeedId: current.winnerId!,
+      higherWins: 0,
+      lowerWins: 0,
+      targetWins: 3,
+      winnerId: null,
+      games: [],
+    });
+  } else if (current.round === 'PO') {
+    state.postseason.push({
+      round: 'KS',
+      label: '한국시리즈',
+      higherSeedId: standings[0].id,
+      lowerSeedId: current.winnerId!,
+      higherWins: 0,
+      lowerWins: 0,
+      targetWins: 4,
+      winnerId: null,
+      games: [],
+    });
+  } else if (current.round === 'KS') {
+    finalizeSeason(state, current);
+  }
+  return { ...state };
+}
+
+function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
+  const standings = getStandings(state.teams);
+  const champion = state.teams.find((t) => t.id === ks.winnerId)!;
+  const runnerUpId = ks.higherSeedId === champion.id ? ks.lowerSeedId : ks.higherSeedId;
+  const runnerUp = state.teams.find((t) => t.id === runnerUpId)!;
+  champion.championships += 1;
+  champion.fanLoyalty = clamp(champion.fanLoyalty + 8, 10, 100);
+
+  // Compute league averages
+  let totAB = 0, totH = 0, totHR = 0, totOuts = 0, totER = 0;
+  for (const p of state.players) {
+    totAB += p.stats.ab;
+    totH += p.stats.hits;
+    totHR += p.stats.hr;
+    totOuts += p.stats.ipOuts;
+    totER += p.stats.er;
+  }
+  const leagueAvg = totAB > 0 ? totH / totAB : 0.265;
+  const leagueEra = totOuts > 0 ? (totER * 27) / totOuts : 4.1;
+  const hrPerGame = totHR / 720;
+
+  // Settle team finances
+  standings.forEach((t, idx) => {
+    const rank = idx + 1;
+    t.lastRank = rank;
+    const tvIncome = 24; // common TV revenue share
+    const subBonus = t.subSponsors.reduce((acc, s) => {
+      if (s.bonusCondition === 'postseason' && rank <= 5) return acc + s.bonusAmount;
+      if (s.bonusCondition === 'attendance' && t.finances.totalAttendance > 700000) return acc + s.bonusAmount;
+      return acc;
+    }, 0);
+    const namingBonus =
+      (t.namingSponsor.bonusTarget === 'fiveHundred' && t.record.wins >= 72) ||
+      (t.namingSponsor.bonusTarget === 'postseason' && rank <= 5) ||
+      (t.namingSponsor.bonusTarget === 'champion' && t.id === champion.id)
+        ? t.namingSponsor.bonusAmount
+        : 0;
+    const sponsorIncome =
+      t.namingSponsor.annualSupport * 0.65 +
+      namingBonus +
+      (t.stadiumDeal ? t.stadiumDeal.annualFee : 0) +
+      t.subSponsors.reduce((acc, s) => acc + s.annualFee, 0) +
+      subBonus;
+    const postseasonIncome = t.id === champion.id ? 22 : t.id === runnerUp.id ? 12 : rank <= 5 ? 6 : 0;
+
+    const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
+    const coachExp = t.coaches.reduce((acc, c) => acc + c.salary, 0);
+    const upkeep =
+      t.facilities.stadiumLevel * 9 +
+      (t.facilities.dome ? 16 : 0) +
+      t.facilities.amenitiesLevel * 4.5 +
+      t.facilities.trainingLevel * 4.5 +
+      t.facilities.farmLevel * 3.5;
+    const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * 0.6 : 0;
+
+    t.finances.tvIncome = tvIncome;
+    t.finances.sponsorIncome = Math.round(sponsorIncome * 10) / 10;
+    t.finances.postseasonIncome = postseasonIncome;
+    t.finances.payrollExpense = Math.round(payroll * 10) / 10;
+    t.finances.coachExpense = Math.round(coachExp * 10) / 10;
+    t.finances.upkeepExpense = Math.round(upkeep * 10) / 10;
+    t.finances.luxuryTaxExpense = Math.round(luxuryTax * 10) / 10;
+    t.finances.avgAttendance = Math.round(t.finances.totalAttendance / 72);
+
+    const net =
+      t.finances.ticketIncome +
+      tvIncome +
+      sponsorIncome +
+      t.finances.goodsIncome +
+      postseasonIncome -
+      (payroll + coachExp + upkeep + luxuryTax);
+    t.finances.cash = Math.round(clamp(t.finances.cash + net, -30, 800) * 10) / 10;
+
+    // Update AI mode
+    if (!t.isUser) {
+      t.aiMode = t.finances.cash < 25 || rank >= 8 ? 'rebuild' : rank <= 4 && t.finances.cash > 60 ? 'winNow' : 'balanced';
+    }
+
+    // Decrement sponsor years
+    if (t.namingSponsor.tier > 1) t.namingSponsor.yearsLeft = Math.max(0, t.namingSponsor.yearsLeft - 1);
+    if (t.stadiumDeal) {
+      t.stadiumDeal.yearsLeft = Math.max(0, t.stadiumDeal.yearsLeft - 1);
+      if (t.stadiumDeal.yearsLeft === 0) t.stadiumDeal = null;
+    }
+    t.subSponsors = t.subSponsors
+      .map((s) => ({ ...s, yearsLeft: s.yearsLeft - 1 }))
+      .filter((s) => s.yearsLeft > 0);
+
+    t.history.push({
+      year: state.year,
+      rank,
+      wins: t.record.wins,
+      losses: t.record.losses,
+      cashEnd: t.finances.cash,
+      champion: t.id === champion.id,
+    });
+  });
+
+  // MVP & Rookie of the Year
+  const batters = state.players.filter((p) => !p.isPitcher && p.stats.ab >= 200);
+  const mvp = [...batters].sort(
+    (a, b) => (b.stats.hits + b.stats.hr * 3 + b.stats.bb * 0.7 + b.stats.rbi * 0.5) - (a.stats.hits + a.stats.hr * 3 + a.stats.bb * 0.7 + a.stats.rbi * 0.5),
+  )[0];
+  const rookies = state.players.filter((p) => !p.isPitcher && p.serviceYears <= 1 && p.stats.ab >= 80);
+  const rookie = [...rookies].sort((a, b) => b.stats.hits + b.stats.hr * 2 - (a.stats.hits + a.stats.hr * 2))[0] ?? mvp;
+  const mvpTeam = state.teams.find((t) => t.id === mvp?.teamId);
+  const rookieTeam = state.teams.find((t) => t.id === rookie?.teamId);
+
+  const archive: SeasonArchive = {
+    year: state.year,
+    championId: champion.id,
+    championName: champion.branding.fullName,
+    runnerUpId: runnerUp.id,
+    runnerUpName: runnerUp.branding.fullName,
+    mvpName: mvp?.name ?? '-',
+    mvpTeam: mvpTeam?.branding.shortName ?? '-',
+    mvpLine: mvp ? `${(mvp.stats.hits / Math.max(1, mvp.stats.ab)).toFixed(3)} ${mvp.stats.hr}홈런 ${mvp.stats.rbi}타점` : '',
+    rookieName: rookie?.name ?? '-',
+    rookieTeam: rookieTeam?.branding.shortName ?? '-',
+    standings: standings.map((t) => ({
+      teamId: t.id,
+      name: t.branding.fullName,
+      wins: t.record.wins,
+      losses: t.record.losses,
+      draws: t.record.draws,
+      gb: Math.round(((standings[0].record.wins - t.record.wins + (t.record.losses - standings[0].record.losses)) / 2) * 10) / 10,
+      fanLoyalty: Math.round(t.fanLoyalty),
+    })),
+    leagueAvg: Math.round(leagueAvg * 1000) / 1000,
+    leagueEra: Math.round(leagueEra * 100) / 100,
+    leagueHr: totHR,
+    summary: `${state.year}년 우승: ${champion.branding.fullName} (준우승 ${runnerUp.branding.fullName}) · MVP ${mvp?.name ?? '-'}`,
+  };
+  state.archives = [archive, ...state.archives].slice(0, 60);
+  state.leagueAvgHistory.push({
+    year: state.year,
+    avg: archive.leagueAvg,
+    era: archive.leagueEra,
+    hrPerGame: Math.round(hrPerGame * 100) / 100,
+  });
+
+  // Aging, development, retirements & FA transition
+  const survivors: Player[] = [];
+  const newFAs: Player[] = [];
+  for (const p of state.players) {
+    p.age += 1;
+    p.serviceYears += 1;
+    p.contractYears -= 1;
+    const team = p.teamId ? state.teams.find((t) => t.id === p.teamId) : undefined;
+
+    // Growth or decline (mean-reverting to prevent 50-season inflation)
+    const devBoost = team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0;
+    const ethicBoost = (p.personality.workEthic - 55) * 0.02;
+    const capGap = p.potential - p.overall;
+
+    const delta =
+      p.age <= p.peakAge
+        ? rand(-0.6, Math.min(2.0, 0.8 + capGap * 0.08)) + devBoost + ethicBoost
+        : p.age <= p.peakAge + 2
+        ? rand(-1.5, 0.7) + ethicBoost * 0.4
+        : rand(-4.2, -1.0);
+
+    if (p.isPitcher && p.pitcher) {
+      p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff + delta), 25, 92);
+      p.pitcher.control = clamp(Math.round(p.pitcher.control + delta * 0.9), 25, 92);
+      p.pitcher.breaking = clamp(Math.round(p.pitcher.breaking + delta * 0.9), 25, 92);
+    } else if (p.batter) {
+      p.batter.contact = clamp(Math.round(p.batter.contact + delta * 0.9), 25, 92);
+      p.batter.power = clamp(Math.round(p.batter.power + delta * 0.9), 25, 92);
+      p.batter.eye = clamp(Math.round(p.batter.eye + delta * 0.8), 25, 92);
+      p.batter.speed = clamp(Math.round(p.batter.speed + (p.age > 28 ? -1.6 : delta * 0.3)), 20, 92);
+    }
+    p.overall = calcOverall(p);
+    p.fatigue = 0;
+    p.injuryDays = 0;
+    p.stats = emptyStats();
+
+    // Retirement rule (keeps league pool clean long-term)
+    const shouldRetire = p.age >= 39 || (p.age >= 36 && p.overall < 52) || (p.teamId === null && p.age >= 33 && p.overall < 54);
+    if (shouldRetire) {
+      if (p.careerStats.hits >= 1500 || p.careerStats.wins >= 100 || p.careerStats.hr >= 220) {
+        const tName = team?.branding.fullName ?? 'FA';
+        state.retiredLegends.unshift({
+          name: p.name,
+          teamName: tName,
+          year: state.year,
+          line: p.isPitcher ? `통산 ${p.careerStats.wins}승` : `통산 ${p.careerStats.hits}안타 ${p.careerStats.hr}홈런`,
+        });
+        // Legend -> Coach chance!
+        if (Math.random() < 0.45) {
+          state.coachPool.unshift(generateCoach(p.isPitcher ? 'pitching' : 'hitting', clamp(p.overall, 58, 86), p));
+        }
+      }
+      continue;
+    }
+
+    if (p.contractYears <= 0 && !p.isForeign) {
+      p.salary = calcSuggestedSalary(p.overall, p.age, false);
+      if (p.teamId && !team?.isUser && p.overall >= 58) {
+        // AI auto-resign core players
+        p.contractYears = randInt(2, 3);
+      } else {
+        p.teamId = null;
+        newFAs.push(p);
+      }
+    } else if (p.contractYears <= 0 && p.isForeign) {
+      if (p.teamId && !team?.isUser && p.overall >= 65 && Math.random() < 0.55) {
+        p.contractYears = 1;
+      } else {
+        continue; // foreign player leaves league
+      }
+    }
+    survivors.push(p);
+  }
+
+  // Keep player pool healthy and cap free agents to avoid bloat
+  state.players = survivors;
+  state.faPool = [...newFAs].sort((a, b) => b.overall - a.overall).slice(0, 60);
+  state.foreignPool = generateForeignPool();
+  state.draftPool = generateDraftPool(state.year + 1);
+  state.draftRound = 1;
+  state.draftPicksMade = 0;
+
+  // Prepare offers for user team
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
+  const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
+  state.offers = generateSponsorOffers(userTeam, userRegion);
+
+  state.phase = 'offseason';
+  state.offseasonStep = 'summary';
+  state.notifications.unshift({
+    id: uid('n'),
+    day: state.day,
+    text: `${state.year} 시즌 종료! 우승: ${champion.branding.fullName}. 스토브리그가 열렸습니다.`,
+    type: 'good',
+  });
+}
+
+export function repairAiRosters(state: GameState): void {
+  const minPos: Position[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'SP', 'SP', 'SP', 'SP', 'SP', 'RP', 'RP', 'RP', 'RP'];
+  for (const t of state.teams) {
+    if (t.isUser) continue;
+    const tp = state.players.filter((p) => p.teamId === t.id);
+    for (const pos of minPos) {
+      const count = tp.filter((p) => p.position === pos).length;
+      const needed = pos === 'SP' ? 5 : pos === 'RP' ? 5 : 1;
+      if (count < needed) {
+        const replacement = generatePlayer({ teamId: t.id, position: pos, age: randInt(21, 28), meanOvr: 53, rosterLevel: 1 });
+        state.players.push(replacement);
+        tp.push(replacement);
+      }
+    }
+    autoSetLineupAndRotation(t, state.players);
+  }
+}
+
+export function startNextSeason(state: GameState): GameState {
+  // AI teams auto draft remaining picks if user skipped
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
+  repairAiRosters(state);
+
+  // Give remaining draft players to AI teams lightly
+  for (const p of state.draftPool.slice(0, 18)) {
+    const aiTeams = state.teams.filter((t) => !t.isUser);
+    const chosen = aiTeams[randInt(0, aiTeams.length - 1)];
+    if (chosen) {
+      p.teamId = chosen.id;
+      p.rosterLevel = 2;
+      p.contractYears = 3;
+      state.players.push(p);
+    }
+  }
+
+  autoSetLineupAndRotation(userTeam, state.players);
+  for (const t of state.teams) {
+    t.record = { wins: 0, losses: 0, draws: 0, runsScored: 0, runsAllowed: 0, streak: 0, last10: [] };
+    t.finances = {
+      ...t.finances,
+      ticketIncome: 0,
+      tvIncome: 0,
+      sponsorIncome: 0,
+      goodsIncome: 0,
+      postseasonIncome: 0,
+      payrollExpense: 0,
+      coachExpense: 0,
+      upkeepExpense: 0,
+      luxuryTaxExpense: 0,
+      totalAttendance: 0,
+      avgAttendance: 0,
+    };
+  }
+
+  state.year += 1;
+  state.day = 1;
+  state.phase = 'regular';
+  state.postseason = [];
+  state.schedule = generateSchedule(state.teams);
+  state.recentLogs = [];
+  state.tradeDeadlinePassed = false;
+  state.draftPool = [];
+  state.notifications.unshift({
+    id: uid('n'),
+    day: 1,
+    text: `${state.year} 시즌이 개막했습니다!`,
+    type: 'info',
+  });
+  return { ...state };
+}
+
+export function calcTradeValue(p: Player, teamMode: Team['aiMode']): number {
+  const ageFactor = p.age <= 24 ? 1.25 : p.age <= 28 ? 1.05 : p.age <= 32 ? 0.8 : 0.55;
+  const modeBonus = teamMode === 'rebuild' ? (p.potential - p.overall) * 0.7 : (p.overall - 50) * 0.4;
+  const salaryPenalty = Math.max(0, p.salary - 3) * 1.1;
+  return Math.max(5, Math.round((p.overall * 0.9 + p.potential * 0.35 + modeBonus) * ageFactor - salaryPenalty));
+}
+
+export function displayScoutPotential(p: Player, scoutRating: number): string {
+  const accuracy = clamp((scoutRating - 40) / 55, 0.1, 0.95);
+  const spread = Math.round((1 - accuracy) * 11);
+  const est = clamp(p.potential + Math.round(p.scoutNoise * (1 - accuracy)), p.overall, 96);
+  if (spread <= 2) return `${est}`;
+  return `${Math.max(p.overall, est - spread)}~${Math.min(99, est + spread)}`;
+}
+
+export function upgradeFacilityCost(kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm', level: number): number {
+  if (kind === 'dome') return 180;
+  return Math.round(22 + level * level * 14);
+}

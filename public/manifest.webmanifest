@@ -1,0 +1,10 @@
+{
+  "name": "K-BASEBALL GM",
+  "short_name": "K-BASEBALL",
+  "description": "대한민국 지도 기반 가상 10개 구단 모바일 프로야구 매니지먼트 게임",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "orientation": "portrait"
+}

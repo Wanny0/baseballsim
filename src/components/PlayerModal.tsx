@@ -68,7 +68,12 @@ export const PlayerModal: React.FC<Props> = ({
               )}
             </h3>
             <p className="text-xs text-slate-400">
-              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 잠재력 <b className="text-amber-300">{player.potential}</b> · {player.salary}억 ({player.contractYears}년)
+              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 잠재력 <b className="text-amber-300">{player.potential}</b>
+            </p>
+            <p className="text-[11px] text-emerald-300 mt-0.5">
+              계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
+              {player.isPitcher && player.preferredRole && ` · 선호역할: ${player.preferredRole === 'SP' ? '선발' : player.preferredRole === 'CL' ? '마무리' : '중간'}`}
+              {!player.isPitcher && player.primaryPosition && ` · 주포지션: ${player.primaryPosition}`}
             </p>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-full bg-slate-800 text-slate-300">

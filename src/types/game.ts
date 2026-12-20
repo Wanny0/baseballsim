@@ -117,7 +117,7 @@ export interface Player {
   secondaryPositions?: BatterPosition[]; // 멀티포지션(부포지션)
 }
 
-export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout';
+export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';
 
 export interface Coach {
   id: string;
@@ -345,6 +345,8 @@ export interface GameState {
   draftPool: Player[];
   draftRound: number;
   draftPicksMade: number;
+  draftOrder?: string[]; // teamId[] ordered by reverse-standings lottery balls
+  draftLotteryBalls?: { teamId: string; balls: number }[];
   faPool: Player[];
   foreignPool: Player[];
   coachPool: Coach[];

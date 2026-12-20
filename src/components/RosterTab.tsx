@@ -29,6 +29,7 @@ const roleLabels: Record<Coach['role'], string> = {
   pitching: '투수코치',
   development: '육성코치',
   scout: '수석 스카우트',
+  medical: '의료진(팀닥터)',
 };
 
 const BATTER_POSITIONS: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
@@ -50,12 +51,14 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats'): s
       : '시즌 타격 기록 없음';
   }
   if (p.isPitcher && p.pitcher) {
-    return `OVR ${p.overall} · 잠재 ${p.potential} · 구${p.pitcher.stuff}/제${p.pitcher.control}/변${p.pitcher.breaking} · 피로${Math.round(p.fatigue)}%`;
+    const pref = p.preferredRole === 'SP' ? '선발' : p.preferredRole === 'CL' ? '마무리' : '중간';
+    return `OVR ${p.overall} · 잠재 ${p.potential} · 선호:${pref} · ${p.salary}억/${p.contractYears}년 · 피로${Math.round(p.fatigue)}%`;
   }
   if (p.batter) {
     const def = getEffectiveDefense(p);
     const defText = def.kind === 'primary' ? `수${def.base}` : `수${def.base}(${def.effective})`;
-    return `OVR ${p.overall} · 잠재 ${p.potential} · 컨${p.batter.contact}/파${p.batter.power}/${defText} · 피로${Math.round(p.fatigue)}%`;
+    const pref = p.primaryPosition ?? p.position;
+    return `OVR ${p.overall} · 잠재 ${p.potential} · 주:${pref} · ${defText} · ${p.salary}억/${p.contractYears}년`;
   }
   return `OVR ${p.overall}`;
 }
@@ -206,8 +209,10 @@ export const RosterTab: React.FC<Props> = ({
             </button>
           </div>
           <section className="space-y-1.5">
-            {lineupPlayers.map((p, idx) => (
-              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center gap-1.5 text-xs">
+            {lineupPlayers.map((p, idx) => {
+              const dupCount = lineupPlayers.filter((x) => x.position === p.position).length;
+              return (
+              <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 flex items-center gap-1.5 text-xs ${dupCount > 1 ? 'border-rose-500/60' : 'border-slate-800'}`}>
                 <div className="flex flex-col items-center w-5 shrink-0">
                   <button onClick={() => onMoveLineup(idx, -1)} disabled={idx === 0} className="text-slate-400 disabled:opacity-20"><ChevronUp className="w-3.5 h-3.5" /></button>
                   <span className="text-[11px] font-black text-emerald-400">{idx + 1}</span>
@@ -216,7 +221,7 @@ export const RosterTab: React.FC<Props> = ({
                 <select
                   value={p.position}
                   onChange={(e) => onChangeBatterPosition(p.id, e.target.value as BatterPosition)}
-                  className="bg-slate-950 border border-slate-700 rounded-lg px-1 py-1 text-[10px] font-bold shrink-0"
+                  className={`bg-slate-950 border rounded-lg px-1 py-1 text-[10px] font-bold shrink-0 ${dupCount > 1 ? 'border-rose-400 text-rose-300' : 'border-slate-700'}`}
                 >
                   {BATTER_POSITIONS.map((pos) => (
                     <option key={pos} value={pos}>{pos}</option>
@@ -226,13 +231,15 @@ export const RosterTab: React.FC<Props> = ({
                   <div className="font-bold truncate flex items-center gap-1">
                     {p.favorite && <Star className="w-3 h-3 text-amber-300 fill-current shrink-0" />}
                     {p.name}
+                    {dupCount > 1 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">중복</span>}
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">{renderPlayerSubline(p, viewMode)}</div>
                 </button>
               </div>
-            ))}
+              );
+            })}
           </section>
 
           <div className="text-xs font-bold text-slate-300 px-1 pt-1">후보 / 2군 타자 ({benchBatters.length}명)</div>

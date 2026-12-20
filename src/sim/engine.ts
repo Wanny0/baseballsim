@@ -42,7 +42,7 @@ export function getEffectiveStrategy(team: Team): { strategy: Strategy; synergy:
   return { strategy: team.strategy, synergy };
 }
 
-export function getCoachBonus(team: Team, role: 'manager' | 'hitting' | 'pitching' | 'development' | 'scout'): number {
+export function getCoachBonus(team: Team, role: 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical'): number {
   const c = team.coaches.find((x) => x.role === role);
   if (!c) return 0;
   return (c.rating - 60) * 0.14; // approx -2.5 to +4.5
@@ -483,7 +483,9 @@ export function simulateMatch(
     const BATTER_INJURIES = ['햄스트링 염좌', '발목 염좌', '허리 근육통', '손목 타박상', '내복사근 통증', '어깨 결림'];
     const PITCHER_INJURIES = ['어깨 피로', '팔꿈치 통증', '손가락 물집', '허리 근육통', '전완근 염좌', '무릎 통증'];
     const applyWear = (team: Team, line: Player[], sp: Player | null) => {
-      const trainingReduction = 1 - (team.facilities.trainingLevel - 1) * 0.1;
+      const medRating = team.coaches.find((c) => c.role === 'medical')?.rating ?? 55;
+      const medFactor = clamp(1 - (medRating - 50) * 0.008, 0.68, 1.15);
+      const trainingReduction = (1 - (team.facilities.trainingLevel - 1) * 0.1) * medFactor;
       for (const b of line) {
         b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * trainingReduction, 0, 100);
         if (b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * trainingReduction) {
@@ -543,8 +545,10 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
     if (!p.teamId) continue;
     const t = byTeam.get(p.teamId);
     const recBoost = t ? (t.facilities.trainingLevel - 1) * 1.4 : 0;
+    const medRating = t?.coaches.find((c) => c.role === 'medical')?.rating ?? 55;
     if (p.injuryDays > 0) {
-      p.injuryDays = Math.max(0, p.injuryDays - 1);
+      const extraHeal = medRating >= 70 && Math.random() < 0.35 ? 1 : 0;
+      p.injuryDays = Math.max(0, p.injuryDays - 1 - extraHeal);
       if (p.injuryDays === 0) p.injuryType = undefined;
     }
     if (p.fatigue > 0) {
@@ -1001,6 +1005,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.draftPool = generateDraftPool(state.year + 1);
   state.draftRound = 1;
   state.draftPicksMade = 0;
+  state.draftOrder = undefined;
+  state.draftLotteryBalls = undefined;
 
   // Prepare offers for user team
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
@@ -1081,6 +1087,54 @@ export function repairAiRosters(state: GameState): void {
       }
     }
     autoSetLineupAndRotation(t, state.players);
+  }
+}
+
+export function runDraftLottery(state: GameState): void {
+  const standings = getStandings(state.teams);
+  // Reverse standings balls: 10th gets 10 balls, 9th gets 9, ..., 1st gets 1
+  const weighted = standings.map((t, idx) => ({
+    teamId: t.id,
+    balls: idx + 1,
+  }));
+  state.draftLotteryBalls = weighted;
+
+  const bag: string[] = [];
+  for (const item of weighted) {
+    for (let i = 0; i < item.balls; i++) bag.push(item.teamId);
+  }
+  const order: string[] = [];
+  while (order.length < standings.length && bag.length > 0) {
+    const picked = bag[randInt(0, bag.length - 1)];
+    if (!order.includes(picked)) order.push(picked);
+  }
+  for (const t of standings) {
+    if (!order.includes(t.id)) order.push(t.id);
+  }
+  state.draftOrder = order;
+  state.draftRound = 1;
+  state.draftPicksMade = 0;
+
+  advanceAiDraftPicks(state);
+}
+
+export function advanceAiDraftPicks(state: GameState): void {
+  if (!state.draftOrder || state.draftPool.length === 0) return;
+  const maxPicks = state.draftOrder.length * 5;
+  while (state.draftPicksMade < maxPicks && state.draftPool.length > 0) {
+    const teamId = state.draftOrder[state.draftPicksMade % state.draftOrder.length];
+    if (teamId === state.userTeamId) break;
+    const team = state.teams.find((t) => t.id === teamId);
+    const needPos = team ? getTeamWeakestPosition(team, state.players) : 'SP';
+    const needIdx = state.draftPool.findIndex((p) => p.position === needPos && p.potential >= 60);
+    const pickIdx = needIdx >= 0 ? needIdx : 0;
+    const [picked] = state.draftPool.splice(pickIdx, 1);
+    picked.teamId = teamId;
+    picked.rosterLevel = 2;
+    picked.contractYears = 3;
+    state.players.push(picked);
+    state.draftPicksMade += 1;
+    state.draftRound = Math.floor(state.draftPicksMade / state.draftOrder.length) + 1;
   }
 }
 

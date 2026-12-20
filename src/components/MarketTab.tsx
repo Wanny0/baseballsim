@@ -6,6 +6,7 @@ interface Props {
   state: GameState;
   userTeam: Team;
   onDraftPlayer: (playerId: string) => void;
+  onRunDraftLottery: () => void;
   onSignFA: (playerId: string) => void;
   onSignForeign: (playerId: string) => void;
   onReleasePlayer: (playerId: string) => void;
@@ -18,6 +19,7 @@ export const MarketTab: React.FC<Props> = ({
   state,
   userTeam,
   onDraftPlayer,
+  onRunDraftLottery,
   onSignFA,
   onSignForeign,
   onReleasePlayer,
@@ -179,34 +181,72 @@ export const MarketTab: React.FC<Props> = ({
 
       {sub === 'draft' && (
         <section className="space-y-2">
-          <div className="text-[11px] text-slate-400 bg-slate-900 border border-slate-800 rounded-xl p-2.5">
-            수석 스카우트 능력: <b className="text-emerald-300">{scoutRating}</b> (잠재력 범위 오차가 줄어듭니다)
+          <div className="text-[11px] text-slate-400 bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+            <span>수석 스카우트 능력: <b className="text-emerald-300">{scoutRating}</b></span>
+            {state.draftOrder && (
+              <span className="text-amber-300 font-bold">{state.draftRound}라운드 · {(state.draftPicksMade % 10) + 1}순위</span>
+            )}
           </div>
           {state.draftPool.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6 bg-slate-900 rounded-2xl border border-slate-800">
               신인 드래프트는 시즌 종료 후 스토브리그에서 열립니다.
             </div>
+          ) : !state.draftOrder ? (
+            <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 text-center space-y-2.5">
+              <div className="text-sm font-bold text-amber-300">신인 드래프트 추첨볼 로터리</div>
+              <p className="text-[11px] text-slate-400">
+                순위 역순(10위 10볼 ~ 1위 1볼)으로 추첨볼을 배정해 1~10순위 지명 순서를 정합니다.
+              </p>
+              <button
+                onClick={onRunDraftLottery}
+                className="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-bold text-xs active:scale-[0.99]"
+              >
+                추첨볼 로터리 진행하기
+              </button>
+            </div>
           ) : (
-            state.draftPool.slice(0, 25).map((p: Player) => (
-              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold">
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
-                    {p.name} <span className="text-slate-400 font-normal">({p.age}세)</span>
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-1">
-                    현재 OVR <b className="text-slate-100">{p.overall}</b> · 예상 잠재력{' '}
-                    <b className="text-amber-300">{displayScoutPotential(p, scoutRating)}</b> · 성실 {p.personality.workEthic}
-                  </div>
+            <>
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1">
+                <div className="text-[10px] text-slate-400 font-semibold">로터리 지명 순서</div>
+                <div className="flex gap-1 overflow-x-auto no-scrollbar">
+                  {state.draftOrder.map((tid, idx) => {
+                    const tm = teamById.get(tid);
+                    const isTurn = idx === state.draftPicksMade % state.draftOrder!.length;
+                    const balls = state.draftLotteryBalls?.find((b) => b.teamId === tid)?.balls ?? 0;
+                    return (
+                      <div
+                        key={tid}
+                        className={`shrink-0 px-2 py-1 rounded-lg text-[10px] border ${
+                          isTurn ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold' : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {idx + 1}.{tm?.branding.shortName}({balls}볼)
+                      </div>
+                    );
+                  })}
                 </div>
-                <button
-                  onClick={() => onDraftPlayer(p.id)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px]"
-                >
-                  지명
-                </button>
               </div>
-            ))
+              {state.draftPool.slice(0, 25).map((p: Player) => (
+                <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
+                      {p.name} <span className="text-slate-400 font-normal">({p.age}세)</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1">
+                      현재 OVR <b className="text-slate-100">{p.overall}</b> · 예상 잠재력{' '}
+                      <b className="text-amber-300">{displayScoutPotential(p, scoutRating)}</b> · 성실 {p.personality.workEthic}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => onDraftPlayer(p.id)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px]"
+                  >
+                    지명
+                  </button>
+                </div>
+              ))}
+            </>
           )}
         </section>
       )}

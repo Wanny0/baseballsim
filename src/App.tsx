@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advancePostseason, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
 import { KoreaMapFounding } from './components/KoreaMapFounding';
 import { HomeTab } from './components/HomeTab';
@@ -346,8 +346,19 @@ export default function App() {
                 next.draftPool = next.draftPool.filter((x) => x.id !== playerId);
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 2;
+                p.contractYears = 3;
                 next.players.push(p);
+                next.draftPicksMade += 1;
+                if (next.draftOrder) {
+                  next.draftRound = Math.floor(next.draftPicksMade / next.draftOrder.length) + 1;
+                  advanceAiDraftPicks(next);
+                }
                 commit(next, `신인 지명 완료: ${p.name}`);
+              }}
+              onRunDraftLottery={() => {
+                const next = structuredClone(state);
+                runDraftLottery(next);
+                commit(next, '드래프트 추첨볼 로터리 완료!');
               }}
               onSignFA={(playerId) => {
                 const next = structuredClone(state);

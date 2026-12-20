@@ -210,6 +210,8 @@ export function generatePlayer(opts: {
     const candidates = secondaryMap[bp] ?? ['DH'];
     const count = Math.random() < 0.65 ? 1 : 2;
     player.secondaryPositions = candidates.slice(0, count);
+  } else {
+    player.preferredRole = opts.position === 'SP' ? 'SP' : player.overall >= 60 && Math.random() < 0.35 ? 'CL' : 'RP';
   }
   return player;
 }
@@ -245,6 +247,7 @@ export function generateTeamCoaches(): Coach[] {
     generateCoach('pitching', 60),
     generateCoach('development', 58),
     generateCoach('scout', 58),
+    generateCoach('medical', 60),
   ];
 }
 
@@ -511,13 +514,34 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
   const fallbackBatters = allTeamPlayers.filter((p) => !p.isPitcher);
   const bPool = batterPool.length >= 9 ? batterPool : fallbackBatters;
 
-  const sortedBatters = [...bPool].sort((a, b) => b.overall - a.overall).slice(0, 9);
-  // Put best contact/speed first, power in 3-4-5
-  if (sortedBatters.length >= 9) {
-    const byContact = [...sortedBatters].sort(
+  // Assign 1 unique batter per position (C, 1B, 2B, 3B, SS, LF, CF, RF, DH) — NO DUPLICATES!
+  const requiredPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+  const usedIds = new Set<string>();
+  const assigned: Player[] = [];
+  for (const reqPos of requiredPositions) {
+    const primaryMatch = bPool
+      .filter((p) => !usedIds.has(p.id) && (p.primaryPosition ?? p.position) === reqPos)
+      .sort((a, b) => b.overall - a.overall)[0];
+    const secondaryMatch = bPool
+      .filter((p) => !usedIds.has(p.id) && p.secondaryPositions?.includes(reqPos))
+      .sort((a, b) => b.overall - a.overall)[0];
+    const fallbackMatch = bPool
+      .filter((p) => !usedIds.has(p.id))
+      .sort((a, b) => b.overall - a.overall)[0];
+    const chosen = primaryMatch ?? secondaryMatch ?? fallbackMatch;
+    if (chosen) {
+      usedIds.add(chosen.id);
+      chosen.position = reqPos;
+      assigned.push(chosen);
+    }
+  }
+
+  // Order the 9 unique starters (1-2 contact/speed, 3-4-5 power)
+  if (assigned.length >= 9) {
+    const byContact = [...assigned].sort(
       (a, b) => (b.batter!.contact + b.batter!.speed * 0.5 + b.batter!.eye * 0.5) - (a.batter!.contact + a.batter!.speed * 0.5 + a.batter!.eye * 0.5),
     );
-    const byPower = [...sortedBatters].sort((a, b) => b.batter!.power - a.batter!.power);
+    const byPower = [...assigned].sort((a, b) => b.batter!.power - a.batter!.power);
     const order: Player[] = [];
     const addUnique = (p: Player) => {
       if (!order.find((x) => x.id === p.id)) order.push(p);
@@ -527,10 +551,10 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
     addUnique(byPower[0]);
     addUnique(byPower[1]);
     addUnique(byPower[2]);
-    for (const p of sortedBatters) addUnique(p);
+    for (const p of assigned) addUnique(p);
     team.lineupIds = order.slice(0, 9).map((p) => p.id);
   } else {
-    team.lineupIds = sortedBatters.map((p) => p.id);
+    team.lineupIds = assigned.map((p) => p.id);
   }
 
   const spPool = teamPlayers.filter((p) => p.isPitcher && p.position === 'SP');
@@ -755,6 +779,7 @@ export function createNewGame(config: {
       generateCoach('pitching', 67),
       generateCoach('development', 69),
       generateCoach('scout', 68),
+      generateCoach('medical', 69),
     ],
     offers,
     notifications: [

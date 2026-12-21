@@ -668,6 +668,9 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     if (!state.tradeDeadlinePassed && d % 7 === 0) {
       maybeGenerateTradeOffer(state, d);
     }
+    if (d % 3 === 0) {
+      simulateFarmDay(state);
+    }
     if (d % 7 === 0) {
       manageAiRostersInSeason(state);
       manageUserTeamByManager(state, d);
@@ -910,7 +913,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         pushMediaArticle(state, state.day, 'board', `[이사회 경고] ${t.branding.shortName} 시즌 목표 미달 (연속 ${t.goalMissStreak}회)`, 'neg');
       }
 
-      if ((t.boardTrust ?? 65) <= 15 || (t.goalMissStreak ?? 0) >= 3) {
+      if (!state.options?.cannotBeFired && ((t.boardTrust ?? 65) <= 15 || (t.goalMissStreak ?? 0) >= 3)) {
         state.fired = true;
         state.firedReason = `이사회 목표 연속 미달(${t.goalMissStreak}회) 및 신뢰 상실로 단장에서 해임되었습니다.`;
       }
@@ -920,7 +923,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     }
 
     // Check capital erosion (GM firing condition) for user team
-    if (t.isUser && t.finances.cash <= -30) {
+    if (t.isUser && !state.options?.cannotBeFired && t.finances.cash <= -30) {
       state.fired = true;
       state.firedReason = `자본잠식(구단 자금 ${t.finances.cash.toFixed(1)}억)으로 이사회가 단장을 해임했습니다.`;
       state.notifications.unshift({
@@ -1198,15 +1201,16 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.faPool = [...newFAs].sort((a, b) => b.overall - a.overall).slice(0, 60);
   assignAiBidsToFaPool(state);
   state.foreignPool = generateForeignPool();
-  state.draftPool = generateDraftPool(state.year + 1);
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
+  const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
+  state.draftPool = generateDraftPool(state.year + 1, userRegion.province);
   state.draftRound = 1;
   state.draftPicksMade = 0;
   state.draftOrder = undefined;
   state.draftLotteryBalls = undefined;
+  state.regionalPickUsed = false;
 
   // Prepare offers for user team
-  const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
-  const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
   state.offers = generateSponsorOffers(userTeam, userRegion);
 
   state.phase = 'offseason';
@@ -1584,6 +1588,10 @@ export function startNextSeason(state: GameState): GameState {
   state.incomingOffers = [];
   state.starSigningsThisYear = 0;
   state.starBuzzBoost = Math.max(0, (state.starBuzzBoost ?? 0) * 0.35);
+  state.regionalPickUsed = false;
+  for (const p of state.players) {
+    p.farmStats = undefined;
+  }
 
   // Refresh AI trade block players for the new season
   for (const p of state.players) {
@@ -1965,4 +1973,47 @@ export function proposeRetirement(state: GameState, playerId: string): { accepte
   p.morale = clamp(p.morale - 15, 15, 99);
   pushMediaArticle(state, state.day, 'transfer', `[불화] ${p.name}, 구단의 은퇴 권유 거절… 시즌 후 미계약 예정`, 'neg');
   return { accepted: false, message: `${p.name} 선수가 은퇴를 거절했습니다! 시즌 후 미계약(FA)으로 풀립니다.` };
+}
+
+export function simulateFarmDay(state: GameState): void {
+  for (const p of state.players) {
+    if (!p.teamId || p.rosterLevel !== 2 || p.injuryDays > 0) continue;
+    const fs = p.farmStats ?? { games: 0, ab: 0, hits: 0, hr: 0, rbi: 0, ipOuts: 0, er: 0, so: 0 };
+    if (!p.isPitcher && p.batter) {
+      fs.games += 2;
+      const abs = randInt(6, 8);
+      const hitProb = clamp(0.21 + (p.batter.contact - 48) * 0.003, 0.14, 0.36);
+      const hrProb = clamp(0.015 + (p.batter.power - 50) * 0.001, 0.004, 0.07);
+      let h = 0;
+      let hr = 0;
+      for (let i = 0; i < abs; i++) {
+        if (Math.random() < hitProb) {
+          h += 1;
+          if (Math.random() < hrProb / hitProb) hr += 1;
+        }
+      }
+      fs.ab += abs;
+      fs.hits += h;
+      fs.hr += hr;
+      fs.rbi += hr + (Math.random() < 0.35 ? 1 : 0);
+    } else if (p.isPitcher && p.pitcher) {
+      fs.games += 1;
+      const outs = p.position === 'SP' ? randInt(12, 18) : randInt(3, 6);
+      const erRate = clamp(4.8 - (p.pitcher.stuff + p.pitcher.control - 100) * 0.06, 1.8, 7.2);
+      const er = Math.max(0, Math.round((outs / 27) * erRate + (Math.random() < 0.3 ? 1 : 0) - 0.2));
+      const so = Math.max(0, Math.round((outs / 3) * (0.7 + (p.pitcher.stuff - 50) * 0.015)));
+      fs.ipOuts += outs;
+      fs.er += er;
+      fs.so += so;
+    }
+    p.farmStats = fs;
+  }
+}
+
+export function calcPayrollAndTax(state: GameState, teamId: string, extraSalary = 0) {
+  const currentPayroll = Math.round(state.players.filter((p) => p.teamId === teamId).reduce((a, p) => a + p.salary, 0) * 10) / 10;
+  const projectedPayroll = Math.round((currentPayroll + extraSalary) * 10) / 10;
+  const overCap = projectedPayroll > state.salaryCap;
+  const tax = overCap ? Math.round((projectedPayroll - state.salaryCap) * 0.6 * 10) / 10 : 0;
+  return { currentPayroll, projectedPayroll, cap: state.salaryCap, overCap, tax };
 }

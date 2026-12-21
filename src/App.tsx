@@ -11,7 +11,8 @@ import { ManageTab } from './components/ManageTab';
 import { RosterTab } from './components/RosterTab';
 import { MarketTab } from './components/MarketTab';
 import { RecordsTab } from './components/RecordsTab';
-import { Home, Briefcase, Users, ArrowLeftRight, BarChart3 } from 'lucide-react';
+import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings } from 'lucide-react';
+import { OptionsModal } from './components/OptionsModal';
 
 type Tab = 'home' | 'manage' | 'roster' | 'market' | 'records';
 
@@ -20,6 +21,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('home');
   const [toast, setToast] = useState<string | null>(null);
+  const [showOptions, setShowOptions] = useState(false);
 
   useEffect(() => {
     loadGameState().then((saved) => {
@@ -94,8 +96,13 @@ export default function App() {
             <TeamLogo branding={userTeam.branding} size={28} />
             <span className="font-bold text-sm truncate">{userTeam.branding.fullName}</span>
           </div>
-          <div className="text-[11px] font-semibold text-emerald-300 shrink-0">
-            {state.year} · {userTeam.finances.cash.toFixed(0)}억
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="text-[11px] font-semibold text-emerald-300">
+              {state.year} · {userTeam.finances.cash.toFixed(0)}억
+            </div>
+            <button onClick={() => setShowOptions(true)} className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white">
+              <Settings className="w-4 h-4" />
+            </button>
           </div>
         </header>
 
@@ -482,6 +489,19 @@ export default function App() {
                 }
                 commit(next, `신인 지명 완료: ${p.name}`);
               }}
+              onRegionalFirstPick={(playerId) => {
+                const next = structuredClone(state);
+                const p = next.draftPool.find((x) => x.id === playerId);
+                if (!p || next.regionalPickUsed) return;
+                next.draftPool = next.draftPool.filter((x) => x.id !== playerId);
+                p.teamId = next.userTeamId;
+                p.rosterLevel = 2;
+                p.contractYears = 3;
+                next.players.push(p);
+                next.regionalPickUsed = true;
+                pushMediaArticle(next, next.day, 'transfer', `[1차 지명] ${userTeam.branding.shortName}, 연고지 유망주 ${p.name} 우선 지명!`, 'pos');
+                commit(next, `연고지 1차 우선 지명 완료: ${p.name}`);
+              }}
               onRunDraftLottery={() => {
                 const next = structuredClone(state);
                 runDraftLottery(next);
@@ -605,6 +625,18 @@ export default function App() {
           <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-100 text-slate-950 font-bold text-xs shadow-xl">
             {toast}
           </div>
+        )}
+
+        {showOptions && (
+          <OptionsModal
+            options={state.options ?? { allowManualLineup: false, regionalFirstPick: true, cannotBeFired: false }}
+            onChange={(nextOpts) => {
+              const next = structuredClone(state);
+              next.options = nextOpts;
+              commit(next, '게임 옵션이 저장되었습니다.');
+            }}
+            onClose={() => setShowOptions(false)}
+          />
         )}
 
         {/* Bottom 5-Tab Navigation */}

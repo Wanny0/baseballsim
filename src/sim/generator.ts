@@ -334,9 +334,10 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   return roster;
 }
 
-export function generateDraftPool(year: number): Player[] {
+export function generateDraftPool(year: number, userProvince?: string): Player[] {
   const positions: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   const pool: Player[] = [];
+  const provRegions = userProvince ? REGIONS.filter((r) => r.province === userProvince) : [];
   for (let i = 0; i < 50; i++) {
     const pos = pick(positions);
     const p = generatePlayer({
@@ -348,8 +349,15 @@ export function generateDraftPool(year: number): Player[] {
       rosterLevel: 2,
       salary: 0.4,
     });
+    if (i < 4 && provRegions.length > 0) {
+      const reg = pick(provRegions);
+      p.hometownRegionId = reg.id;
+      p.hometownProvince = reg.province;
+      p.potential = clamp(p.overall + randInt(14, 30), p.overall + 8, 93);
+    } else {
+      p.potential = clamp(p.overall + randInt(8, 28), p.overall + 4, 92);
+    }
     p.contractYears = 3;
-    p.potential = clamp(p.overall + randInt(8, 28), p.overall + 4, 92);
     p.scoutNoise = randInt(-11, 11);
     pool.push(p);
   }
@@ -830,7 +838,7 @@ export function createNewGame(config: {
     recentLogs: [],
     postseason: [],
     archives: [],
-    draftPool: generateDraftPool(2026),
+    draftPool: generateDraftPool(2026, userRegion.province),
     draftRound: 1,
     draftPicksMade: 0,
     faPool: [],
@@ -870,5 +878,11 @@ export function createNewGame(config: {
         sentiment: 'pos',
       },
     ],
+    options: {
+      allowManualLineup: false,
+      regionalFirstPick: true,
+      cannotBeFired: false,
+    },
+    regionalPickUsed: false,
   };
 }

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { GameState, Player, Team } from '../types/game';
-import { calcTradeValue, displayScoutPotential } from '../sim/engine';
+import { calcPayrollAndTax, calcTradeValue, displayScoutPotential, getRegionName, isSameProvince } from '../sim/engine';
 
 interface Props {
   state: GameState;
   userTeam: Team;
   onDraftPlayer: (playerId: string) => void;
+  onRegionalFirstPick: (playerId: string) => void;
   onRunDraftLottery: () => void;
   onSignFA: (playerId: string, bidSalary?: number, bidYears?: number) => void;
   onSignForeign: (playerId: string) => void;
@@ -19,6 +20,7 @@ export const MarketTab: React.FC<Props> = ({
   state,
   userTeam,
   onDraftPlayer,
+  onRegionalFirstPick,
   onRunDraftLottery,
   onSignFA,
   onSignForeign,
@@ -187,6 +189,26 @@ export const MarketTab: React.FC<Props> = ({
               <span className="text-amber-300 font-bold">{state.draftRound}라운드 · {(state.draftPicksMade % 10) + 1}순위</span>
             )}
           </div>
+          {(state.options?.regionalFirstPick ?? true) && !state.regionalPickUsed && state.draftPool.length > 0 && (
+            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
+              <div className="text-xs font-bold text-emerald-300">연고지 1차 우선 지명 (도내 출신)</div>
+              <p className="text-[10px] text-slate-300">추첨 전에 우리 도/권역 출신 유망주 1명을 우선 지명할 수 있습니다.</p>
+              {state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId)).slice(0, 3).map((p) => (
+                <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</div>
+                    <div className="text-[10px] text-slate-400">OVR {p.overall} · 잠재 {displayScoutPotential(p, scoutRating)}</div>
+                  </div>
+                  <button
+                    onClick={() => onRegionalFirstPick(p.id)}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                  >
+                    1차 지명
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {state.draftPool.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6 bg-slate-900 rounded-2xl border border-slate-800">
               신인 드래프트는 시즌 종료 후 스토브리그에서 열립니다.
@@ -253,9 +275,15 @@ export const MarketTab: React.FC<Props> = ({
 
       {sub === 'fa' && (
         <section className="space-y-2">
-          <div className="text-[11px] text-amber-300/90 bg-slate-900 border border-slate-800 rounded-xl p-2.5">
-            AI 구단과 <b>경쟁 입찰</b>이 진행됩니다. 타팀 제시액보다 높은 연봉으로 영입하세요! (원소속/충성도 할인 10%)
-          </div>
+          {(() => {
+            const cap = calcPayrollAndTax(state, userTeam.id);
+            return (
+              <div className={`text-[11px] rounded-xl p-2.5 border ${cap.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-amber-300/90'}`}>
+                <div>현재 연봉 <b>{cap.currentPayroll}억</b> / 캡 {cap.cap}억 {cap.overCap ? `(사치세 ${cap.tax}억)` : ''}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5">AI 구단과 경쟁 입찰이 진행됩니다. (원소속/충성도 할인 10%)</div>
+              </div>
+            );
+          })()}
           {state.faPool.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6 bg-slate-900 rounded-2xl border border-slate-800">
               현재 영입 가능한 FA 선수가 없습니다. (오프시즌에 갱신)
@@ -266,6 +294,7 @@ export const MarketTab: React.FC<Props> = ({
               const minBid = p.aiBidSalary ? Math.round((p.aiBidSalary + 0.4) * 10) / 10 : p.salary;
               const loyalDiscount = p.loyaltyTeamId === userTeam.id && p.personality.loyalty >= 65 ? 0.9 : 1;
               const finalAsk = Math.round(minBid * loyalDiscount * 10) / 10;
+              const capAfter = calcPayrollAndTax(state, userTeam.id, finalAsk);
               return (
                 <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -280,6 +309,9 @@ export const MarketTab: React.FC<Props> = ({
                         OVR <b className="text-slate-100">{p.overall}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억
                         {aiBidder && (
                           <span className="text-rose-300"> · 경쟁: {aiBidder.branding.shortName} {p.aiBidSalary}억({p.aiBidYears}년)</span>
+                        )}
+                        {capAfter.overCap && (
+                          <span className="text-amber-300"> · 영입시 사치세 {capAfter.tax}억</span>
                         )}
                       </div>
                     </div>

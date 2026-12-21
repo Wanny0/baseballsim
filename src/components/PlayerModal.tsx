@@ -1,6 +1,6 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
+import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 
 interface Props {
@@ -184,6 +184,19 @@ export const PlayerModal: React.FC<Props> = ({
                     <td>{player.stats.so}</td>
                     <td className="font-bold">{bSeason.ops.toFixed(3)}</td>
                   </tr>
+                  {player.farmStats && player.farmStats.games > 0 && (
+                    <tr className="border-b border-slate-800/60 text-amber-200/90">
+                      <td className="text-left py-1.5 font-semibold text-amber-300">[2군]</td>
+                      <td>{player.farmStats.games}</td>
+                      <td>{player.farmStats.ab > 0 ? (player.farmStats.hits / player.farmStats.ab).toFixed(3) : '.000'}</td>
+                      <td>{player.farmStats.hits}</td>
+                      <td>{player.farmStats.hr}</td>
+                      <td>{player.farmStats.rbi}</td>
+                      <td>-</td>
+                      <td>{player.farmStats.so}</td>
+                      <td>-</td>
+                    </tr>
+                  )}
                   <tr className="text-slate-300">
                     <td className="text-left py-1.5 font-semibold">통산</td>
                     <td>{player.careerStats.games}</td>
@@ -226,6 +239,19 @@ export const PlayerModal: React.FC<Props> = ({
                     <td>{pSeason.whip.toFixed(2)}</td>
                     <td>{player.stats.soPitched}</td>
                   </tr>
+                  {player.farmStats && player.farmStats.games > 0 && (
+                    <tr className="border-b border-slate-800/60 text-amber-200/90">
+                      <td className="text-left py-1.5 font-semibold text-amber-300">[2군]</td>
+                      <td>{player.farmStats.games}</td>
+                      <td>{formatIP(player.farmStats.ipOuts)}</td>
+                      <td>-</td>
+                      <td>-</td>
+                      <td>-</td>
+                      <td className="font-bold">{player.farmStats.ipOuts > 0 ? ((player.farmStats.er * 27) / player.farmStats.ipOuts).toFixed(2) : '0.00'}</td>
+                      <td>-</td>
+                      <td>{player.farmStats.so}</td>
+                    </tr>
+                  )}
                   <tr className="text-slate-300">
                     <td className="text-left py-1.5 font-semibold">통산</td>
                     <td>{player.careerStats.games}</td>

@@ -127,6 +127,24 @@ export interface Player {
   teamTenureYears?: number; // 한 구단 연속 근속 연수 (7년+ 시 로열티 부여)
   retiringAfterSeason?: boolean; // 시즌 중 은퇴 수락 → 시즌 후 은퇴 예고
   retirementRefused?: boolean; // 은퇴 제안 거절 → 시즌 후 미계약 FA 방출
+  farmStats?: FarmStats; // 2군(퓨처스리그) 성적
+}
+
+export interface FarmStats {
+  games: number;
+  ab: number;
+  hits: number;
+  hr: number;
+  rbi: number;
+  ipOuts: number;
+  er: number;
+  so: number;
+}
+
+export interface GameOptions {
+  allowManualLineup: boolean; // true: 단장이 타순·포지션·로테이션 직접 수정 가능
+  regionalFirstPick: boolean; // true: 연고지 도내 1차 우선 지명 활성화
+  cannotBeFired: boolean; // true: 단장 해임 방지
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';
@@ -432,4 +450,6 @@ export interface GameState {
   fired?: boolean; // 자본잠식/실적 부진으로 단장 해고
   firedReason?: string;
   mediaFeed?: MediaArticle[];
+  options?: GameOptions;
+  regionalPickUsed?: boolean; // 올해 연고지 1차 지명 완료 여부
 }

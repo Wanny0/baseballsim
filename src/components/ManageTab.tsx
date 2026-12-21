@@ -12,7 +12,7 @@ interface Props {
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
   onUpgradeFacility: (kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm') => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
-  onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent', playerId?: string) => void;
+  onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent' | 'farmClinic') => void;
   onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string }) => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
@@ -56,15 +56,11 @@ export const ManageTab: React.FC<Props> = ({
   onResetGame,
 }) => {
   const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
-  const [selectedStarId, setSelectedStarId] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
   const payroll = state.players.filter((p) => p.teamId === userTeam.id).reduce((acc, p) => acc + p.salary, 0);
-  const starCandidates = state.players
-    .filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1)
-    .sort((a, b) => (b.fame ?? 30) - (a.fame ?? 30));
-  const chosenStar = starCandidates.find((p) => p.id === selectedStarId) ?? starCandidates[0];
   const biz = userTeam.businessUpgrades ?? { goodsShop: 0, foodCourt: 0, vipLounge: 0, ottChannel: 0 };
-  const cd = userTeam.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30 };
+  const cd = userTeam.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
+  const famousCount = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1 && (p.fame ?? 30) >= 60).length;
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -295,40 +291,39 @@ export const ManageTab: React.FC<Props> = ({
           </section>
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
-            <h3 className="text-xs font-bold text-amber-300">선수 미디어 · 마케팅 활동 (피로도/비용 소모)</h3>
-            <select
-              value={chosenStar?.id ?? ''}
-              onChange={(e) => setSelectedStarId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
-            >
-              {starCandidates.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} (유명도 {p.fame ?? 30} · 피로 {Math.round(p.fatigue)}%)
-                </option>
-              ))}
-            </select>
+            <h3 className="text-xs font-bold text-amber-300">선수단 일괄 미디어 · 마케팅 활동 (피로도/비용 소모)</h3>
+            <p className="text-[11px] text-slate-400">
+              개별 지목 대신 조건에 맞는 선수단 전체가 일괄 참여합니다. (현재 유명도 60↑ 1군: <b className="text-emerald-300">{famousCount}명</b>)
+            </p>
             <div className="space-y-2">
               {[
                 {
                   kind: 'cf' as const,
-                  title: '스타 선수 CF 광고 촬영',
-                  desc: '선수 피로 +18 · 유명도/팬심 비례 즉시 수익 · 20일 쿨다운',
-                  ready: state.day - cd.cfDay >= 20,
+                  title: '유명도 60↑ 스타 군단 CF 광고',
+                  desc: `유명도 60↑ 1군 전원(${famousCount}명) 피로 +14 · 인원/유명도/팬심 비례 수익 · 20일 쿨다운`,
+                  ready: state.day - cd.cfDay >= 20 && famousCount > 0,
                   wait: Math.max(0, 20 - (state.day - cd.cfDay)),
                 },
                 {
                   kind: 'variety' as const,
-                  title: '야구 예능 프로그램 출연',
-                  desc: '선수 피로 +15 · 유명도 +4 · 팬심 +2 · 즉시 수익 · 20일 쿨다운',
+                  title: '1군 간판 3인 야구 예능 출연',
+                  desc: '1군 유명도 TOP 3 피로 +12 · 유명도 +3 · 팬심 +2 · 즉시 수익 · 20일 쿨다운',
                   ready: state.day - cd.varietyDay >= 20,
                   wait: Math.max(0, 20 - (state.day - cd.varietyDay)),
                 },
                 {
                   kind: 'fanEvent' as const,
-                  title: '팬 사인회 · 팝업스토어',
-                  desc: '초기투자 4억 · 1군 피로 +5 · 팬심 +3 · 관중 비례 수익 · 25일 쿨다운',
+                  title: '1군 전체 팬 사인회 · 팝업스토어',
+                  desc: '초기투자 4억 · 1군 전원 피로 +5 · 팬심 +3 · 관중/팬심 비례 수익 · 25일 쿨다운',
                   ready: state.day - cd.fanEventDay >= 25 && userTeam.finances.cash >= 4,
                   wait: Math.max(0, 25 - (state.day - cd.fanEventDay)),
+                },
+                {
+                  kind: 'farmClinic' as const,
+                  title: '2군 전체 지역 유소년 클리닉',
+                  desc: '초기투자 1억 · 2군 전원 피로 +6 · 팬심 +2 · 지역 밀착 수익 · 20일 쿨다운',
+                  ready: state.day - (cd.farmClinicDay ?? -30) >= 20 && userTeam.finances.cash >= 1,
+                  wait: Math.max(0, 20 - (state.day - (cd.farmClinicDay ?? -30))),
                 },
               ].map((c) => (
                 <div key={c.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
@@ -337,8 +332,8 @@ export const ManageTab: React.FC<Props> = ({
                     <div className="text-[10px] text-slate-400 mt-0.5">{c.desc}</div>
                   </div>
                   <button
-                    disabled={!c.ready || (!chosenStar && c.kind !== 'fanEvent')}
-                    onClick={() => onRunMediaCampaign(c.kind, chosenStar?.id)}
+                    disabled={!c.ready}
+                    onClick={() => onRunMediaCampaign(c.kind)}
                     className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold ${
                       c.ready ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500'
                     }`}

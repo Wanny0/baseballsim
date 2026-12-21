@@ -268,10 +268,38 @@ export function simulateMatch(
 
   const hStrat = getEffectiveStrategy(home);
   const aStrat = getEffectiveStrategy(away);
-  const hHitB = getCoachBonus(home, 'hitting') + (home.chemistry - 65) * 0.05 + 1.2; // home edge
-  const aHitB = getCoachBonus(away, 'hitting') + (away.chemistry - 65) * 0.05;
-  const hPitB = getCoachBonus(home, 'pitching') + (home.chemistry - 65) * 0.04;
-  const aPitB = getCoachBonus(away, 'pitching') + (away.chemistry - 65) * 0.04;
+  const hMgrStyle = home.coaches.find((c) => c.role === 'manager')?.style;
+  const aMgrStyle = away.coaches.find((c) => c.role === 'manager')?.style;
+  const hHitStyle = home.coaches.find((c) => c.role === 'hitting')?.style;
+  const aHitStyle = away.coaches.find((c) => c.role === 'hitting')?.style;
+  const hPitStyle = home.coaches.find((c) => c.role === 'pitching')?.style;
+  const aPitStyle = away.coaches.find((c) => c.role === 'pitching')?.style;
+
+  const hHitB =
+    getCoachBonus(home, 'hitting') +
+    (home.chemistry - 65) * 0.05 +
+    1.2 +
+    (hMgrStyle === 'analytics' ? 1.2 : 0) +
+    (opts.isPostseason && hMgrStyle === 'clutchMaster' ? 2.2 : 0) +
+    (hHitStyle === 'contactEye' || hHitStyle === 'powerHit' ? 1.3 : 0);
+  const aHitB =
+    getCoachBonus(away, 'hitting') +
+    (away.chemistry - 65) * 0.05 +
+    (aMgrStyle === 'analytics' ? 1.2 : 0) +
+    (opts.isPostseason && aMgrStyle === 'clutchMaster' ? 2.2 : 0) +
+    (aHitStyle === 'contactEye' || aHitStyle === 'powerHit' ? 1.3 : 0);
+  const hPitB =
+    getCoachBonus(home, 'pitching') +
+    (home.chemistry - 65) * 0.04 +
+    (hMgrStyle === 'analytics' ? 1.0 : 0) +
+    (opts.isPostseason && hMgrStyle === 'clutchMaster' ? 1.8 : 0) +
+    (hPitStyle === 'velocity' || hPitStyle === 'controlMaster' || hPitStyle === 'breakingMaster' ? 1.4 : 0);
+  const aPitB =
+    getCoachBonus(away, 'pitching') +
+    (away.chemistry - 65) * 0.04 +
+    (aMgrStyle === 'analytics' ? 1.0 : 0) +
+    (opts.isPostseason && aMgrStyle === 'clutchMaster' ? 1.8 : 0) +
+    (aPitStyle === 'velocity' || aPitStyle === 'controlMaster' || aPitStyle === 'breakingMaster' ? 1.4 : 0);
 
   const hHookOuts = hStrat.strategy.starterHook === 'quick' ? 14 : hStrat.strategy.starterHook === 'long' ? 21 : 17;
   const aHookOuts = aStrat.strategy.starterHook === 'quick' ? 14 : aStrat.strategy.starterHook === 'long' ? 21 : 17;
@@ -508,8 +536,10 @@ export function simulateMatch(
     const BATTER_INJURIES = ['햄스트링 염좌', '발목 염좌', '허리 근육통', '손목 타박상', '내복사근 통증', '어깨 결림'];
     const PITCHER_INJURIES = ['어깨 피로', '팔꿈치 통증', '손가락 물집', '허리 근육통', '전완근 염좌', '무릎 통증'];
     const applyWear = (team: Team, line: Player[], sp: Player | null) => {
-      const medRating = team.coaches.find((c) => c.role === 'medical')?.rating ?? 55;
-      const medFactor = clamp(1 - (medRating - 50) * 0.008, 0.68, 1.15);
+      const medCoach = team.coaches.find((c) => c.role === 'medical');
+      const medRating = medCoach?.rating ?? 55;
+      const preventiveMult = medCoach?.style === 'preventive' ? 0.8 : 1.0;
+      const medFactor = clamp(1 - (medRating - 50) * 0.008, 0.68, 1.15) * preventiveMult;
       const trainingReduction = (1 - (team.facilities.trainingLevel - 1) * 0.1) * medFactor;
       for (const b of line) {
         b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * trainingReduction, 0, 100);
@@ -530,15 +560,17 @@ export function simulateMatch(
     applyWear(away, aLineup, aStarter);
   }
 
-  // Calculate attendance & ticket/goods revenue for home team (includes Team Fame!)
+  // Calculate attendance & ticket/goods revenue for home team (includes Team Fame + Local Hometown Bonus!)
   const homeRegion = REGIONS.find((r) => r.id === home.regionId) ?? REGIONS[0];
   const capacity = 12000 + (home.facilities.stadiumLevel - 1) * 4500 + (home.facilities.dome ? 5000 : 0);
   const derbyBoost = opts.isDerby ? 1.2 : 1.0;
   const winBoost = home.record.wins + home.record.losses > 10 ? 0.8 + (home.record.wins / (home.record.wins + home.record.losses)) * 0.55 : 1.0;
   const fameAvg = getTeamFame(home, players);
   const fameBoost = 0.86 + (fameAvg / 100) * 0.34;
+  const localCount = players.filter((p) => p.teamId === home.id && p.rosterLevel === 1 && p.hometownRegionId === home.regionId).length;
+  const localBoost = 1 + Math.min(0.12, localCount * 0.025);
   const fillRate = clamp(
-    (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost * fameBoost,
+    (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost * fameBoost * localBoost,
     0.22,
     1.0,
   );
@@ -582,9 +614,11 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
     if (!p.teamId) continue;
     const t = byTeam.get(p.teamId);
     const recBoost = t ? (t.facilities.trainingLevel - 1) * 1.4 : 0;
-    const medRating = t?.coaches.find((c) => c.role === 'medical')?.rating ?? 55;
+    const medCoach = t?.coaches.find((c) => c.role === 'medical');
+    const medRating = medCoach?.rating ?? 55;
     if (p.injuryDays > 0) {
-      const extraHeal = medRating >= 70 && Math.random() < 0.35 ? 1 : 0;
+      const rehabChance = medCoach?.style === 'rehab' ? 0.65 : medRating >= 70 ? 0.35 : 0;
+      const extraHeal = Math.random() < rehabChance ? 1 : 0;
       p.injuryDays = Math.max(0, p.injuryDays - 1 - extraHeal);
       if (p.injuryDays === 0) p.injuryType = undefined;
     }
@@ -594,10 +628,12 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
     // Gentle daily condition fluctuation
     const curCond = p.condition ?? 70;
     p.condition = clamp(Math.round(curCond + rand(-3.5, 3.5) + (p.fatigue > 70 ? -1.5 : 0.3)), 30, 99);
-    // Morale drifts gently toward team streak/chemistry
+    // Morale drifts gently toward team streak/chemistry (덕장 감독 보너스)
     if (t) {
-      const targetMorale = clamp(t.chemistry + t.record.streak * 2.5, 35, 95);
-      p.morale = clamp(p.morale + (targetMorale - p.morale) * 0.03, 25, 99);
+      const mgrStyle = t.coaches.find((c) => c.role === 'manager')?.style;
+      const moraleRate = mgrStyle === 'playersManager' ? 0.045 : 0.03;
+      const targetMorale = clamp(t.chemistry + t.record.streak * 2.5 + (mgrStyle === 'playersManager' ? 4 : 0), 35, 95);
+      p.morale = clamp(p.morale + (targetMorale - p.morale) * moraleRate, 25, 99);
     }
   }
 }
@@ -1048,8 +1084,12 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     p.contractYears -= 1;
     const team = p.teamId ? state.teams.find((t) => t.id === p.teamId) : undefined;
 
-    // Growth or decline (mean-reverting to prevent 50-season inflation)
-    const devBoost = team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0;
+    // Growth or decline (mean-reverting to prevent 50-season inflation + coach style effects)
+    const devCoach = team?.coaches.find((c) => c.role === 'development');
+    const mgrStyle = team?.coaches.find((c) => c.role === 'manager')?.style;
+    const youthStyleBonus = p.age <= 23 ? (devCoach?.style === 'youthFocus' ? 0.45 : 0) + (mgrStyle === 'developer' ? 0.35 : 0) : 0;
+    const longevityBonus = p.age >= 30 && devCoach?.style === 'longevity' ? 0.65 : 0;
+    const devBoost = (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) + youthStyleBonus;
     const ethicBoost = (p.personality.workEthic - 55) * 0.02;
     const capGap = p.potential - p.overall;
 
@@ -1057,8 +1097,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       p.age <= p.peakAge
         ? rand(-0.6, Math.min(2.0, 0.8 + capGap * 0.08)) + devBoost + ethicBoost
         : p.age <= p.peakAge + 2
-        ? rand(-1.5, 0.7) + ethicBoost * 0.4
-        : rand(-4.2, -1.0);
+        ? rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5
+        : rand(-4.2, -1.0) + longevityBonus;
 
     if (p.isPitcher && p.pitcher) {
       p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff + delta), 25, 92);
@@ -1075,10 +1115,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     p.injuryDays = 0;
     p.stats = emptyStats();
 
-    // Retirement rule (keeps league pool clean long-term)
-    const shouldRetire = p.age >= 39 || (p.age >= 36 && p.overall < 52) || (p.teamId === null && p.age >= 33 && p.overall < 54);
+    // Retirement rule (includes GM-accepted mid-season retirements)
+    const shouldRetire =
+      Boolean(p.retiringAfterSeason) ||
+      p.age >= 39 ||
+      (p.age >= 36 && p.overall < 52) ||
+      (p.teamId === null && p.age >= 33 && p.overall < 54);
     if (shouldRetire) {
-      if (p.careerStats.hits >= 1500 || p.careerStats.wins >= 100 || p.careerStats.hr >= 220) {
+      if (p.retiringAfterSeason || p.careerStats.hits >= 1500 || p.careerStats.wins >= 100 || p.careerStats.hr >= 220) {
         const tName = team?.branding.fullName ?? 'FA';
         state.retiredLegends.unshift({
           name: p.name,
@@ -1086,6 +1130,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           year: state.year,
           line: p.isPitcher ? `통산 ${p.careerStats.wins}승` : `통산 ${p.careerStats.hits}안타 ${p.careerStats.hr}홈런`,
         });
+        if (p.retiringAfterSeason && team?.isUser) {
+          pushMediaArticle(state, state.day, 'board', `[은퇴식] ${p.name}, 시즌 종료와 함께 현역 은퇴`, 'neutral');
+        }
         // Legend -> Coach chance!
         if (Math.random() < 0.45) {
           state.coachPool.unshift(generateCoach(p.isPitcher ? 'pitching' : 'hitting', clamp(p.overall, 58, 86), p));
@@ -1094,14 +1141,16 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       continue;
     }
 
-    if (p.contractYears <= 0 && !p.isForeign) {
+    if ((p.contractYears <= 0 || p.retirementRefused) && !p.isForeign) {
       p.salary = calcSuggestedSalary(p.overall, p.age, false);
       const lowLoyaltyExit = p.morale < 48 && p.personality.loyalty < 48;
-      if (p.teamId && !team?.isUser && p.overall >= 58 && !lowLoyaltyExit) {
+      if (p.teamId && !team?.isUser && p.overall >= 58 && !lowLoyaltyExit && !p.retirementRefused) {
         // AI auto-resign core players
         p.contractYears = randInt(2, 3);
       } else {
-        if (team?.isUser && lowLoyaltyExit) {
+        if (team?.isUser && p.retirementRefused) {
+          pushMediaArticle(state, state.day, 'transfer', `[미계약 방출] ${p.name}, 은퇴 거부 후 FA 시장 진출`, 'neg');
+        } else if (team?.isUser && lowLoyaltyExit) {
           state.notifications.unshift({
             id: uid('n'),
             day: state.day,
@@ -1109,6 +1158,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
             type: 'warn',
           });
         }
+        p.retirementRefused = false;
         p.teamId = null;
         newFAs.push(p);
       }
@@ -1513,8 +1563,9 @@ export function calcTradeValue(p: Player, teamMode: Team['aiMode']): number {
   return Math.max(5, Math.round((p.overall * 0.9 + p.potential * 0.35 + modeBonus) * ageFactor - salaryPenalty));
 }
 
-export function displayScoutPotential(p: Player, scoutRating: number): string {
-  const accuracy = clamp((scoutRating - 40) / 55, 0.1, 0.95);
+export function displayScoutPotential(p: Player, scoutRating: number, scoutStyle?: string): string {
+  const effectiveRating = scoutStyle === 'prospectEye' ? scoutRating + 10 : scoutRating;
+  const accuracy = clamp((effectiveRating - 40) / 55, 0.1, 0.96);
   const spread = Math.round((1 - accuracy) * 11);
   const est = clamp(p.potential + Math.round(p.scoutNoise * (1 - accuracy)), p.overall, 96);
   if (spread <= 2) return `${est}`;
@@ -1771,4 +1822,84 @@ export function assignAiBidsToFaPool(state: GameState): void {
 export function businessUpgradeCost(kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel', level: number): number {
   const base = kind === 'vipLounge' ? 35 : kind === 'foodCourt' ? 25 : kind === 'goodsShop' ? 18 : 15;
   return Math.round(base + level * 14);
+}
+
+export function getRegionName(regionId?: string): string {
+  if (!regionId) return '해외';
+  return REGIONS.find((r) => r.id === regionId)?.shortName ?? '기타';
+}
+
+export function formatPersonalityGrade(p: Player): { ethic: string; clutch: string; loyalty: string } {
+  const ethic = p.personality.workEthic >= 70 ? '성실' : p.personality.workEthic >= 45 ? '보통' : '게으름';
+  const clutch = p.personality.clutch >= 70 ? '강심장' : p.personality.clutch >= 45 ? '보통' : '소심';
+  const loyalty = p.personality.loyalty >= 70 ? '원클럽' : p.personality.loyalty >= 45 ? '보통' : '비즈니스';
+  return { ethic, clutch, loyalty };
+}
+
+export function applyRivalTransferPenalty(state: GameState, movedPlayer: Player, destTeamId: string): boolean {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const destTeam = state.teams.find((t) => t.id === destTeamId);
+  if (!userTeam || !destTeam) return false;
+  const userRegion = REGIONS.find((r) => r.id === userTeam.regionId);
+  const isRival = Boolean(userRegion?.rivals.includes(destTeam.regionId));
+  if (!isRival) return false;
+  const isLocal = movedPlayer.hometownRegionId === userTeam.regionId;
+  const isStar = (movedPlayer.fame ?? 30) >= 55 || movedPlayer.overall >= 64;
+  if (!isLocal && !isStar) return false;
+  const drop = isLocal && isStar ? 8 : 5;
+  userTeam.fanLoyalty = clamp(userTeam.fanLoyalty - drop, 10, 100);
+  pushMediaArticle(
+    state,
+    state.day,
+    'transfer',
+    `[팬 항명] ${isLocal ? '연고지 출신 ' : ''}${movedPlayer.name}의 라이벌(${destTeam.branding.shortName}) 이적에 팬심 -${drop} 급락!`,
+    'neg',
+  );
+  return true;
+}
+
+export function proposeRetirement(state: GameState, playerId: string): { accepted: boolean; message: string } {
+  const p = state.players.find((x) => x.id === playerId);
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!p || !t) return { accepted: false, message: '선수를 찾을 수 없습니다.' };
+
+  // Acceptance depends on age, loyalty, and overall
+  const acceptProb = clamp(0.25 + (p.age - 32) * 0.14 + (p.personality.loyalty - 50) * 0.004 - Math.max(0, p.overall - 62) * 0.03, 0.15, 0.92);
+  const accepted = Math.random() < acceptProb;
+
+  if (state.phase === 'offseason') {
+    if (accepted) {
+      state.retiredLegends.unshift({
+        name: p.name,
+        teamName: t.branding.fullName,
+        year: state.year,
+        line: p.isPitcher ? `통산 ${p.careerStats.wins}승 ${p.careerStats.saves}세` : `통산 ${p.careerStats.hits}안타 ${p.careerStats.hr}HR`,
+      });
+      state.players = state.players.filter((x) => x.id !== playerId);
+      t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+      autoSetLineupAndRotation(t, state.players);
+      pushMediaArticle(state, state.day, 'board', `[은퇴] ${p.name}, 구단 권유를 수락하고 현역 은퇴`, 'neutral');
+      return { accepted: true, message: `${p.name} 선수가 은퇴를 수락했습니다. (팬심 +2)` };
+    }
+    p.teamId = null;
+    p.retirementRefused = false;
+    state.faPool = [p, ...state.faPool].slice(0, 60);
+    autoSetLineupAndRotation(t, state.players);
+    pushMediaArticle(state, state.day, 'transfer', `[미계약 방출] ${p.name}, 은퇴 거부 후 FA 시장으로 이동`, 'neg');
+    return { accepted: false, message: `${p.name} 선수가 현역 연장을 원해 미계약 FA로 풀렸습니다.` };
+  }
+
+  // In-season proposal
+  if (accepted) {
+    p.retiringAfterSeason = true;
+    p.retirementRefused = false;
+    t.fanLoyalty = clamp(t.fanLoyalty + 1.5, 10, 100);
+    pushMediaArticle(state, state.day, 'board', `[은퇴 예고] ${p.name}, 올 시즌 종료 후 은퇴 발표`, 'neutral');
+    return { accepted: true, message: `${p.name} 선수가 시즌 종료 후 은퇴하기로 합의했습니다!` };
+  }
+  p.retirementRefused = true;
+  p.retiringAfterSeason = false;
+  p.morale = clamp(p.morale - 15, 15, 99);
+  pushMediaArticle(state, state.day, 'transfer', `[불화] ${p.name}, 구단의 은퇴 권유 거절… 시즌 후 미계약 예정`, 'neg');
+  return { accepted: false, message: `${p.name} 선수가 은퇴를 거절했습니다! 시즌 후 미계약(FA)으로 풀립니다.` };
 }

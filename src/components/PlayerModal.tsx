@@ -1,13 +1,15 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { displayScoutPotential, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics } from '../sim/engine';
+import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 
 interface Props {
   player: Player;
   teamName: string;
+  userRegionId?: string;
   isUserPlayer?: boolean;
   scoutRating?: number;
+  scoutStyle?: string;
   isForcedStarter?: boolean;
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
@@ -20,8 +22,10 @@ interface Props {
 export const PlayerModal: React.FC<Props> = ({
   player,
   teamName,
+  userRegionId,
   isUserPlayer,
   scoutRating = 60,
+  scoutStyle,
   isForcedStarter,
   onClose,
   onToggleTradeBlock,
@@ -30,6 +34,8 @@ export const PlayerModal: React.FC<Props> = ({
   onRetirePlayer,
   onToggleForcedStarter,
 }) => {
+  const grades = formatPersonalityGrade(player);
+  const isLocal = Boolean(userRegionId && player.hometownRegionId === userRegionId);
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);
@@ -53,7 +59,15 @@ export const PlayerModal: React.FC<Props> = ({
                   부포지션: {player.secondaryPositions.join('/')}
                 </span>
               )}
-              {player.isForeign && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>}
+              {player.isForeign ? (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>
+              ) : (
+                <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLocal ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'bg-slate-800 text-slate-300'}`}>
+                  출신: {getRegionName(player.hometownRegionId)}{isLocal ? ' (로컬)' : ''}
+                </span>
+              )}
+              {player.retiringAfterSeason && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
+              {player.retirementRefused && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">미계약예정</span>}
               {player.onTradeBlock && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">트레이드 블록</span>}
               {player.injuryDays > 0 && (
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
@@ -75,7 +89,7 @@ export const PlayerModal: React.FC<Props> = ({
             </h3>
             <p className="text-xs text-slate-400">
               {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 예상 잠재력{' '}
-              <b className="text-amber-300">{displayScoutPotential(player, scoutRating)}</b>
+              <b className="text-amber-300">{displayScoutPotential(player, scoutRating, scoutStyle)}</b>
             </p>
             <p className="text-[11px] text-emerald-300 mt-0.5">
               계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
@@ -133,9 +147,9 @@ export const PlayerModal: React.FC<Props> = ({
             </div>
           ) : null}
           <div className="grid grid-cols-3 gap-2 text-center text-[11px] mt-2">
-            <div className="bg-slate-900 rounded-lg py-1.5">성실 <b className="text-emerald-300">{player.personality.workEthic}</b></div>
-            <div className="bg-slate-900 rounded-lg py-1.5">승부욕 <b className="text-amber-300">{player.personality.clutch}</b></div>
-            <div className="bg-slate-900 rounded-lg py-1.5">충성도 <b className="text-sky-300">{player.personality.loyalty}</b></div>
+            <div className="bg-slate-900 rounded-lg py-1.5">훈련: <b className="text-emerald-300">{grades.ethic}</b></div>
+            <div className="bg-slate-900 rounded-lg py-1.5">큰경기: <b className="text-amber-300">{grades.clutch}</b></div>
+            <div className="bg-slate-900 rounded-lg py-1.5">성향: <b className="text-sky-300">{grades.loyalty}</b></div>
           </div>
         </section>
 
@@ -273,20 +287,28 @@ export const PlayerModal: React.FC<Props> = ({
               )}
               {onRetirePlayer && (
                 <button
-                  disabled={player.age < 32}
+                  disabled={player.age < 32 || Boolean(player.retiringAfterSeason) || Boolean(player.retirementRefused)}
                   onClick={() => {
-                    if (window.confirm(`${player.name} 선수의 은퇴를 진행할까요?`)) {
+                    if (window.confirm(`${player.name} 선수에게 은퇴를 제안할까요?\n거절할 경우 시즌 후(오프시즌엔 즉시) 미계약 FA로 풀립니다.`)) {
                       onRetirePlayer(player.id);
                       onClose();
                     }
                   }}
                   className={`py-2 rounded-xl text-[11px] font-bold border ${
-                    player.age >= 32
+                    player.retiringAfterSeason || player.retirementRefused
+                      ? 'bg-slate-800 border-slate-700 text-slate-400'
+                      : player.age >= 32
                       ? 'bg-purple-500/15 border-purple-500/30 text-purple-300'
                       : 'bg-slate-800/50 border-slate-800 text-slate-500'
                   }`}
                 >
-                  {player.age >= 32 ? '은퇴 처리 (32세+)' : '은퇴 불가 (32세 미만)'}
+                  {player.retiringAfterSeason
+                    ? '시즌 후 은퇴 예정'
+                    : player.retirementRefused
+                    ? '은퇴 거부(FA 예정)'
+                    : player.age >= 32
+                    ? '은퇴 제안 (32세+)'
+                    : '은퇴 불가 (32세 미만)'}
                 </button>
               )}
             </div>

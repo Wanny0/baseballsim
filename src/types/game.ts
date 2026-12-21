@@ -119,9 +119,30 @@ export interface Player {
   aiBidTeamId?: string;
   aiBidSalary?: number;
   aiBidYears?: number;
+  hometownRegionId?: string; // 국내 선수 출신 지역
+  retiringAfterSeason?: boolean; // 시즌 중 은퇴 수락 → 시즌 후 은퇴 예고
+  retirementRefused?: boolean; // 은퇴 제안 거절 → 시즌 후 미계약 FA 방출
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';
+
+export type CoachStyle =
+  | 'playersManager'
+  | 'clutchMaster'
+  | 'developer'
+  | 'analytics'
+  | 'powerHit'
+  | 'contactEye'
+  | 'speedBall'
+  | 'velocity'
+  | 'controlMaster'
+  | 'breakingMaster'
+  | 'youthFocus'
+  | 'longevity'
+  | 'prospectEye'
+  | 'proScout'
+  | 'preventive'
+  | 'rehab';
 
 export interface Coach {
   id: string;
@@ -132,6 +153,9 @@ export interface Coach {
   tendency: Strategy; // mainly used by manager
   satisfaction: number; // 0..100
   formerPlayerId?: string;
+  style?: CoachStyle;
+  styleLabel?: string;
+  styleEffect?: string;
 }
 
 export type SponsorGoalType =
@@ -283,6 +307,7 @@ export interface Team {
     cfDay: number;
     varietyDay: number;
     fanEventDay: number;
+    farmClinicDay?: number;
   };
 }
 

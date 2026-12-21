@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
-import { displayScoutPotential, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics } from '../sim/engine';
+import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName } from '../sim/engine';
 import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 
@@ -35,9 +35,10 @@ const roleLabels: Record<Coach['role'], string> = {
 
 const BATTER_POSITIONS: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 
-function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', scoutRating: number): string {
+function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', scoutRating: number, scoutStyle?: string): string {
   if (view === 'traits') {
-    return `성실${p.personality.workEthic} · 승부${p.personality.clutch} · 충성${p.personality.loyalty} · 유명${p.fame ?? 30} · 사기${Math.round(p.morale)} · 컨디션${Math.round(p.condition ?? 70)}`;
+    const g = formatPersonalityGrade(p);
+    return `훈련:${g.ethic} · 큰경기:${g.clutch} · 성향:${g.loyalty} · 유명${p.fame ?? 30} · 사기${Math.round(p.morale)} · 컨디션${Math.round(p.condition ?? 70)}`;
   }
   if (view === 'stats') {
     if (p.isPitcher) {
@@ -51,16 +52,17 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', sc
       ? `${p.stats.games}G ${m.avg.toFixed(3)} ${p.stats.hits}안타 ${p.stats.hr}HR ${p.stats.rbi}타점 OPS ${m.ops.toFixed(3)}`
       : '시즌 타격 기록 없음';
   }
-  const potText = displayScoutPotential(p, scoutRating);
+  const potText = displayScoutPotential(p, scoutRating, scoutStyle);
+  const origin = p.isForeign ? p.nationality : getRegionName(p.hometownRegionId);
   if (p.isPitcher && p.pitcher) {
     const pref = p.preferredRole === 'SP' ? '선발' : p.preferredRole === 'CL' ? '마무리' : '중간';
-    return `OVR ${p.overall} · 잠재 ${potText} · 선호:${pref} · ${p.salary}억/${p.contractYears}년 · 피로${Math.round(p.fatigue)}%`;
+    return `OVR ${p.overall} · 잠재 ${potText} · 선호:${pref} · ${origin} · ${p.salary}억/${p.contractYears}년`;
   }
   if (p.batter) {
     const def = getEffectiveDefense(p);
     const defText = def.kind === 'primary' ? `수${def.base}` : `수${def.base}(${def.effective})`;
     const pref = p.primaryPosition ?? p.position;
-    return `OVR ${p.overall} · 잠재 ${potText} · 주:${pref} · ${defText} · ${p.salary}억/${p.contractYears}년`;
+    return `OVR ${p.overall} · 잠재 ${potText} · 주:${pref} · ${defText} · ${origin} · ${p.salary}억/${p.contractYears}년`;
   }
   return `OVR ${p.overall}`;
 }
@@ -84,7 +86,9 @@ export const RosterTab: React.FC<Props> = ({
   onRetirePlayer,
   onToggleForcedStarter,
 }) => {
-  const scoutRating = userTeam.coaches.find((c) => c.role === 'scout')?.rating ?? 55;
+  const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
+  const scoutRating = scoutCoach?.rating ?? 55;
+  const scoutStyle = scoutCoach?.style;
   const forcedIds = userTeam.forcedStarterIds ?? [];
   const [sub, setSub] = useState<'all' | 'batters' | 'pitchers' | 'strategy' | 'coaches'>('all');
   const [viewMode, setViewMode] = useState<'ratings' | 'traits' | 'stats'>('ratings');
@@ -190,11 +194,14 @@ export const RosterTab: React.FC<Props> = ({
                   <span>{p.name}</span>
                   {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                   {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
+                  {p.hometownRegionId === userTeam.regionId && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">로컬</span>}
+                  {p.retiringAfterSeason && <span className="text-[9px] px-1 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
+                  {p.retirementRefused && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">FA예정</span>}
                   {p.injuryDays > 0 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">{p.injuryType ?? '부상'} {p.injuryDays}일</span>}
                   {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                   {p.tradeRequested && <span className="text-[9px] px-1 rounded bg-rose-500/25 text-rose-300">이적요청</span>}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating)}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
               </button>
               <button
                 onClick={() => onToggleRosterLevel(p.id)}
@@ -242,7 +249,7 @@ export const RosterTab: React.FC<Props> = ({
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                   </div>
-                  <div className="text-[10px] text-slate-400 truncate">{renderPlayerSubline(p, viewMode, scoutRating)}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
               </div>
               );
@@ -259,7 +266,7 @@ export const RosterTab: React.FC<Props> = ({
                     <span className="text-[10px] px-1 rounded bg-slate-800">{p.position}</span>
                     {p.name}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 <div className="flex gap-1 shrink-0">
                   <button
@@ -304,7 +311,7 @@ export const RosterTab: React.FC<Props> = ({
                     {p.name}
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 <select
                   value="SP"
@@ -327,7 +334,7 @@ export const RosterTab: React.FC<Props> = ({
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">마무리</span>
                   {closerPlayer.name}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(closerPlayer, viewMode, scoutRating)}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(closerPlayer, viewMode, scoutRating, scoutStyle)}</div>
               </button>
               <select
                 value="CL"
@@ -352,7 +359,7 @@ export const RosterTab: React.FC<Props> = ({
                     <span className="text-[9px] px-1 py-0.5 rounded bg-slate-800">{p.rosterLevel}군</span>
                     {p.name}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
                   <select
@@ -455,18 +462,22 @@ export const RosterTab: React.FC<Props> = ({
               <Shield className="w-3.5 h-3.5 text-emerald-400" /> 현재 코칭스태프
             </h3>
             {userTeam.coaches.map((c) => (
-              <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-[10px] text-emerald-400 font-semibold">{roleLabels[c.role]}</span>
-                  <div className="font-bold flex items-center gap-1">
-                    {c.name}
+              <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-emerald-400 font-semibold">{roleLabels[c.role]}</span>
+                    {c.styleLabel && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">{c.styleLabel}</span>}
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">레전드</span>}
                   </div>
-                  <div className="text-[10px] text-slate-400">
-                    능력 {c.rating} · 연봉 {c.salary}억
-                    {c.role === 'manager' && ` · 만족도 ${Math.round(c.satisfaction)}% · 성향 ${c.tendency.offense}/${c.tendency.starterHook}`}
-                  </div>
+                  <span className="text-[10px] text-slate-400">능력 {c.rating} · {c.salary}억</span>
                 </div>
+                <div className="font-bold">{c.name}</div>
+                {c.styleEffect && <div className="text-[10px] text-emerald-300/90">효과: {c.styleEffect}</div>}
+                {c.role === 'manager' && (
+                  <div className="text-[10px] text-slate-400">
+                    만족도 {Math.round(c.satisfaction)}% · 전술 {c.tendency.offense}/{c.tendency.starterHook}
+                  </div>
+                )}
               </div>
             ))}
           </section>
@@ -476,14 +487,15 @@ export const RosterTab: React.FC<Props> = ({
               <Users className="w-3.5 h-3.5 text-sky-400" /> 코치 영입 시장
             </h3>
             {state.coachPool.map((c) => (
-              <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold">
-                    [{roleLabels[c.role]}] {c.name}{' '}
+              <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold flex items-center gap-1 flex-wrap">
+                    <span>[{roleLabels[c.role]}] {c.name}</span>
+                    {c.styleLabel && <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{c.styleLabel}</span>}
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">은퇴스타</span>}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    능력 {c.rating} · 연봉 {c.salary}억
+                    능력 {c.rating} · 연봉 {c.salary}억{c.styleEffect ? ` · ${c.styleEffect}` : ''}
                   </div>
                 </div>
                 <button
@@ -502,8 +514,10 @@ export const RosterTab: React.FC<Props> = ({
         <PlayerModal
           player={modalPlayer}
           teamName={userTeam.branding.fullName}
+          userRegionId={userTeam.regionId}
           isUserPlayer
           scoutRating={scoutRating}
+          scoutStyle={scoutStyle}
           isForcedStarter={forcedIds.includes(modalPlayer.id)}
           onClose={() => setSelectedPlayerId(null)}
           onToggleTradeBlock={onToggleTradeBlock}

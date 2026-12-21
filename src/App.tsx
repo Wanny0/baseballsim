@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, businessUpgradeCost, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
 import { KoreaMapFounding } from './components/KoreaMapFounding';
 import { HomeTab } from './components/HomeTab';
@@ -194,47 +194,67 @@ export default function App() {
                 pushMediaArticle(next, next.day, 'business', `[구단 사업] ${t.branding.shortName}, ${names[kind]} Lv.${biz[kind]} 확장 오픈!`, 'pos');
                 commit(next, `${names[kind]} Lv.${biz[kind]} 오픈 완료!`);
               }}
-              onRunMediaCampaign={(kind, playerId) => {
+              onRunMediaCampaign={(kind) => {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
-                const cd = t.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30 };
-                const p = playerId ? next.players.find((x) => x.id === playerId) : undefined;
+                const cd = t.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
                 const fanFactor = 0.65 + (t.fanLoyalty / 100) * 0.7;
-                if (kind === 'cf' && p && next.day - cd.cfDay >= 20) {
+                if (kind === 'cf' && next.day - cd.cfDay >= 20) {
+                  const stars = next.players.filter((x) => x.teamId === t.id && x.rosterLevel === 1 && (x.fame ?? 30) >= 60);
+                  if (stars.length === 0) return;
                   cd.cfDay = next.day;
-                  p.fatigue = clamp(p.fatigue + 18, 0, 100);
-                  const rev = Math.round((1.5 + ((p.fame ?? 30) / 100) * 4.5) * fanFactor * 10) / 10;
+                  stars.forEach((s) => { s.fatigue = clamp(s.fatigue + 14, 0, 100); });
+                  const avgFame = stars.reduce((a, b) => a + (b.fame ?? 60), 0) / stars.length;
+                  const rev = Math.round((stars.length * 1.1 + (avgFame / 100) * 3.5) * fanFactor * 10) / 10;
                   t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
                   t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + rev) * 10) / 10;
                   t.campaignCooldowns = cd;
-                  pushMediaArticle(next, next.day, 'business', `[CF 모델] ${p.name}, 대형 광고 촬영으로 구단 수익 +${rev}억`, 'pos');
-                  commit(next, `${p.name} CF 촬영 완료 (+${rev}억, 피로 +18%)`);
-                } else if (kind === 'variety' && p && next.day - cd.varietyDay >= 20) {
+                  pushMediaArticle(next, next.day, 'business', `[단체 CF] ${t.branding.shortName} 스타 ${stars.length}인 광고 수익 +${rev}억`, 'pos');
+                  commit(next, `스타 ${stars.length}명 CF 촬영 완료 (+${rev}억, 피로 +14%)`);
+                } else if (kind === 'variety' && next.day - cd.varietyDay >= 20) {
+                  const top3 = next.players
+                    .filter((x) => x.teamId === t.id && x.rosterLevel === 1)
+                    .sort((a, b) => (b.fame ?? 30) - (a.fame ?? 30))
+                    .slice(0, 3);
+                  if (top3.length === 0) return;
                   cd.varietyDay = next.day;
-                  p.fatigue = clamp(p.fatigue + 15, 0, 100);
-                  p.fame = clamp((p.fame ?? 30) + 4, 1, 100);
+                  top3.forEach((s) => {
+                    s.fatigue = clamp(s.fatigue + 12, 0, 100);
+                    s.fame = clamp((s.fame ?? 30) + 3, 1, 100);
+                  });
                   t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
-                  const rev = Math.round((1.0 + ((p.fame ?? 30) / 100) * 2.5) * fanFactor * 10) / 10;
+                  const rev = Math.round((2.2 + (t.fanLoyalty / 100) * 2.4) * 10) / 10;
                   t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
                   t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + rev) * 10) / 10;
                   t.campaignCooldowns = cd;
-                  pushMediaArticle(next, next.day, 'business', `[예능 출연] ${p.name} 인기 예능 출연에 팬덤 반응 폭발!`, 'pos');
-                  commit(next, `${p.name} 예능 출연 완료 (+${rev}억, 유명도 +4, 팬심 +2)`);
+                  pushMediaArticle(next, next.day, 'business', `[예능 출연] ${top3.map((s) => s.name).join('·')} 인기 예능 출연!`, 'pos');
+                  commit(next, `간판 3인 예능 출연 완료 (+${rev}억, 유명도 +3, 팬심 +2)`);
                 } else if (kind === 'fanEvent' && next.day - cd.fanEventDay >= 25 && t.finances.cash >= 4) {
                   cd.fanEventDay = next.day;
                   t.finances.cash = Math.round((t.finances.cash - 4) * 10) / 10;
                   next.players
                     .filter((x) => x.teamId === t.id && x.rosterLevel === 1)
-                    .forEach((x) => {
-                      x.fatigue = clamp(x.fatigue + 5, 0, 100);
-                    });
+                    .forEach((x) => { x.fatigue = clamp(x.fatigue + 5, 0, 100); });
                   t.fanLoyalty = clamp(t.fanLoyalty + 3, 10, 100);
-                  const rev = Math.round((5.5 + (t.fanLoyalty / 100) * 4.5) * 10) / 10;
+                  const rev = Math.round((5.8 + (t.fanLoyalty / 100) * 4.5) * 10) / 10;
                   t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
                   t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + (rev - 4)) * 10) / 10;
                   t.campaignCooldowns = cd;
-                  pushMediaArticle(next, next.day, 'business', `[팬 페스타] ${t.branding.shortName} 팬 사인회·팝업 성황 (+${(rev - 4).toFixed(1)}억)`, 'pos');
+                  pushMediaArticle(next, next.day, 'business', `[팬 페스타] ${t.branding.shortName} 1군 전원 팬 사인회 성황 (+${(rev - 4).toFixed(1)}억)`, 'pos');
                   commit(next, `팬 사인회·팝업 완료 (순수익 +${(rev - 4).toFixed(1)}억, 팬심 +3)`);
+                } else if (kind === 'farmClinic' && next.day - (cd.farmClinicDay ?? -30) >= 20 && t.finances.cash >= 1) {
+                  cd.farmClinicDay = next.day;
+                  t.finances.cash = Math.round((t.finances.cash - 1) * 10) / 10;
+                  next.players
+                    .filter((x) => x.teamId === t.id && x.rosterLevel === 2)
+                    .forEach((x) => { x.fatigue = clamp(x.fatigue + 6, 0, 100); });
+                  t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                  const rev = Math.round((2.4 + (t.fanLoyalty / 100) * 1.8) * 10) / 10;
+                  t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
+                  t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + (rev - 1)) * 10) / 10;
+                  t.campaignCooldowns = cd;
+                  pushMediaArticle(next, next.day, 'business', `[유소년 클리닉] ${t.branding.shortName} 2군 선수단 지역 봉사`, 'pos');
+                  commit(next, `2군 유소년 클리닉 완료 (순수익 +${(rev - 1).toFixed(1)}억, 팬심 +2)`);
                 }
               }}
               onUpdateBranding={(patch) => {
@@ -404,25 +424,8 @@ export default function App() {
               }}
               onRetirePlayer={(playerId) => {
                 const next = structuredClone(state);
-                const p = next.players.find((x) => x.id === playerId);
-                const t = next.teams.find((x) => x.id === next.userTeamId)!;
-                if (!p) return;
-                next.retiredLegends.unshift({
-                  name: p.name,
-                  teamName: t.branding.fullName,
-                  year: next.year,
-                  line: p.isPitcher ? `통산 ${p.careerStats.wins}승 ${p.careerStats.saves}세` : `통산 ${p.careerStats.hits}안타 ${p.careerStats.hr}HR`,
-                });
-                next.players = next.players.filter((x) => x.id !== playerId);
-                t.fanLoyalty = clamp(t.fanLoyalty + 1.5, 10, 100);
-                autoSetLineupAndRotation(t, next.players);
-                next.notifications.unshift({
-                  id: uid('n'),
-                  day: next.day,
-                  text: `${p.name} 선수가 현역 은퇴를 선언했습니다.`,
-                  type: 'info',
-                });
-                commit(next, `${p.name} 선수 은퇴 처리 완료`);
+                const res = proposeRetirement(next, playerId);
+                commit(next, res.message);
               }}
               onToggleForcedStarter={(playerId) => {
                 const next = structuredClone(state);
@@ -540,8 +543,9 @@ export default function App() {
                 const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
                 autoSetLineupAndRotation(uTeam, next.players);
                 autoSetLineupAndRotation(aTeam, next.players);
+                const rivalHit = applyRivalTransferPenalty(next, myP, aiTeamId);
                 next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
-                commit(next, `트레이드 성사: ${aiP.name} 합류!`);
+                commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`);
               }}
               onToggleTradeBlock={(playerId) => {
                 const next = structuredClone(state);
@@ -570,7 +574,8 @@ export default function App() {
                     const aTeam = next.teams.find((x) => x.id === offer.fromTeamId)!;
                     autoSetLineupAndRotation(uTeam, next.players);
                     autoSetLineupAndRotation(aTeam, next.players);
-                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!`);
+                    const rivalHit = applyRivalTransferPenalty(next, wantP, offer.fromTeamId);
+                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`);
                     return;
                   }
                 }

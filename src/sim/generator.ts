@@ -2,6 +2,7 @@ import {
   BatterPosition,
   Coach,
   CoachRole,
+  CoachStyle,
   GameState,
   NamingSponsor,
   OfferPool,
@@ -213,8 +214,42 @@ export function generatePlayer(opts: {
   } else {
     player.preferredRole = opts.position === 'SP' ? 'SP' : player.overall >= 60 && Math.random() < 0.35 ? 'CL' : 'RP';
   }
+  if (!isForeign) {
+    player.hometownRegionId = pick(REGIONS).id;
+  }
   return player;
 }
+
+const COACH_STYLE_POOL: Record<CoachRole, { style: CoachStyle; label: string; effect: string }[]> = {
+  manager: [
+    { style: 'playersManager', label: '덕장', effect: '선수 사기 회복 +30%, 감독 갈등 완화' },
+    { style: 'clutchMaster', label: '승부사', effect: '포스트시즌 클러치 타격/투구 보정' },
+    { style: 'developer', label: '육성형', effect: '23세 이하 유망주 연간 성장 속도 상승' },
+    { style: 'analytics', label: '데이터형', effect: '정규시즌 전반적 팀 공격·투구 효율 소폭 상승' },
+  ],
+  hitting: [
+    { style: 'powerHit', label: '장타 지향', effect: '팀 타자 장타·홈런 확률 보정' },
+    { style: 'contactEye', label: '교타·선구', effect: '팀 타자 컨택·볼넷 확률 보정' },
+    { style: 'speedBall', label: '기동력', effect: '도루 성공률·주루 진루 보정' },
+  ],
+  pitching: [
+    { style: 'velocity', label: '강속구', effect: '투수 구위(삼진) 능력 보정' },
+    { style: 'controlMaster', label: '제구 마스터', effect: '투수 제구(볼넷 억제) 보정' },
+    { style: 'breakingMaster', label: '변화구 장인', effect: '투수 변화구(장타 억제) 보정' },
+  ],
+  development: [
+    { style: 'youthFocus', label: '조기 완성', effect: '23세 이하 유망주 성장 속도 +35%' },
+    { style: 'longevity', label: '노쇠 완화', effect: '30세 이상 베테랑 기량 하락 둔화' },
+  ],
+  scout: [
+    { style: 'prospectEye', label: '원석 발굴', effect: '신인/유망주 잠재력 예측 정확도 +10' },
+    { style: 'proScout', label: '즉시전력', effect: 'FA/트레이드 선수 스카우트 정확도 +10' },
+  ],
+  medical: [
+    { style: 'preventive', label: '예방 전문', effect: '경기 중 부상 발생 확률 추가 -20%' },
+    { style: 'rehab', label: '재활 전문', effect: '일일 부상 회복 속도 대폭 증가' },
+  ],
+};
 
 export function randomStrategy(): Strategy {
   return {
@@ -228,6 +263,7 @@ export function randomStrategy(): Strategy {
 export function generateCoach(role: CoachRole, meanRating = 60, formerPlayer?: Player): Coach {
   const rating = clamp(Math.round(gaussian(meanRating, 9)), 42, 92);
   const salary = Math.round(clamp((rating - 30) * 0.14, 1.5, 9) * 10) / 10;
+  const pickedStyle = pick(COACH_STYLE_POOL[role]);
   return {
     id: uid('c'),
     name: formerPlayer ? formerPlayer.name : randomKoreanName(),
@@ -237,6 +273,9 @@ export function generateCoach(role: CoachRole, meanRating = 60, formerPlayer?: P
     tendency: randomStrategy(),
     satisfaction: 75,
     formerPlayerId: formerPlayer?.id,
+    style: pickedStyle.style,
+    styleLabel: pickedStyle.label,
+    styleEffect: pickedStyle.effect,
   };
 }
 

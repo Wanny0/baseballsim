@@ -83,6 +83,7 @@ export function addStats(target: PlayerSeasonStats, delta: PlayerSeasonStats): v
   target.wins += delta.wins;
   target.losses += delta.losses;
   target.saves += delta.saves;
+  target.holds = (target.holds ?? 0) + (delta.holds ?? 0);
   target.gs += delta.gs;
 }
 
@@ -146,8 +147,26 @@ function pickBullpenPitcher(
   return [...pool].sort((a, b) => (a.fatigue + a.stats.ipOuts * 0.25) - (b.fatigue + b.stats.ipOuts * 0.25))[0];
 }
 
+interface BaseRunner {
+  runner: Player;
+  pitcher: Player;
+  earned: boolean;
+}
+
 interface PAOutcome {
-  type: 'SO' | 'BB' | '1B' | '2B' | '3B' | 'HR' | 'OUT';
+  type: 'SO' | 'BB' | '1B' | '2B' | '3B' | 'HR' | 'ERR' | 'OUT';
+  pitches: number;
+}
+
+function getTeamDefenseAvg(lineup: Player[]): number {
+  const fielders = lineup.filter((p) => p.position !== 'DH');
+  if (fielders.length === 0) return 58;
+  return fielders.reduce((sum, p) => sum + getEffectiveDefense(p).effective, 0) / fielders.length;
+}
+
+function getCatcherDefense(lineup: Player[]): number {
+  const catcher = lineup.find((p) => p.position === 'C');
+  return catcher ? getEffectiveDefense(catcher).effective : 56;
 }
 
 function resolvePlateAppearance(
@@ -160,12 +179,14 @@ function resolvePlateAppearance(
   synHit: number,
   synPit: number,
   isPostseason: boolean,
+  defAvg: number,
+  inGamePitchWear: number,
 ): PAOutcome {
   const b = batter.batter!;
   const pt = pitcher.pitcher!;
 
   const bFatiguePenalty = batter.fatigue * 0.05;
-  const pFatiguePenalty = pitcher.fatigue * 0.08;
+  const pFatiguePenalty = pitcher.fatigue * 0.08 + inGamePitchWear;
   const bCondBonus = (((batter.condition ?? 70) - 65) * 0.06) + ((batter.morale - 65) * 0.04);
   const pCondBonus = (((pitcher.condition ?? 70) - 65) * 0.06) + ((pitcher.morale - 65) * 0.04);
   const clutchMod = isPostseason ? (batter.personality.clutch - pitcher.personality.clutch) * 0.06 : 0;
@@ -183,94 +204,107 @@ function resolvePlateAppearance(
   const eyeDiff = bEye - pCtl;
 
   const smallBallOff = offStrat.offense === 'smallball' ? 1 : offStrat.offense === 'bigball' ? -1 : 0;
+  const defFactor = (defAvg - 58) * 0.0011;
 
   const pSO = clamp(0.195 - contactDiff * 0.0022 - smallBallOff * 0.02 + pStu * 0.0005 - 0.029, 0.08, 0.36);
   const pBB = clamp(0.082 + eyeDiff * 0.0018 + smallBallOff * 0.006, 0.03, 0.18);
   const pHR = clamp(0.024 + powerDiff * 0.00075 - smallBallOff * 0.0055, 0.005, 0.068);
-  const pHitTotal = clamp(0.242 + contactDiff * 0.0022 + smallBallOff * 0.012, 0.15, 0.35);
+  const pHitTotal = clamp(0.244 + contactDiff * 0.0022 + smallBallOff * 0.012 - defFactor, 0.15, 0.35);
   const p3B = clamp(0.0035 + (b.speed - 55) * 0.00009, 0.001, 0.01);
   const p2B = clamp(0.044 + (powerDiff + (b.speed - 55) * 0.4) * 0.0005, 0.02, 0.08);
   const p1B = Math.max(0.08, pHitTotal - pHR - p2B - p3B);
+  const pErr = clamp(0.016 - (defAvg - 55) * 0.00035, 0.007, 0.027);
 
   const r = Math.random();
   let acc = pSO;
-  if (r < acc) return { type: 'SO' };
+  if (r < acc) return { type: 'SO', pitches: randInt(4, 6) };
   acc += pBB;
-  if (r < acc) return { type: 'BB' };
+  if (r < acc) return { type: 'BB', pitches: randInt(5, 7) };
   acc += pHR;
-  if (r < acc) return { type: 'HR' };
+  if (r < acc) return { type: 'HR', pitches: randInt(2, 5) };
   acc += p3B;
-  if (r < acc) return { type: '3B' };
+  if (r < acc) return { type: '3B', pitches: randInt(2, 5) };
   acc += p2B;
-  if (r < acc) return { type: '2B' };
+  if (r < acc) return { type: '2B', pitches: randInt(2, 5) };
   acc += p1B;
-  if (r < acc) return { type: '1B' };
-  return { type: 'OUT' };
+  if (r < acc) return { type: '1B', pitches: randInt(2, 5) };
+  acc += pErr;
+  if (r < acc) return { type: 'ERR', pitches: randInt(2, 4) };
+  return { type: 'OUT', pitches: randInt(2, 5) };
 }
 
-function advanceBases(
-  bases: [boolean, boolean, boolean],
+function advanceBasesWithRunners(
+  bases: [BaseRunner | null, BaseRunner | null, BaseRunner | null],
   type: PAOutcome['type'],
   batter: Player,
   pitcher: Player,
   recordStats: boolean,
-): number {
-  let runs = 0;
-  if (type === 'BB') {
-    if (bases[0] && bases[1] && bases[2]) runs += 1;
-    if (bases[0] && bases[1]) bases[2] = true;
-    if (bases[0]) bases[1] = true;
-    bases[0] = true;
+): { runs: number; scorerPitchers: Player[] } {
+  const scored: BaseRunner[] = [];
+  if (type === 'BB' || type === 'ERR') {
+    const earned = type === 'BB';
+    if (bases[0] && bases[1] && bases[2]) scored.push(bases[2]);
+    if (bases[0] && bases[1]) bases[2] = bases[1];
+    if (bases[0]) bases[1] = bases[0];
+    bases[0] = { runner: batter, pitcher, earned };
   } else if (type === '1B') {
     if (bases[2]) {
-      runs += 1;
-      bases[2] = false;
+      scored.push(bases[2]);
+      bases[2] = null;
     }
     if (bases[1]) {
-      if (Math.random() < 0.6) {
-        runs += 1;
-      } else {
-        bases[2] = true;
-      }
-      bases[1] = false;
+      if (Math.random() < 0.62) scored.push(bases[1]);
+      else bases[2] = bases[1];
+      bases[1] = null;
     }
     if (bases[0]) {
-      if (Math.random() < 0.28) bases[2] = true;
-      else bases[1] = true;
+      if (Math.random() < 0.28 && !bases[2]) bases[2] = bases[0];
+      else bases[1] = bases[0];
     }
-    bases[0] = true;
+    bases[0] = { runner: batter, pitcher, earned: true };
   } else if (type === '2B') {
-    if (bases[2]) { runs += 1; bases[2] = false; }
-    if (bases[1]) { runs += 1; bases[1] = false; }
+    if (bases[2]) { scored.push(bases[2]); bases[2] = null; }
+    if (bases[1]) { scored.push(bases[1]); bases[1] = null; }
     if (bases[0]) {
-      if (Math.random() < 0.5) runs += 1;
-      else bases[2] = true;
-      bases[0] = false;
+      if (Math.random() < 0.48) scored.push(bases[0]);
+      else bases[2] = bases[0];
+      bases[0] = null;
     }
-    bases[1] = true;
+    bases[1] = { runner: batter, pitcher, earned: true };
   } else if (type === '3B') {
-    if (bases[2]) runs += 1;
-    if (bases[1]) runs += 1;
-    if (bases[0]) runs += 1;
-    bases[0] = false;
-    bases[1] = false;
-    bases[2] = true;
+    if (bases[2]) scored.push(bases[2]);
+    if (bases[1]) scored.push(bases[1]);
+    if (bases[0]) scored.push(bases[0]);
+    bases[0] = null;
+    bases[1] = null;
+    bases[2] = { runner: batter, pitcher, earned: true };
   } else if (type === 'HR') {
-    runs = 1 + (bases[0] ? 1 : 0) + (bases[1] ? 1 : 0) + (bases[2] ? 1 : 0);
-    bases[0] = false;
-    bases[1] = false;
-    bases[2] = false;
+    if (bases[2]) scored.push(bases[2]);
+    if (bases[1]) scored.push(bases[1]);
+    if (bases[0]) scored.push(bases[0]);
+    scored.push({ runner: batter, pitcher, earned: true });
+    bases[0] = null;
+    bases[1] = null;
+    bases[2] = null;
   }
-  if (recordStats && runs > 0) {
-    batter.stats.rbi += runs;
-    batter.careerStats.rbi += runs;
-    pitcher.stats.runsAllowed += runs;
-    pitcher.careerStats.runsAllowed += runs;
-    // Approx ER
-    pitcher.stats.er += runs;
-    pitcher.careerStats.er += runs;
+
+  for (const br of scored) {
+    if (recordStats) {
+      br.runner.stats.runs += 1;
+      br.runner.careerStats.runs += 1;
+      if (type !== 'ERR') {
+        batter.stats.rbi += 1;
+        batter.careerStats.rbi += 1;
+      }
+      br.pitcher.stats.runsAllowed += 1;
+      br.pitcher.careerStats.runsAllowed += 1;
+      if (br.earned) {
+        br.pitcher.stats.er += 1;
+        br.pitcher.careerStats.er += 1;
+      }
+    }
   }
-  return runs;
+  return { runs: scored.length, scorerPitchers: scored.map((s) => s.pitcher) };
 }
 
 export function simulateMatch(
@@ -331,6 +365,11 @@ export function simulateMatch(
   const hHookOuts = hStrat.strategy.starterHook === 'quick' ? 14 : hStrat.strategy.starterHook === 'long' ? 21 : 17;
   const aHookOuts = aStrat.strategy.starterHook === 'quick' ? 14 : aStrat.strategy.starterHook === 'long' ? 21 : 17;
 
+  const hDefAvg = getTeamDefenseAvg(hLineup);
+  const aDefAvg = getTeamDefenseAvg(aLineup);
+  const hCatcherDef = getCatcherDefense(hLineup);
+  const aCatcherDef = getCatcherDefense(aLineup);
+
   let hScore = 0;
   let aScore = 0;
   let hIdx = 0;
@@ -339,51 +378,64 @@ export function simulateMatch(
   let aCurrentP = aStarter ?? aRelievers[0];
   let hCurrentOuts = 0;
   let aCurrentOuts = 0;
+  let hPitchCount = 0;
+  let aPitchCount = 0;
   const hUsedPitchers = new Set<string>(hCurrentP ? [hCurrentP.id] : []);
   const aUsedPitchers = new Set<string>(aCurrentP ? [aCurrentP.id] : []);
-  type PitchApp = { player: Player; outs: number; runs: number; isStarter: boolean; entryLead: number };
+  type PitchApp = { player: Player; outs: number; runs: number; isStarter: boolean; entryLead: number; eligibleHold: boolean };
   const hApps = new Map<string, PitchApp>();
   const aApps = new Map<string, PitchApp>();
   const ensureApp = (map: Map<string, PitchApp>, p: Player | undefined, isStarter: boolean, entryLead: number) => {
     if (!p) return;
-    if (!map.has(p.id)) map.set(p.id, { player: p, outs: 0, runs: 0, isStarter, entryLead });
+    if (!map.has(p.id)) map.set(p.id, { player: p, outs: 0, runs: 0, isStarter, entryLead, eligibleHold: !isStarter && entryLead >= 1 && entryLead <= 3 });
   };
   ensureApp(hApps, hCurrentP, Boolean(hStarter && hCurrentP?.id === hStarter.id), 0);
   ensureApp(aApps, aCurrentP, Boolean(aStarter && aCurrentP?.id === aStarter.id), 0);
 
   let winCandidate: Player | null = null;
   let loseCandidate: Player | null = null;
-  const onHomeRuns = (runs: number) => {
+  const onHomeRuns = (runs: number, scorerPitchers: Player[]) => {
     if (runs <= 0) return;
     const prevH = hScore;
     hScore += runs;
-    if (aCurrentP) {
-      const app = aApps.get(aCurrentP.id);
-      if (app) app.runs += runs;
+    for (const sp of scorerPitchers) {
+      const app = aApps.get(sp.id);
+      if (app) { app.runs += 1; app.eligibleHold = false; }
     }
     if (prevH <= aScore && hScore > aScore) {
       winCandidate = hCurrentP ?? null;
-      loseCandidate = aCurrentP ?? null;
+      loseCandidate = scorerPitchers[scorerPitchers.length - 1] ?? aCurrentP ?? null;
     } else if (prevH < aScore && hScore === aScore) {
       winCandidate = null;
       loseCandidate = null;
+      if (aCurrentP) { const curApp = aApps.get(aCurrentP.id); if (curApp) curApp.eligibleHold = false; }
     }
   };
-  const onAwayRuns = (runs: number) => {
+  const onAwayRuns = (runs: number, scorerPitchers: Player[]) => {
     if (runs <= 0) return;
     const prevA = aScore;
     aScore += runs;
-    if (hCurrentP) {
-      const app = hApps.get(hCurrentP.id);
-      if (app) app.runs += runs;
+    for (const sp of scorerPitchers) {
+      const app = hApps.get(sp.id);
+      if (app) { app.runs += 1; app.eligibleHold = false; }
     }
     if (prevA <= hScore && aScore > hScore) {
       winCandidate = aCurrentP ?? null;
-      loseCandidate = hCurrentP ?? null;
+      loseCandidate = scorerPitchers[scorerPitchers.length - 1] ?? hCurrentP ?? null;
     } else if (prevA < hScore && aScore === hScore) {
       winCandidate = null;
       loseCandidate = null;
+      if (hCurrentP) { const curApp = hApps.get(hCurrentP.id); if (curApp) curApp.eligibleHold = false; }
     }
+  };
+
+  const getMaxPitches = (p: Player | undefined, isStart: boolean) => {
+    const stam = p?.pitcher?.stamina ?? 55;
+    return isStart ? 76 + stam * 0.42 : 24 + stam * 0.25;
+  };
+  const getPitchWear = (p: Player | undefined, count: number, isStart: boolean) => {
+    const maxP = getMaxPitches(p, isStart);
+    return count > maxP * 0.82 ? (count - maxP * 0.82) * 0.35 : 0;
   };
 
   const highlights: string[] = [];
@@ -426,15 +478,17 @@ export function simulateMatch(
     const inningStartHome = hScore;
     // Top half: away bats vs home pitcher
     let outs = 0;
-    let bases: [boolean, boolean, boolean] = [false, false, false];
+    let bases: [BaseRunner | null, BaseRunner | null, BaseRunner | null] = [null, null, null];
     const hStarterDone =
       hCurrentP === hStarter &&
-      ((inning >= 6 && hCurrentOuts >= hHookOuts) || (inning >= 4 && (hApps.get(hCurrentP?.id ?? '')?.runs ?? 0) >= 5));
-    const hRelieverDone = hCurrentP !== hStarter && hCurrentOuts >= (inning >= 9 ? 3 : 4);
+      ((inning >= 6 && (hCurrentOuts >= hHookOuts || hPitchCount >= getMaxPitches(hCurrentP, true))) ||
+        (inning >= 4 && (hApps.get(hCurrentP?.id ?? '')?.runs ?? 0) >= 5));
+    const hRelieverDone = hCurrentP !== hStarter && (hCurrentOuts >= (inning >= 9 ? 3 : 4) || hPitchCount >= getMaxPitches(hCurrentP, false));
     if (inning >= 9 && hScore > aScore && hScore - aScore <= 3 && hCloser && !hCloserUsed) {
       hCurrentP = hCloser;
       hCloserUsed = true;
       hCurrentOuts = 0;
+      hPitchCount = 0;
       hUsedPitchers.add(hCurrentP.id);
       ensureApp(hApps, hCurrentP, false, hScore - aScore);
       if (recordStats) { hCurrentP.stats.games += 1; hCurrentP.careerStats.games += 1; }
@@ -444,16 +498,54 @@ export function simulateMatch(
         hCurrentP = nextP;
         if (nextP.id === hCloser?.id) hCloserUsed = true;
         hCurrentOuts = 0;
+        hPitchCount = 0;
         hUsedPitchers.add(nextP.id);
         ensureApp(hApps, nextP, false, hScore - aScore);
         if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
       }
     }
     while (outs < 3) {
+      // Mid-inning relief if pitch count exceeded or shelled for 3+ runs in this inning
+      const hLimit = getMaxPitches(hCurrentP, hCurrentP === hStarter);
+      if (hPitchCount >= hLimit || (aScore - inningStartAway >= 3 && hCurrentOuts >= 1)) {
+        const nextP = pickBullpenPitcher(hRelievers, hCloser, hUsedPitchers, inning, hScore - aScore);
+        if (nextP) {
+          hCurrentP = nextP;
+          if (nextP.id === hCloser?.id) hCloserUsed = true;
+          hCurrentOuts = 0;
+          hPitchCount = 0;
+          hUsedPitchers.add(nextP.id);
+          ensureApp(hApps, nextP, false, hScore - aScore);
+          if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
+        }
+      }
+      // Pre-PA Steal attempt
+      if (outs < 2 && bases[0] && !bases[1] && hCurrentP) {
+        const rSpd = bases[0].runner.batter?.speed ?? 55;
+        const aggMod = aStrat.strategy.baserunning === 'aggressive' ? 0.055 : aStrat.strategy.baserunning === 'conservative' ? -0.02 : 0;
+        const stealTry = clamp(0.03 + (rSpd - 58) * 0.002 + aggMod, 0.01, 0.14);
+        if (Math.random() < stealTry) {
+          const successProb = clamp(0.68 + (rSpd - hCatcherDef) * 0.004, 0.48, 0.86);
+          if (Math.random() < successProb) {
+            if (recordStats) { bases[0].runner.stats.sb += 1; bases[0].runner.careerStats.sb += 1; }
+            bases[1] = bases[0];
+            bases[0] = null;
+          } else {
+            bases[0] = null;
+            outs += 1; hCurrentOuts += 1;
+            const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
+            if (recordStats) { hCurrentP.stats.ipOuts += 1; hCurrentP.careerStats.ipOuts += 1; }
+            if (outs >= 3) break;
+          }
+        }
+      }
+
       const batter = aLineup[aIdx % aLineup.length];
       aIdx += 1;
       if (!batter || !hCurrentP) break;
-      const out = resolvePlateAppearance(batter, hCurrentP, aStrat.strategy, hStrat.strategy, aHitB, hPitB, aStrat.synergy, hStrat.synergy, Boolean(opts.isPostseason));
+      const wear = getPitchWear(hCurrentP, hPitchCount, hCurrentP === hStarter);
+      const out = resolvePlateAppearance(batter, hCurrentP, aStrat.strategy, hStrat.strategy, aHitB, hPitB, aStrat.synergy, hStrat.synergy, Boolean(opts.isPostseason), hDefAvg, wear);
+      hPitchCount += out.pitches;
       if (recordStats) {
         batter.stats.pa += 1;
         batter.careerStats.pa += 1;
@@ -466,23 +558,52 @@ export function simulateMatch(
           hCurrentP.stats.ipOuts += 1; hCurrentP.stats.soPitched += 1; hCurrentP.careerStats.ipOuts += 1; hCurrentP.careerStats.soPitched += 1;
         }
       } else if (out.type === 'OUT') {
-        outs += 1; hCurrentOuts += 1;
-        const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
+        const bSpd = batter.batter?.speed ?? 55;
+        // GIDP
+        if (outs < 2 && bases[0] && Math.random() < clamp(0.11 + (hDefAvg - 55) * 0.002 - (bSpd - 55) * 0.0015, 0.05, 0.18)) {
+          bases[0] = null;
+          outs += 2; hCurrentOuts += 2;
+          const app = hApps.get(hCurrentP.id); if (app) app.outs += 2;
+          if (recordStats) {
+            batter.stats.ab += 1; batter.careerStats.ab += 1;
+            hCurrentP.stats.ipOuts += 2; hCurrentP.careerStats.ipOuts += 2;
+          }
+        } else if (outs < 2 && bases[2] && Math.random() < 0.26) {
+          // Sacrifice Fly (no AB charged!)
+          outs += 1; hCurrentOuts += 1;
+          const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
+          const sacRunner = bases[2];
+          bases[2] = null;
+          if (recordStats) {
+            hCurrentP.stats.ipOuts += 1; hCurrentP.careerStats.ipOuts += 1;
+            sacRunner.runner.stats.runs += 1; sacRunner.runner.careerStats.runs += 1;
+            batter.stats.rbi += 1; batter.careerStats.rbi += 1;
+            sacRunner.pitcher.stats.runsAllowed += 1; sacRunner.pitcher.careerStats.runsAllowed += 1;
+            if (sacRunner.earned) { sacRunner.pitcher.stats.er += 1; sacRunner.pitcher.careerStats.er += 1; }
+          }
+          onAwayRuns(1, [sacRunner.pitcher]);
+        } else {
+          outs += 1; hCurrentOuts += 1;
+          const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
+          if (recordStats) {
+            batter.stats.ab += 1; batter.careerStats.ab += 1;
+            hCurrentP.stats.ipOuts += 1; hCurrentP.careerStats.ipOuts += 1;
+          }
+          if (aStrat.strategy.offense === 'smallball' && bases[1] && !bases[2] && outs < 3 && Math.random() < 0.22) {
+            bases[2] = bases[1]; bases[1] = null;
+          }
+        }
+      } else if (out.type === 'BB' || out.type === 'ERR') {
         if (recordStats) {
-          batter.stats.ab += 1; batter.careerStats.ab += 1;
-          hCurrentP.stats.ipOuts += 1; hCurrentP.careerStats.ipOuts += 1;
+          if (out.type === 'BB') {
+            batter.stats.bb += 1; batter.careerStats.bb += 1;
+            hCurrentP.stats.bbAllowed += 1; hCurrentP.careerStats.bbAllowed += 1;
+          } else {
+            batter.stats.ab += 1; batter.careerStats.ab += 1;
+          }
         }
-        // Smallball sacrifice advance
-        if (aStrat.strategy.offense === 'smallball' && bases[1] && outs < 3 && Math.random() < 0.25) {
-          bases[2] = true; bases[1] = false;
-        }
-      } else if (out.type === 'BB') {
-        if (recordStats) {
-          batter.stats.bb += 1; batter.careerStats.bb += 1;
-          hCurrentP.stats.bbAllowed += 1; hCurrentP.careerStats.bbAllowed += 1;
-        }
-        const r = advanceBases(bases, 'BB', batter, hCurrentP, recordStats);
-        onAwayRuns(r);
+        const res = advanceBasesWithRunners(bases, out.type, batter, hCurrentP, recordStats);
+        onAwayRuns(res.runs, res.scorerPitchers);
       } else {
         if (recordStats) {
           batter.stats.ab += 1; batter.stats.hits += 1; batter.careerStats.ab += 1; batter.careerStats.hits += 1;
@@ -495,16 +616,9 @@ export function simulateMatch(
             if (highlights.length < 4) highlights.push(`${inning}회초 ${batter.name} 홈런! (${away.branding.shortName})`);
           }
         }
-        const r = advanceBases(bases, out.type, batter, hCurrentP, recordStats);
-        onAwayRuns(r);
+        const res = advanceBasesWithRunners(bases, out.type, batter, hCurrentP, recordStats);
+        onAwayRuns(res.runs, res.scorerPitchers);
         bumpBat(batter, out.type === 'HR');
-        // Steal attempt
-        if (out.type === '1B' && aStrat.strategy.baserunning === 'aggressive' && Math.random() < 0.14 && !bases[1]) {
-          if (Math.random() < 0.72) {
-            bases[1] = true; bases[0] = false;
-            if (recordStats) { batter.stats.sb += 1; batter.careerStats.sb += 1; }
-          }
-        }
       }
     }
 
@@ -516,15 +630,17 @@ export function simulateMatch(
     }
 
     outs = 0;
-    bases = [false, false, false];
+    bases = [null, null, null];
     const aStarterDone =
       aCurrentP === aStarter &&
-      ((inning >= 6 && aCurrentOuts >= aHookOuts) || (inning >= 4 && (aApps.get(aCurrentP?.id ?? '')?.runs ?? 0) >= 5));
-    const aRelieverDone = aCurrentP !== aStarter && aCurrentOuts >= (inning >= 9 ? 3 : 4);
+      ((inning >= 6 && (aCurrentOuts >= aHookOuts || aPitchCount >= getMaxPitches(aCurrentP, true))) ||
+        (inning >= 4 && (aApps.get(aCurrentP?.id ?? '')?.runs ?? 0) >= 5));
+    const aRelieverDone = aCurrentP !== aStarter && (aCurrentOuts >= (inning >= 9 ? 3 : 4) || aPitchCount >= getMaxPitches(aCurrentP, false));
     if (inning >= 9 && aScore > hScore && aScore - hScore <= 3 && aCloser && !aCloserUsed) {
       aCurrentP = aCloser;
       aCloserUsed = true;
       aCurrentOuts = 0;
+      aPitchCount = 0;
       aUsedPitchers.add(aCurrentP.id);
       ensureApp(aApps, aCurrentP, false, aScore - hScore);
       if (recordStats) { aCurrentP.stats.games += 1; aCurrentP.careerStats.games += 1; }
@@ -534,16 +650,52 @@ export function simulateMatch(
         aCurrentP = nextP;
         if (nextP.id === aCloser?.id) aCloserUsed = true;
         aCurrentOuts = 0;
+        aPitchCount = 0;
         aUsedPitchers.add(nextP.id);
         ensureApp(aApps, nextP, false, aScore - hScore);
         if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
       }
     }
     while (outs < 3) {
+      const aLimit = getMaxPitches(aCurrentP, aCurrentP === aStarter);
+      if (aPitchCount >= aLimit || (hScore - inningStartHome >= 3 && aCurrentOuts >= 1)) {
+        const nextP = pickBullpenPitcher(aRelievers, aCloser, aUsedPitchers, inning, aScore - hScore);
+        if (nextP) {
+          aCurrentP = nextP;
+          if (nextP.id === aCloser?.id) aCloserUsed = true;
+          aCurrentOuts = 0;
+          aPitchCount = 0;
+          aUsedPitchers.add(nextP.id);
+          ensureApp(aApps, nextP, false, aScore - hScore);
+          if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
+        }
+      }
+      if (outs < 2 && bases[0] && !bases[1] && aCurrentP) {
+        const rSpd = bases[0].runner.batter?.speed ?? 55;
+        const aggMod = hStrat.strategy.baserunning === 'aggressive' ? 0.055 : hStrat.strategy.baserunning === 'conservative' ? -0.02 : 0;
+        const stealTry = clamp(0.03 + (rSpd - 58) * 0.002 + aggMod, 0.01, 0.14);
+        if (Math.random() < stealTry) {
+          const successProb = clamp(0.68 + (rSpd - aCatcherDef) * 0.004, 0.48, 0.86);
+          if (Math.random() < successProb) {
+            if (recordStats) { bases[0].runner.stats.sb += 1; bases[0].runner.careerStats.sb += 1; }
+            bases[1] = bases[0];
+            bases[0] = null;
+          } else {
+            bases[0] = null;
+            outs += 1; aCurrentOuts += 1;
+            const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
+            if (recordStats) { aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1; }
+            if (outs >= 3) break;
+          }
+        }
+      }
+
       const batter = hLineup[hIdx % hLineup.length];
       hIdx += 1;
       if (!batter || !aCurrentP) break;
-      const out = resolvePlateAppearance(batter, aCurrentP, hStrat.strategy, aStrat.strategy, hHitB, aPitB, hStrat.synergy, aStrat.synergy, Boolean(opts.isPostseason));
+      const wear = getPitchWear(aCurrentP, aPitchCount, aCurrentP === aStarter);
+      const out = resolvePlateAppearance(batter, aCurrentP, hStrat.strategy, aStrat.strategy, hHitB, aPitB, hStrat.synergy, aStrat.synergy, Boolean(opts.isPostseason), aDefAvg, wear);
+      aPitchCount += out.pitches;
       if (recordStats) {
         batter.stats.pa += 1;
         batter.careerStats.pa += 1;
@@ -556,19 +708,47 @@ export function simulateMatch(
           aCurrentP.stats.ipOuts += 1; aCurrentP.stats.soPitched += 1; aCurrentP.careerStats.ipOuts += 1; aCurrentP.careerStats.soPitched += 1;
         }
       } else if (out.type === 'OUT') {
-        outs += 1; aCurrentOuts += 1;
-        const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
-        if (recordStats) {
-          batter.stats.ab += 1; batter.careerStats.ab += 1;
-          aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1;
+        const bSpd = batter.batter?.speed ?? 55;
+        if (outs < 2 && bases[0] && Math.random() < clamp(0.11 + (aDefAvg - 55) * 0.002 - (bSpd - 55) * 0.0015, 0.05, 0.18)) {
+          bases[0] = null;
+          outs += 2; aCurrentOuts += 2;
+          const app = aApps.get(aCurrentP.id); if (app) app.outs += 2;
+          if (recordStats) {
+            batter.stats.ab += 1; batter.careerStats.ab += 1;
+            aCurrentP.stats.ipOuts += 2; aCurrentP.careerStats.ipOuts += 2;
+          }
+        } else if (outs < 2 && bases[2] && Math.random() < 0.26) {
+          outs += 1; aCurrentOuts += 1;
+          const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
+          const sacRunner = bases[2];
+          bases[2] = null;
+          if (recordStats) {
+            aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1;
+            sacRunner.runner.stats.runs += 1; sacRunner.runner.careerStats.runs += 1;
+            batter.stats.rbi += 1; batter.careerStats.rbi += 1;
+            sacRunner.pitcher.stats.runsAllowed += 1; sacRunner.pitcher.careerStats.runsAllowed += 1;
+            if (sacRunner.earned) { sacRunner.pitcher.stats.er += 1; sacRunner.pitcher.careerStats.er += 1; }
+          }
+          onHomeRuns(1, [sacRunner.pitcher]);
+        } else {
+          outs += 1; aCurrentOuts += 1;
+          const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
+          if (recordStats) {
+            batter.stats.ab += 1; batter.careerStats.ab += 1;
+            aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1;
+          }
         }
-      } else if (out.type === 'BB') {
+      } else if (out.type === 'BB' || out.type === 'ERR') {
         if (recordStats) {
-          batter.stats.bb += 1; batter.careerStats.bb += 1;
-          aCurrentP.stats.bbAllowed += 1; aCurrentP.careerStats.bbAllowed += 1;
+          if (out.type === 'BB') {
+            batter.stats.bb += 1; batter.careerStats.bb += 1;
+            aCurrentP.stats.bbAllowed += 1; aCurrentP.careerStats.bbAllowed += 1;
+          } else {
+            batter.stats.ab += 1; batter.careerStats.ab += 1;
+          }
         }
-        const r = advanceBases(bases, 'BB', batter, aCurrentP, recordStats);
-        onHomeRuns(r);
+        const res = advanceBasesWithRunners(bases, out.type, batter, aCurrentP, recordStats);
+        onHomeRuns(res.runs, res.scorerPitchers);
       } else {
         if (recordStats) {
           batter.stats.ab += 1; batter.stats.hits += 1; batter.careerStats.ab += 1; batter.careerStats.hits += 1;
@@ -581,8 +761,8 @@ export function simulateMatch(
             if (highlights.length < 4) highlights.push(`${inning}회말 ${batter.name} 홈런! (${home.branding.shortName})`);
           }
         }
-        const r = advanceBases(bases, out.type, batter, aCurrentP, recordStats);
-        onHomeRuns(r);
+        const res = advanceBasesWithRunners(bases, out.type, batter, aCurrentP, recordStats);
+        onHomeRuns(res.runs, res.scorerPitchers);
         bumpBat(batter, out.type === 'HR');
       }
       if (inning >= 9 && hScore > aScore) {
@@ -595,7 +775,7 @@ export function simulateMatch(
     if (inning >= 9 && hScore !== aScore) break;
   }
 
-  // Record W/L/D/SV & fatigue using official baseball pitcher-of-record rules
+  // Record W/L/D/SV/HLD & fatigue using official baseball pitcher-of-record rules
   const resolveWinAndSave = (
     apps: Map<string, PitchApp>,
     starter: Player | null,
@@ -615,11 +795,25 @@ export function simulateMatch(
       winner.stats.wins += 1;
       winner.careerStats.wins += 1;
     }
+    let savedId: string | undefined;
     if (lastPitcher && (!winner || lastPitcher.id !== winner.id)) {
       const lastApp = apps.get(lastPitcher.id);
       if (lastApp && ((lastApp.entryLead >= 1 && lastApp.entryLead <= 3) || leadMargin <= 3 || lastApp.outs >= 9)) {
         lastPitcher.stats.saves += 1;
         lastPitcher.careerStats.saves += 1;
+        savedId = lastPitcher.id;
+      }
+    }
+    for (const app of apps.values()) {
+      if (
+        app.eligibleHold &&
+        app.outs >= 1 &&
+        app.player.id !== winner?.id &&
+        app.player.id !== savedId &&
+        app.player.id !== lastPitcher?.id
+      ) {
+        app.player.stats.holds = (app.player.stats.holds ?? 0) + 1;
+        app.player.careerStats.holds = (app.player.careerStats.holds ?? 0) + 1;
       }
     }
   };

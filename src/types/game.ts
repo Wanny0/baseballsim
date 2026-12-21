@@ -79,6 +79,7 @@ export interface PlayerSeasonStats {
   wins: number;
   losses: number;
   saves: number;
+  holds?: number;
   gs: number;
 }
 

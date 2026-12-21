@@ -84,6 +84,7 @@ export function emptyStats(): PlayerSeasonStats {
     wins: 0,
     losses: 0,
     saves: 0,
+    holds: 0,
     gs: 0,
   };
 }

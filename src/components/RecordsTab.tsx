@@ -15,7 +15,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
   const [standSort, setStandSort] = useState<{ key: 'wins' | 'losses' | 'draws' | 'pct' | 'gb'; dir: 'asc' | 'desc' }>({ key: 'pct', dir: 'desc' });
   const [teamSort, setTeamSort] = useState<{ key: 'avg' | 'hr' | 'diff' | 'era' | 'loyalty'; dir: 'asc' | 'desc' }>({ key: 'avg', dir: 'desc' });
   const [batSort, setBatSort] = useState<{ key: 'avg' | 'hr' | 'rbi' | 'ops'; dir: 'asc' | 'desc' }>({ key: 'ops', dir: 'desc' });
-  const [pitSort, setPitSort] = useState<{ key: 'era' | 'wins' | 'saves' | 'so'; dir: 'asc' | 'desc' }>({ key: 'era', dir: 'asc' });
+  const [pitSort, setPitSort] = useState<{ key: 'era' | 'wins' | 'saves' | 'holds' | 'so'; dir: 'asc' | 'desc' }>({ key: 'era', dir: 'asc' });
 
   const standings = getStandings(state.teams);
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
@@ -93,8 +93,8 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
     .sort((a, b) => {
       const eraA = (a.stats.er * 27) / a.stats.ipOuts;
       const eraB = (b.stats.er * 27) / b.stats.ipOuts;
-      const va = pitSort.key === 'era' ? eraA : pitSort.key === 'wins' ? a.stats.wins : pitSort.key === 'saves' ? a.stats.saves : a.stats.soPitched;
-      const vb = pitSort.key === 'era' ? eraB : pitSort.key === 'wins' ? b.stats.wins : pitSort.key === 'saves' ? b.stats.saves : b.stats.soPitched;
+      const va = pitSort.key === 'era' ? eraA : pitSort.key === 'wins' ? a.stats.wins : pitSort.key === 'saves' ? a.stats.saves : pitSort.key === 'holds' ? (a.stats.holds ?? 0) : a.stats.soPitched;
+      const vb = pitSort.key === 'era' ? eraB : pitSort.key === 'wins' ? b.stats.wins : pitSort.key === 'saves' ? b.stats.saves : pitSort.key === 'holds' ? (b.stats.holds ?? 0) : b.stats.soPitched;
       const diff = va - vb;
       return pitSort.dir === 'asc' ? diff : -diff;
     })
@@ -261,7 +261,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
       {sub === 'pit' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_44px_30px_30px_38px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+          <div className="grid grid-cols-[1fr_42px_26px_26px_26px_34px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
             <span>선수 (항목 클릭 정렬)</span>
             <button onClick={() => togglePitSort('era')} className={`text-right ${pitSort.key === 'era' ? 'text-emerald-300' : ''}`}>
               ERA{arrow(pitSort.key === 'era', pitSort.dir)}
@@ -271,6 +271,9 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
             </button>
             <button onClick={() => togglePitSort('saves')} className={`text-right ${pitSort.key === 'saves' ? 'text-emerald-300' : ''}`}>
               세{arrow(pitSort.key === 'saves', pitSort.dir)}
+            </button>
+            <button onClick={() => togglePitSort('holds')} className={`text-right ${pitSort.key === 'holds' ? 'text-emerald-300' : ''}`}>
+              홀{arrow(pitSort.key === 'holds', pitSort.dir)}
             </button>
             <button onClick={() => togglePitSort('so')} className={`text-right ${pitSort.key === 'so' ? 'text-emerald-300' : ''}`}>
               SO{arrow(pitSort.key === 'so', pitSort.dir)}
@@ -285,7 +288,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
                 <button
                   key={p.id}
                   onClick={() => setSelectedPlayerId(p.id)}
-                  className="w-full grid grid-cols-[1fr_42px_28px_28px_36px] items-center px-3 py-2 text-xs border-t border-slate-800/80 text-left hover:bg-slate-800/50"
+                  className="w-full grid grid-cols-[1fr_42px_26px_26px_26px_34px] items-center px-3 py-2 text-xs border-t border-slate-800/80 text-left hover:bg-slate-800/50"
                 >
                   <div className="truncate">
                     <span className="font-bold">{p.name}</span>{' '}
@@ -294,6 +297,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
                   <span className="text-right text-sky-300 font-bold">{m.era.toFixed(2)}</span>
                   <span className="text-right">{p.stats.wins}</span>
                   <span className="text-right text-rose-300">{p.stats.saves}</span>
+                  <span className="text-right text-amber-300">{p.stats.holds ?? 0}</span>
                   <span className="text-right text-slate-300">{p.stats.soPitched}</span>
                 </button>
               );

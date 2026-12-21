@@ -167,6 +167,7 @@ export const PlayerModal: React.FC<Props> = ({
                     <th>안타</th>
                     <th>HR</th>
                     <th>타점</th>
+                    <th>득점</th>
                     <th>BB</th>
                     <th>SO</th>
                     <th>OPS</th>
@@ -180,6 +181,7 @@ export const PlayerModal: React.FC<Props> = ({
                     <td>{player.stats.hits}</td>
                     <td>{player.stats.hr}</td>
                     <td>{player.stats.rbi}</td>
+                    <td>{player.stats.runs}</td>
                     <td>{player.stats.bb}</td>
                     <td>{player.stats.so}</td>
                     <td className="font-bold">{bSeason.ops.toFixed(3)}</td>
@@ -193,6 +195,7 @@ export const PlayerModal: React.FC<Props> = ({
                       <td>{player.farmStats.hr}</td>
                       <td>{player.farmStats.rbi}</td>
                       <td>-</td>
+                      <td>-</td>
                       <td>{player.farmStats.so}</td>
                       <td>-</td>
                     </tr>
@@ -204,6 +207,7 @@ export const PlayerModal: React.FC<Props> = ({
                     <td>{player.careerStats.hits}</td>
                     <td>{player.careerStats.hr}</td>
                     <td>{player.careerStats.rbi}</td>
+                    <td>{player.careerStats.runs}</td>
                     <td>{player.careerStats.bb}</td>
                     <td>{player.careerStats.so}</td>
                     <td className="font-bold">{bCareer.ops.toFixed(3)}</td>
@@ -222,6 +226,7 @@ export const PlayerModal: React.FC<Props> = ({
                     <th>승</th>
                     <th>패</th>
                     <th>세</th>
+                    <th>홀</th>
                     <th>ERA</th>
                     <th>WHIP</th>
                     <th>SO</th>
@@ -235,6 +240,7 @@ export const PlayerModal: React.FC<Props> = ({
                     <td>{player.stats.wins}</td>
                     <td>{player.stats.losses}</td>
                     <td>{player.stats.saves}</td>
+                    <td>{player.stats.holds ?? 0}</td>
                     <td className="font-bold">{pSeason.era.toFixed(2)}</td>
                     <td>{pSeason.whip.toFixed(2)}</td>
                     <td>{player.stats.soPitched}</td>
@@ -244,6 +250,7 @@ export const PlayerModal: React.FC<Props> = ({
                       <td className="text-left py-1.5 font-semibold text-amber-300">[2군]</td>
                       <td>{player.farmStats.games}</td>
                       <td>{formatIP(player.farmStats.ipOuts)}</td>
+                      <td>-</td>
                       <td>-</td>
                       <td>-</td>
                       <td>-</td>

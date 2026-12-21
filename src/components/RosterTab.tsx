@@ -98,6 +98,9 @@ export const RosterTab: React.FC<Props> = ({
   const myPlayers = state.players.filter((p) => p.teamId === userTeam.id);
   const byId = new Map(myPlayers.map((p) => [p.id, p]));
   const firstTeamCount = myPlayers.filter((p) => p.rosterLevel === 1).length;
+  const firstBatCount = myPlayers.filter((p) => p.rosterLevel === 1 && !p.isPitcher).length;
+  const firstPitCount = myPlayers.filter((p) => p.rosterLevel === 1 && p.isPitcher).length;
+  const secondTeamCount = myPlayers.filter((p) => p.rosterLevel === 2).length;
 
   const filteredAll = [...myPlayers]
     .filter((p) => !favOnly || p.favorite)
@@ -172,7 +175,7 @@ export const RosterTab: React.FC<Props> = ({
               </button>
             )}
             <span className={`text-[10px] font-bold px-2 py-1 rounded-lg ${firstTeamCount > 28 ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-900 text-emerald-300'}`}>
-              1군 {firstTeamCount}/28
+              1군 {firstTeamCount}/28 (타{firstBatCount}·투{firstPitCount}) · 2군 {secondTeamCount}
             </span>
           </div>
         </div>

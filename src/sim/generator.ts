@@ -294,11 +294,11 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   const roster: Player[] = [];
   const batterPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 
-  // Starting 9 + 6 bench batters (1군 타자 15명)
+  // Starting 9 + 6 realistic bench batters (1군 타자 15명: 제2포수, 내야 유틸/백업, 코너/대타, 대주자/외야)
   for (const pos of batterPositions) {
     roster.push(generatePlayer({ teamId, position: pos, age: randInt(22, 33), meanOvr: meanOvr + 2, rosterLevel: 1 }));
   }
-  const benchPos: BatterPosition[] = ['C', '1B', '2B', 'SS', 'LF', 'CF'];
+  const benchPos: BatterPosition[] = ['C', 'SS', '2B', '3B', 'CF', 'LF'];
   for (const pos of benchPos) {
     roster.push(generatePlayer({ teamId, position: pos, age: randInt(20, 31), meanOvr: meanOvr - 4, rosterLevel: 1 }));
   }
@@ -308,13 +308,19 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
     roster.push(generatePlayer({ teamId, position: 'SP', age: randInt(22, 33), meanOvr: meanOvr + (i < 2 ? 4 : -1), rosterLevel: 1 }));
   }
   for (let i = 0; i < 8; i++) {
-    roster.push(generatePlayer({ teamId, position: 'RP', age: randInt(21, 33), meanOvr: meanOvr + (i === 0 ? 3 : -2), rosterLevel: 1 }));
+    const rp = generatePlayer({ teamId, position: 'RP', age: randInt(21, 33), meanOvr: meanOvr + (i === 0 ? 4 : -2), rosterLevel: 1 });
+    if (i === 0) rp.preferredRole = 'CL';
+    roster.push(rp);
   }
 
-  // 2군 유망주/백업 8명
-  const farmPos: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', 'SS', 'LF', 'RF'];
-  for (const pos of farmPos) {
-    roster.push(generatePlayer({ teamId, position: pos, age: randInt(19, 24), meanOvr: meanOvr - 10, rosterLevel: 2 }));
+  // 2군 / 퓨처스 17명 (전 포지션 백업 + 대체 선발 3 + 불펜 5 → 구단 총원 45명)
+  const farmBatPos: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+  for (const pos of farmBatPos) {
+    roster.push(generatePlayer({ teamId, position: pos, age: randInt(19, 25), meanOvr: meanOvr - 10, rosterLevel: 2, salary: 0.4 }));
+  }
+  const farmPitPos: Position[] = ['SP', 'SP', 'SP', 'RP', 'RP', 'RP', 'RP', 'RP'];
+  for (const pos of farmPitPos) {
+    roster.push(generatePlayer({ teamId, position: pos, age: randInt(19, 25), meanOvr: meanOvr - 10, rosterLevel: 2, salary: 0.4 }));
   }
 
   return roster;

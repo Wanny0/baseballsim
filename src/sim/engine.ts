@@ -1205,9 +1205,16 @@ export function repairAiRosters(state: GameState): void {
     const tp = state.players.filter((p) => p.teamId === t.id);
     for (const pos of minPos) {
       const count = tp.filter((p) => p.position === pos).length;
-      const needed = pos === 'SP' ? 5 : pos === 'RP' ? 5 : 1;
+      const needed = pos === 'SP' ? 7 : pos === 'RP' ? 9 : pos === 'C' || pos === 'SS' || pos === 'CF' ? 2 : 1;
       if (count < needed) {
-        const replacement = generatePlayer({ teamId: t.id, position: pos, age: randInt(21, 28), meanOvr: 53, rosterLevel: 1 });
+        const replacement = generatePlayer({
+          teamId: t.id,
+          position: pos,
+          age: randInt(20, 27),
+          meanOvr: 52,
+          rosterLevel: count === 0 ? 1 : 2,
+          salary: 0.4,
+        });
         state.players.push(replacement);
         tp.push(replacement);
       }
@@ -1252,7 +1259,20 @@ export function repairAiRosters(state: GameState): void {
         });
       }
     }
-    // Keep AI 1st team at <= 28 players cleanly (KBO 1군 등록 정원)
+    // Keep AI 1st team balanced at max 28 players (15 batters / 13 pitchers)
+    const trimGroup = (isPit: boolean, maxCount: number) => {
+      const grp = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit).sort((a, b) => a.overall - b.overall);
+      let over = grp.length - maxCount;
+      for (const p of grp) {
+        if (over <= 0) break;
+        if (!p.isForeign) {
+          p.rosterLevel = 2;
+          over -= 1;
+        }
+      }
+    };
+    trimGroup(false, 15);
+    trimGroup(true, 13);
     const level1 = tp.filter((p) => p.rosterLevel === 1).sort((a, b) => a.overall - b.overall);
     let overflow = level1.length - 28;
     for (let i = 0; i < level1.length && overflow > 0; i++) {
@@ -1293,7 +1313,20 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
     }
   }
 
-  // Trim 1군 to max 28 players (KBO 1군 등록 정원)
+  // Trim 1군 balanced at max 28 players (15 batters / 13 pitchers, protecting forced starters)
+  const trimUserGroup = (isPit: boolean, maxCount: number) => {
+    const grp = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit && !forced.has(p.id)).sort((a, b) => a.overall - b.overall);
+    let over = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit).length - maxCount;
+    for (const p of grp) {
+      if (over <= 0) break;
+      if (!p.isForeign) {
+        p.rosterLevel = 2;
+        over -= 1;
+      }
+    }
+  };
+  trimUserGroup(false, 15);
+  trimUserGroup(true, 13);
   const level1 = tp.filter((p) => p.rosterLevel === 1 && !forced.has(p.id)).sort((a, b) => a.overall - b.overall);
   let totalL1 = tp.filter((p) => p.rosterLevel === 1).length;
   for (const p of level1) {

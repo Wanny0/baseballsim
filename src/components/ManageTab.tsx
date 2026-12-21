@@ -3,6 +3,7 @@ import { GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } fro
 import { businessUpgradeCost, getIncomeForecast, getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
 import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store } from 'lucide-react';
+import { TeamLogo, TeamUniform } from './TeamVisuals';
 
 interface Props {
   state: GameState;
@@ -13,7 +14,7 @@ interface Props {
   onUpgradeFacility: (kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm') => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
   onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent' | 'farmClinic') => void;
-  onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string }) => void;
+  onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string; jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan' }) => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
   onResetGame: () => void;
@@ -413,14 +414,15 @@ export const ManageTab: React.FC<Props> = ({
 
       {section === 'brand' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-4">
-          <div className="flex items-center gap-3 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}33, #0f172a)` }}>
-            <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl" style={{ backgroundColor: userTeam.branding.primaryColor }}>
-              {userTeam.branding.emblem}
+          <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}33, #0f172a)` }}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <TeamLogo branding={userTeam.branding} size={48} />
+              <div className="min-w-0">
+                <div className="text-[11px] text-slate-400">현재 구단명</div>
+                <div className="text-base font-bold truncate">{userTeam.branding.fullName}</div>
+              </div>
             </div>
-            <div>
-              <div className="text-[11px] text-slate-400">현재 구단명</div>
-              <div className="text-lg font-bold">{userTeam.branding.fullName}</div>
-            </div>
+            <TeamUniform branding={userTeam.branding} size={50} />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs text-slate-400">구단 애칭 변경</label>
@@ -443,7 +445,7 @@ export const ManageTab: React.FC<Props> = ({
             </div>
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">팀 컬러 변경</label>
+            <label className="text-xs text-slate-400">팀 컬러 & 유니폼 스타일</label>
             <div className="grid grid-cols-4 gap-2">
               {COLOR_PRESETS.map((c) => (
                 <button
@@ -452,6 +454,26 @@ export const ManageTab: React.FC<Props> = ({
                   className="h-8 rounded-lg border border-white/15"
                   style={{ background: `linear-gradient(135deg, ${c.primary}, ${c.secondary})` }}
                 />
+              ))}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 pt-1">
+              {[
+                { id: 'classic' as const, l: '클래식' },
+                { id: 'pinstripe' as const, l: '핀스트라이프' },
+                { id: 'vneck' as const, l: 'V넥 컬러' },
+                { id: 'raglan' as const, l: '나그랑' },
+              ].map((j) => (
+                <button
+                  key={j.id}
+                  onClick={() => onUpdateBranding({ jerseyStyle: j.id })}
+                  className={`py-1.5 rounded-lg text-[10px] font-bold border ${
+                    (userTeam.branding.jerseyStyle ?? 'classic') === j.id
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  {j.l}
+                </button>
               ))}
             </div>
           </div>

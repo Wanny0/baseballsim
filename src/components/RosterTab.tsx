@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
-import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName } from '../sim/engine';
+import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
 import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 
@@ -22,6 +22,7 @@ interface Props {
   onReleasePlayer: (playerId: string) => void;
   onRetirePlayer: (playerId: string) => void;
   onToggleForcedStarter: (playerId: string) => void;
+  onExtendContract: (playerId: string) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -54,15 +55,16 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', sc
   }
   const potText = displayScoutPotential(p, scoutRating, scoutStyle);
   const origin = p.isForeign ? p.nationality : getRegionName(p.hometownRegionId);
+  const faRem = p.isForeign ? '외인' : p.serviceYears >= 7 ? 'FA자격' : `FA-${7 - p.serviceYears}년`;
   if (p.isPitcher && p.pitcher) {
     const pref = p.preferredRole === 'SP' ? '선발' : p.preferredRole === 'CL' ? '마무리' : '중간';
-    return `OVR ${p.overall} · 잠재 ${potText} · 선호:${pref} · ${origin} · ${p.salary}억/${p.contractYears}년`;
+    return `OVR ${p.overall}/잠${potText} · 구${p.pitcher.stuff} 제${p.pitcher.control} 변${p.pitcher.breaking} 체${p.pitcher.stamina} · ${pref} · ${origin} · ${p.salary}억/${p.contractYears}년(${faRem})`;
   }
   if (p.batter) {
     const def = getEffectiveDefense(p);
     const defText = def.kind === 'primary' ? `수${def.base}` : `수${def.base}(${def.effective})`;
     const pref = p.primaryPosition ?? p.position;
-    return `OVR ${p.overall} · 잠재 ${potText} · 주:${pref} · ${defText} · ${origin} · ${p.salary}억/${p.contractYears}년`;
+    return `OVR ${p.overall}/잠${potText} · 컨${p.batter.contact} 파${p.batter.power} 선${p.batter.eye} 주${p.batter.speed} ${defText} · 주:${pref} · ${origin} · ${p.salary}억/${p.contractYears}년(${faRem})`;
   }
   return `OVR ${p.overall}`;
 }
@@ -85,6 +87,7 @@ export const RosterTab: React.FC<Props> = ({
   onReleasePlayer,
   onRetirePlayer,
   onToggleForcedStarter,
+  onExtendContract,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -93,6 +96,8 @@ export const RosterTab: React.FC<Props> = ({
   const [sub, setSub] = useState<'all' | 'batters' | 'pitchers' | 'strategy' | 'coaches'>('all');
   const [viewMode, setViewMode] = useState<'ratings' | 'traits' | 'stats'>('ratings');
   const [favOnly, setFavOnly] = useState(false);
+  const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
+  const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age'>('default');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const myPlayers = state.players.filter((p) => p.teamId === userTeam.id);
@@ -102,9 +107,26 @@ export const RosterTab: React.FC<Props> = ({
   const firstPitCount = myPlayers.filter((p) => p.rosterLevel === 1 && p.isPitcher).length;
   const secondTeamCount = myPlayers.filter((p) => p.rosterLevel === 2).length;
 
+  const posOrder: Record<string, number> = { SP: 1, RP: 2, C: 3, '1B': 4, '2B': 5, '3B': 6, SS: 7, LF: 8, CF: 9, RF: 10, DH: 11 };
   const filteredAll = [...myPlayers]
     .filter((p) => !favOnly || p.favorite)
-    .sort((a, b) => a.rosterLevel - b.rosterLevel || Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || b.overall - a.overall);
+    .filter((p) => {
+      if (posFilter === 'all') return true;
+      if (posFilter === 'P') return p.isPitcher;
+      if (posFilter === 'C') return p.position === 'C';
+      if (posFilter === 'IF') return ['1B', '2B', '3B', 'SS', 'DH'].includes(p.position);
+      if (posFilter === 'OF') return ['LF', 'CF', 'RF'].includes(p.position);
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'ovr') return b.overall - a.overall;
+      if (sortBy === 'pot') return b.potential - a.potential;
+      if (sortBy === 'pos') return (posOrder[a.position] ?? 99) - (posOrder[b.position] ?? 99) || b.overall - a.overall;
+      if (sortBy === 'ethic') return b.personality.workEthic - a.personality.workEthic;
+      if (sortBy === 'salary') return b.salary - a.salary;
+      if (sortBy === 'age') return a.age - b.age;
+      return a.rosterLevel - b.rosterLevel || Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || b.overall - a.overall;
+    });
 
   const lineupPlayers = userTeam.lineupIds.map((id) => byId.get(id)).filter((p): p is Player => Boolean(p && !p.isPitcher));
   const benchBatters = myPlayers
@@ -182,36 +204,92 @@ export const RosterTab: React.FC<Props> = ({
       )}
 
       {sub === 'all' && (
-        <section className="space-y-1.5">
+        <section className="space-y-2">
+          {/* Position Filter Chips & Sort Selector */}
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex gap-1 overflow-x-auto no-scrollbar">
+              {[
+                { id: 'all', l: '전체' },
+                { id: 'P', l: '투수' },
+                { id: 'C', l: '포수' },
+                { id: 'IF', l: '내야' },
+                { id: 'OF', l: '외야' },
+              ].map((pf) => (
+                <button
+                  key={pf.id}
+                  onClick={() => setPosFilter(pf.id as typeof posFilter)}
+                  className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    posFilter === pf.id ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-slate-900 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  {pf.l}
+                </button>
+              ))}
+            </div>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+              className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[10px] font-semibold text-slate-200 shrink-0"
+            >
+              <option value="default">기본(1·2군)</option>
+              <option value="ovr">OVR순</option>
+              <option value="pot">잠재력순</option>
+              <option value="pos">포지션순</option>
+              <option value="ethic">성격(성실)순</option>
+              <option value="salary">연봉순</option>
+              <option value="age">나이순</option>
+            </select>
+          </div>
+
           {filteredAll.map((p) => (
-            <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs">
-              <button onClick={() => onToggleFavorite(p.id)} className={`p-1 ${p.favorite ? 'text-amber-300' : 'text-slate-600'}`}>
-                <Star className={`w-3.5 h-3.5 ${p.favorite ? 'fill-current' : ''}`} />
-              </button>
-              <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
-                <div className="font-bold truncate flex items-center gap-1">
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${p.rosterLevel === 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
-                    {p.rosterLevel}군
-                  </span>
-                  <span className="text-[10px] px-1 rounded bg-slate-800 text-slate-200">{p.preferredRole ?? p.position}</span>
-                  <span>{p.name}</span>
-                  {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
-                  {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
-                  {p.hometownRegionId === userTeam.regionId && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">로컬</span>}
-                  {p.retiringAfterSeason && <span className="text-[9px] px-1 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
-                  {p.retirementRefused && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">FA예정</span>}
-                  {p.injuryDays > 0 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">{p.injuryType ?? '부상'} {p.injuryDays}일</span>}
-                  {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
-                  {p.tradeRequested && <span className="text-[9px] px-1 rounded bg-rose-500/25 text-rose-300">이적요청</span>}
-                </div>
-                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
-              </button>
-              <button
-                onClick={() => onToggleRosterLevel(p.id)}
-                className="shrink-0 px-2 py-1 rounded-lg bg-slate-800 text-slate-200 text-[10px] font-bold"
-              >
-                {p.rosterLevel === 1 ? '말소' : '콜업'}
-              </button>
+            <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-1.5">
+                <button onClick={() => onToggleFavorite(p.id)} className={`p-1 ${p.favorite ? 'text-amber-300' : 'text-slate-600'}`}>
+                  <Star className={`w-3.5 h-3.5 ${p.favorite ? 'fill-current' : ''}`} />
+                </button>
+                <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
+                  <div className="font-bold truncate flex items-center gap-1">
+                    <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${p.rosterLevel === 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
+                      {p.rosterLevel}군
+                    </span>
+                    <span className="text-[10px] px-1 rounded bg-slate-800 text-slate-200">{p.preferredRole ?? p.position}</span>
+                    <span>{p.name}</span>
+                    {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
+                    {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
+                    {isSameProvince(p, userTeam.regionId) && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">로컬</span>}
+                    {p.retiringAfterSeason && <span className="text-[9px] px-1 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
+                    {p.retirementRefused && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">FA예정</span>}
+                    {p.injuryDays > 0 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">{p.injuryType ?? '부상'} {p.injuryDays}일</span>}
+                    {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
+                    {p.tradeRequested && <span className="text-[9px] px-1 rounded bg-rose-500/25 text-rose-300">이적요청</span>}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
+                </button>
+              </div>
+              <div className="flex items-center justify-end gap-1 pt-0.5 border-t border-slate-800/60">
+                <button
+                  onClick={() => onExtendContract(p.id)}
+                  className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold"
+                >
+                  연장(+2년)
+                </button>
+                <button
+                  onClick={() => {
+                    if (window.confirm(`${p.name} 선수를 방출할까요? 올해 연봉 ${p.salary}억이 지급됩니다.`)) {
+                      onReleasePlayer(p.id);
+                    }
+                  }}
+                  className="px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-bold"
+                >
+                  방출
+                </button>
+                <button
+                  onClick={() => onToggleRosterLevel(p.id)}
+                  className="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 text-[10px] font-bold"
+                >
+                  {p.rosterLevel === 1 ? '2군말소' : '1군콜업'}
+                </button>
+              </div>
             </div>
           ))}
         </section>

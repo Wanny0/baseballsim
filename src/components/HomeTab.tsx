@@ -3,6 +3,7 @@ import { GameLogSummary, GameState, Team } from '../types/game';
 import { getStandings } from '../sim/engine';
 import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
+import { TeamLogo, TeamUniform } from './TeamVisuals';
 
 interface Props {
   state: GameState;
@@ -48,29 +49,27 @@ export const HomeTab: React.FC<Props> = ({
           background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}40, #0f172a 75%)`,
         }}
       >
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              className="w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shadow-lg border border-white/15 shrink-0"
-              style={{ backgroundColor: userTeam.branding.primaryColor }}
-            >
-              {userTeam.branding.emblem}
-            </div>
-            <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <TeamLogo branding={userTeam.branding} size={52} />
+            <div className="min-w-0">
               <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1">
                 <Calendar className="w-3 h-3" /> {state.year} 시즌 ·{' '}
                 {state.phase === 'regular' ? `${gamesPlayed} / 144경기` : state.phase === 'postseason' ? '포스트시즌' : '오프시즌'}
               </div>
-              <h2 className="text-xl font-bold leading-tight">{userTeam.branding.fullName}</h2>
-              <div className="text-xs text-slate-300 mt-0.5 flex items-center gap-1">
-                <Building2 className="w-3 h-3" /> {stadiumName}
+              <h2 className="text-lg font-bold leading-tight truncate">{userTeam.branding.fullName}</h2>
+              <div className="text-xs text-slate-300 mt-0.5 flex items-center gap-1 truncate">
+                <Building2 className="w-3 h-3 shrink-0" /> {stadiumName}
                 {userTeam.facilities.dome && <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300">돔</span>}
               </div>
             </div>
           </div>
-          <div className="text-right">
-            <div className="text-[11px] text-slate-400">현재 순위</div>
-            <div className="text-2xl font-black text-amber-300">{rank}위</div>
+          <div className="flex items-center gap-2 shrink-0">
+            <TeamUniform branding={userTeam.branding} size={44} />
+            <div className="text-right">
+              <div className="text-[11px] text-slate-400">순위</div>
+              <div className="text-2xl font-black text-amber-300">{rank}위</div>
+            </div>
           </div>
         </div>
 
@@ -104,6 +103,68 @@ export const HomeTab: React.FC<Props> = ({
             <div className="text-[10px] text-slate-400">{userTeam.controlMode === 'delegated' ? '위임중' : '직접지휘'}</div>
           </div>
         </div>
+      </section>
+
+      {/* Season Calendar & Milestones */}
+      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
+        {(() => {
+          const d = state.day;
+          const monthLabel =
+            state.phase === 'postseason'
+              ? '10월 (포스트시즌)'
+              : state.phase === 'offseason'
+              ? '11~2월 (스토브리그)'
+              : d <= 20
+              ? '3~4월 (개막)'
+              : d <= 55
+              ? '5월 (전반기)'
+              : d <= 80
+              ? '6~7월 (전반기 말)'
+              : d <= 115
+              ? '8월 (후반기)'
+              : '9월 (순위 싸움)';
+          const nextMilestone =
+            state.phase === 'postseason'
+              ? '한국시리즈 우승 도전'
+              : state.phase === 'offseason'
+              ? '드래프트 · FA · 개막 준비'
+              : d < 72
+              ? `올스타 브레이크까지 D-${72 - d}`
+              : d < 90
+              ? `트레이드 마감까지 D-${90 - d}`
+              : `정규시즌 종료까지 D-${Math.max(0, 145 - d)}`;
+          const pctProg = state.phase === 'regular' ? Math.min(100, Math.round((d / 144) * 100)) : state.phase === 'postseason' ? 100 : 0;
+          const stages = [
+            { label: '개막', active: state.phase === 'regular' && d < 72 },
+            { label: '올스타(72)', active: state.phase === 'regular' && d >= 72 && d < 90 },
+            { label: '마감(90)', active: state.phase === 'regular' && d >= 90 },
+            { label: '가을야구', active: state.phase === 'postseason' },
+            { label: '스토브리그', active: state.phase === 'offseason' },
+          ];
+          return (
+            <>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-slate-200 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-sky-400" /> {monthLabel}
+                </span>
+                <span className="text-[11px] text-amber-300 font-semibold">{nextMilestone}</span>
+              </div>
+              <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-full bg-sky-400 transition-all" style={{ width: `${pctProg}%` }} />
+              </div>
+              <div className="grid grid-cols-5 gap-1 text-center text-[9px]">
+                {stages.map((st) => (
+                  <div
+                    key={st.label}
+                    className={`py-1 rounded font-semibold ${st.active ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30' : 'bg-slate-950/60 text-slate-500'}`}
+                  >
+                    {st.label}
+                  </div>
+                ))}
+              </div>
+            </>
+          );
+        })()}
       </section>
 
       {/* Board Annual Goal & Trust */}

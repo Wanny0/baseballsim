@@ -567,8 +567,10 @@ export function simulateMatch(
   const winBoost = home.record.wins + home.record.losses > 10 ? 0.8 + (home.record.wins / (home.record.wins + home.record.losses)) * 0.55 : 1.0;
   const fameAvg = getTeamFame(home, players);
   const fameBoost = 0.86 + (fameAvg / 100) * 0.34;
-  const localCount = players.filter((p) => p.teamId === home.id && p.rosterLevel === 1 && p.hometownRegionId === home.regionId).length;
-  const localBoost = 1 + Math.min(0.12, localCount * 0.025);
+  const localCount = players.filter(
+    (p) => p.teamId === home.id && p.rosterLevel === 1 && (p.hometownProvince ? p.hometownProvince === homeRegion.province : p.hometownRegionId === home.regionId),
+  ).length;
+  const localBoost = 1 + Math.min(0.14, localCount * 0.02);
   const fillRate = clamp(
     (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost * fameBoost * localBoost,
     0.22,
@@ -1083,6 +1085,18 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     p.serviceYears += 1;
     p.contractYears -= 1;
     const team = p.teamId ? state.teams.find((t) => t.id === p.teamId) : undefined;
+    if (p.teamId) {
+      p.teamTenureYears = (p.teamTenureYears ?? 0) + 1;
+      if (p.teamTenureYears === 7 && !p.isForeign) {
+        p.personality.loyalty = Math.max(p.personality.loyalty, 82);
+        p.isFranchiseStar = true;
+        if (team?.isUser) {
+          pushMediaArticle(state, state.day, 'board', `[원클럽맨] ${p.name}, 구단 7년 근속으로 프랜차이즈 스타 등극!`, 'pos');
+        }
+      }
+    } else {
+      p.teamTenureYears = 0;
+    }
 
     // Growth or decline (mean-reverting to prevent 50-season inflation + coach style effects)
     const devCoach = team?.coaches.find((c) => c.role === 'development');
@@ -1143,24 +1157,31 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
     if ((p.contractYears <= 0 || p.retirementRefused) && !p.isForeign) {
       p.salary = calcSuggestedSalary(p.overall, p.age, false);
-      const lowLoyaltyExit = p.morale < 48 && p.personality.loyalty < 48;
-      if (p.teamId && !team?.isUser && p.overall >= 58 && !lowLoyaltyExit && !p.retirementRefused) {
-        // AI auto-resign core players
-        p.contractYears = randInt(2, 3);
+      const isFaEligible = p.serviceYears >= 7; // KBO 7년차 FA 자격 기준
+      if (p.teamId && !isFaEligible && !p.retirementRefused) {
+        // 7년차 미만 선수는 FA 미취득 → 소속팀과 1년 연봉 조정 재계약
+        p.contractYears = 1;
       } else {
-        if (team?.isUser && p.retirementRefused) {
-          pushMediaArticle(state, state.day, 'transfer', `[미계약 방출] ${p.name}, 은퇴 거부 후 FA 시장 진출`, 'neg');
-        } else if (team?.isUser && lowLoyaltyExit) {
-          state.notifications.unshift({
-            id: uid('n'),
-            day: state.day,
-            text: `[로열티 이탈] ${p.name} 선수가 낮은 팀 충성도/사기로 재계약을 거부하고 FA 시장으로 떠났습니다.`,
-            type: 'warn',
-          });
+        const lowLoyaltyExit = p.morale < 48 && p.personality.loyalty < 48;
+        if (p.teamId && !team?.isUser && p.overall >= 58 && !lowLoyaltyExit && !p.retirementRefused) {
+          // AI auto-resign core players
+          p.contractYears = randInt(2, 3);
+        } else {
+          if (team?.isUser && p.retirementRefused) {
+            pushMediaArticle(state, state.day, 'transfer', `[미계약 방출] ${p.name}, 은퇴 거부 후 FA 시장 진출`, 'neg');
+          } else if (team?.isUser && lowLoyaltyExit) {
+            state.notifications.unshift({
+              id: uid('n'),
+              day: state.day,
+              text: `[로열티 이탈] ${p.name} 선수가 낮은 팀 충성도/사기로 재계약을 거부하고 FA 시장으로 떠났습니다.`,
+              type: 'warn',
+            });
+          }
+          p.retirementRefused = false;
+          p.teamId = null;
+          p.teamTenureYears = 0;
+          newFAs.push(p);
         }
-        p.retirementRefused = false;
-        p.teamId = null;
-        newFAs.push(p);
       }
     } else if (p.contractYears <= 0 && p.isForeign) {
       if (p.teamId && !team?.isUser && p.overall >= 65 && Math.random() < 0.55) {
@@ -1862,6 +1883,15 @@ export function getRegionName(regionId?: string): string {
   return REGIONS.find((r) => r.id === regionId)?.shortName ?? '기타';
 }
 
+export function isSameProvince(p: Player, teamRegionId: string): boolean {
+  if (p.isForeign) return false;
+  const teamReg = REGIONS.find((r) => r.id === teamRegionId);
+  if (!teamReg) return false;
+  if (p.hometownProvince) return p.hometownProvince === teamReg.province;
+  const pReg = REGIONS.find((r) => r.id === p.hometownRegionId);
+  return Boolean(pReg && pReg.province === teamReg.province);
+}
+
 export function formatPersonalityGrade(p: Player): { ethic: string; clutch: string; loyalty: string } {
   const ethic = p.personality.workEthic >= 70 ? '성실' : p.personality.workEthic >= 45 ? '보통' : '게으름';
   const clutch = p.personality.clutch >= 70 ? '강심장' : p.personality.clutch >= 45 ? '보통' : '소심';
@@ -1876,7 +1906,7 @@ export function applyRivalTransferPenalty(state: GameState, movedPlayer: Player,
   const userRegion = REGIONS.find((r) => r.id === userTeam.regionId);
   const isRival = Boolean(userRegion?.rivals.includes(destTeam.regionId));
   if (!isRival) return false;
-  const isLocal = movedPlayer.hometownRegionId === userTeam.regionId;
+  const isLocal = isSameProvince(movedPlayer, userTeam.regionId);
   const isStar = (movedPlayer.fame ?? 30) >= 55 || movedPlayer.overall >= 64;
   if (!isLocal && !isStar) return false;
   const drop = isLocal && isStar ? 8 : 5;

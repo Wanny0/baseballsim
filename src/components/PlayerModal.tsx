@@ -1,6 +1,6 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName } from '../sim/engine';
+import { displayScoutPotential, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 
 interface Props {
@@ -35,7 +35,7 @@ export const PlayerModal: React.FC<Props> = ({
   onToggleForcedStarter,
 }) => {
   const grades = formatPersonalityGrade(player);
-  const isLocal = Boolean(userRegionId && player.hometownRegionId === userRegionId);
+  const isLocal = Boolean(userRegionId && isSameProvince(player, userRegionId));
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);

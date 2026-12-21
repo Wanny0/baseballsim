@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
-import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
+import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
 import { advanceAiDraftPicks, advancePostseason, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { REGIONS, formatTeamFullName } from './data/world';
+import { TeamLogo } from './components/TeamVisuals';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
 import { KoreaMapFounding } from './components/KoreaMapFounding';
 import { HomeTab } from './components/HomeTab';
@@ -89,12 +91,7 @@ export default function App() {
         {/* Top Slim Header */}
         <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
-              style={{ backgroundColor: userTeam.branding.primaryColor }}
-            >
-              {userTeam.branding.emblem}
-            </span>
+            <TeamLogo branding={userTeam.branding} size={28} />
             <span className="font-bold text-sm truncate">{userTeam.branding.fullName}</span>
           </div>
           <div className="text-[11px] font-semibold text-emerald-300 shrink-0">
@@ -136,7 +133,8 @@ export default function App() {
                   next.notifications.unshift({ id: uid('n'), day: next.day, text: `[스폰서 해지] 기존 모기업 중도 해지 위약금 ${penalty}억 발생`, type: 'warn' });
                 }
                 t.namingSponsor = sponsor;
-                t.branding.fullName = `${sponsor.name} ${t.branding.baseName}`;
+                const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
+                t.branding.fullName = formatTeamFullName(regShort, sponsor.name, t.branding.baseName);
                 if (changed && sponsor.tier > 1 && !penaltyMsg) {
                   t.fanLoyalty = clamp(t.fanLoyalty - 3, 10, 100);
                 }
@@ -260,13 +258,15 @@ export default function App() {
               onUpdateBranding={(patch) => {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
                 if (patch.baseName !== undefined) {
                   t.branding.baseName = patch.baseName;
-                  t.branding.fullName = `${t.namingSponsor.name} ${patch.baseName || '구단'}`;
+                  t.branding.fullName = formatTeamFullName(regShort, t.namingSponsor.name, patch.baseName || '구단');
                 }
                 if (patch.emblem) t.branding.emblem = patch.emblem;
                 if (patch.primaryColor) t.branding.primaryColor = patch.primaryColor;
                 if (patch.secondaryColor) t.branding.secondaryColor = patch.secondaryColor;
+                if (patch.jerseyStyle) t.branding.jerseyStyle = patch.jerseyStyle;
                 commit(next);
               }}
               onExportJson={() => exportGameJson(state)}
@@ -445,6 +445,19 @@ export default function App() {
                   p.rosterLevel = 1;
                   commit(next, `${p.name} 감독 선발 지시 등록 (갈등 주의!)`);
                 }
+              }}
+              onExtendContract={(playerId) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
+                const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
+                const newSal = Math.round(baseSal * loyalDisc * 10) / 10;
+                p.salary = newSal;
+                p.contractYears += 2;
+                p.morale = clamp(p.morale + 8, 15, 99);
+                commit(next, `${p.name} 계약 2년 연장! (연 ${newSal}억 · 잔여 ${p.contractYears}년)`);
               }}
             />
           )}

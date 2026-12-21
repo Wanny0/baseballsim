@@ -26,6 +26,7 @@ import {
   REGIONS,
   STADIUM_BRAND_POOL,
   SUB_SPONSOR_BRANDS,
+  formatTeamFullName,
 } from '../data/world';
 
 let idCounter = 1;
@@ -215,7 +216,14 @@ export function generatePlayer(opts: {
     player.preferredRole = opts.position === 'SP' ? 'SP' : player.overall >= 60 && Math.random() < 0.35 ? 'CL' : 'RP';
   }
   if (!isForeign) {
-    player.hometownRegionId = pick(REGIONS).id;
+    const homeReg = pick(REGIONS);
+    player.hometownRegionId = homeReg.id;
+    player.hometownProvince = homeReg.province;
+  }
+  player.teamTenureYears = opts.teamId ? Math.min(player.serviceYears, randInt(1, 8)) : 0;
+  if ((player.teamTenureYears ?? 0) >= 7) {
+    player.personality.loyalty = Math.max(player.personality.loyalty, 82);
+    player.isFranchiseStar = true;
   }
   return player;
 }
@@ -624,6 +632,7 @@ export function createNewGame(config: {
   primaryColor: string;
   secondaryColor: string;
   emblem: string;
+  jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan';
   startTier: 1 | 2;
 }): GameState {
   const userRegion = REGIONS.find((r) => r.id === config.regionId) ?? REGIONS[0];
@@ -631,7 +640,7 @@ export function createNewGame(config: {
     config.startTier === 1
       ? {
           id: uid('ns'),
-          name: `${userRegion.shortName}시민`,
+          name: '시민',
           tier: 1,
           industry: '공공/시민',
           annualSupport: 24,
@@ -659,11 +668,12 @@ export function createNewGame(config: {
     isUser: true,
     branding: {
       baseName: config.baseName || '드래곤즈',
-      fullName: config.startTier === 1 ? `${userRegion.shortName} ${config.baseName || '드래곤즈'}` : `${namingBase.name} ${config.baseName || '드래곤즈'}`,
+      fullName: formatTeamFullName(userRegion.shortName, namingBase.name, config.baseName || '드래곤즈'),
       shortName: config.shortName || userRegion.shortName.slice(0, 2),
       primaryColor: config.primaryColor,
       secondaryColor: config.secondaryColor,
       emblem: config.emblem,
+      jerseyStyle: config.jerseyStyle ?? 'classic',
     },
     stadiumBaseName: userRegion.defaultStadium,
     aiMode: 'balanced',
@@ -714,7 +724,9 @@ export function createNewGame(config: {
   const teams: Team[] = [userTeam];
   const players: Player[] = [...generateRosterForTeam(userTeamId, 57)];
 
-  const availablePresets = AI_TEAM_PRESETS.filter((p) => p.regionId !== userRegion.id).slice(0, 9);
+  // Pick 9 KBO opponent teams (exclude matching region first, or Kiwoom if user picks non-KBO city so 9 remain)
+  const nonMatching = AI_TEAM_PRESETS.filter((p) => p.regionId !== userRegion.id);
+  const availablePresets = (nonMatching.length >= 9 ? nonMatching : AI_TEAM_PRESETS).slice(0, 9);
   availablePresets.forEach((preset, idx) => {
     const region = REGIONS.find((r) => r.id === preset.regionId) ?? REGIONS[0];
     const teamId = `team-ai-${idx + 1}`;
@@ -724,11 +736,12 @@ export function createNewGame(config: {
       isUser: false,
       branding: {
         baseName: preset.baseName,
-        fullName: `${preset.sponsor} ${preset.baseName}`,
+        fullName: formatTeamFullName(region.shortName, preset.sponsor, preset.baseName),
         shortName: preset.shortName,
         primaryColor: preset.primary,
         secondaryColor: preset.secondary,
         emblem: preset.emblem,
+        jerseyStyle: preset.jerseyStyle,
       },
       stadiumBaseName: region.defaultStadium,
       aiMode: idx < 3 ? 'winNow' : idx < 7 ? 'balanced' : 'rebuild',

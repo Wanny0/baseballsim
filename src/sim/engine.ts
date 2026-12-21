@@ -1,4 +1,4 @@
-import {
+﻿import {
   GameLogSummary,
   GameState,
   Player,
@@ -595,6 +595,7 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     }
     if (d % 7 === 0) {
       manageAiRostersInSeason(state);
+      manageUserTeamByManager(state, d);
     }
     if (!state.tradeDeadlinePassed && d % 12 === 0) {
       simulateAiToAiTrade(state, d);
@@ -795,6 +796,33 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       (payroll + coachExp + upkeep + luxuryTax + deadCap);
     t.finances.cash = Math.round(clamp(t.finances.cash + net, -30, 800) * 10) / 10;
 
+    // Check capital erosion (GM firing condition) for user team
+    if (t.isUser && t.finances.cash <= -30) {
+      state.fired = true;
+      state.firedReason = `자본잠식(구단 자금 ${t.finances.cash.toFixed(1)}억)으로 이사회가 단장을 해임했습니다.`;
+      state.notifications.unshift({
+        id: uid('n'),
+        day: state.day,
+        text: `[단장 해임] ${state.firedReason}`,
+        type: 'warn',
+      });
+    }
+
+    // Manager resignation if satisfaction is very low
+    if (t.isUser) {
+      const mgr = t.coaches.find((c) => c.role === 'manager');
+      if (mgr && mgr.satisfaction < 38) {
+        const nextMgr = generateCoach('manager', 60);
+        t.coaches = t.coaches.map((c) => (c.id === mgr.id ? nextMgr : c));
+        state.notifications.unshift({
+          id: uid('n'),
+          day: state.day,
+          text: `[감독 사임] ${mgr.name} 감독이 프런트와의 갈등(만족도 ${Math.round(mgr.satisfaction)})으로 팀을 떠났습니다. 신임: ${nextMgr.name}`,
+          type: 'warn',
+        });
+      }
+    }
+
     // AI invests surplus cash into stadium/training/farm facilities & dome!
     if (!t.isUser && t.finances.cash > 95) {
       if (!t.facilities.dome && t.finances.cash >= 210 && Math.random() < 0.35) {
@@ -981,10 +1009,19 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
     if (p.contractYears <= 0 && !p.isForeign) {
       p.salary = calcSuggestedSalary(p.overall, p.age, false);
-      if (p.teamId && !team?.isUser && p.overall >= 58) {
+      const lowLoyaltyExit = p.morale < 48 && p.personality.loyalty < 48;
+      if (p.teamId && !team?.isUser && p.overall >= 58 && !lowLoyaltyExit) {
         // AI auto-resign core players
         p.contractYears = randInt(2, 3);
       } else {
+        if (team?.isUser && lowLoyaltyExit) {
+          state.notifications.unshift({
+            id: uid('n'),
+            day: state.day,
+            text: `[로열티 이탈] ${p.name} 선수가 낮은 팀 충성도/사기로 재계약을 거부하고 FA 시장으로 떠났습니다.`,
+            type: 'warn',
+          });
+        }
         p.teamId = null;
         newFAs.push(p);
       }
@@ -1088,6 +1125,162 @@ export function repairAiRosters(state: GameState): void {
     }
     autoSetLineupAndRotation(t, state.players);
   }
+}
+
+export function manageUserTeamByManager(state: GameState, day: number): void {
+  const team = state.teams.find((t) => t.id === state.userTeamId);
+  if (!team || team.controlMode !== 'delegated') return;
+  const tp = state.players.filter((p) => p.teamId === team.id);
+  const forced = new Set((team.forcedStarterIds ?? []).slice(0, 2));
+  const mgr = team.coaches.find((c) => c.role === 'manager');
+
+  // Ensure forced starters are in 1군
+  for (const id of forced) {
+    const p = tp.find((x) => x.id === id);
+    if (p && p.rosterLevel !== 1 && p.injuryDays === 0) {
+      p.rosterLevel = 1;
+    }
+  }
+
+  // Demote injured or exhausted non-forced 1군 players
+  for (const p of tp) {
+    if (p.rosterLevel === 1 && !forced.has(p.id) && (p.injuryDays > 0 || p.fatigue >= 82)) {
+      const sub = tp
+        .filter((x) => x.rosterLevel === 2 && x.injuryDays === 0 && x.isPitcher === p.isPitcher && x.fatigue < 45)
+        .sort((a, b) => b.overall - a.overall)[0];
+      if (sub) {
+        p.rosterLevel = 2;
+        sub.rosterLevel = 1;
+      }
+    }
+  }
+
+  // Trim 1군 to max 23 players
+  const level1 = tp.filter((p) => p.rosterLevel === 1 && !forced.has(p.id)).sort((a, b) => a.overall - b.overall);
+  let totalL1 = tp.filter((p) => p.rosterLevel === 1).length;
+  for (const p of level1) {
+    if (totalL1 <= 23) break;
+    if (!p.isForeign) {
+      p.rosterLevel = 2;
+      totalL1 -= 1;
+    }
+  }
+
+  // Manager auto-sorts lineup & rotation, then injects forced starters
+  autoSetLineupAndRotation(team, state.players);
+  if (forced.size > 0) {
+    let friction = false;
+    for (const id of forced) {
+      const fp = tp.find((x) => x.id === id && x.injuryDays === 0);
+      if (!fp) continue;
+      if (!fp.isPitcher && !team.lineupIds.includes(fp.id)) {
+        const bumpedId = team.lineupIds[team.lineupIds.length - 1];
+        const bumped = tp.find((x) => x.id === bumpedId);
+        team.lineupIds[team.lineupIds.length - 1] = fp.id;
+        if (bumped && bumped.overall > fp.overall + 3) {
+          friction = true;
+          bumped.morale = clamp(bumped.morale - 6, 15, 99);
+          if (bumped.morale < 52 && bumped.personality.loyalty < 55 && !bumped.tradeRequested) {
+            bumped.tradeRequested = true;
+            bumped.onTradeBlock = true;
+            state.notifications.unshift({
+              id: uid('n'),
+              day,
+              text: `[선수 불만] ${bumped.name}, 선발 제외 불만으로 트레이드 요청!`,
+              type: 'warn',
+            });
+          }
+        }
+      } else if (fp.isPitcher && !team.rotationIds.includes(fp.id) && team.closerId !== fp.id) {
+        if (fp.preferredRole === 'CL') team.closerId = fp.id;
+        else team.rotationIds[team.rotationIds.length - 1] = fp.id;
+        friction = true;
+      }
+    }
+    if (mgr && friction) {
+      mgr.satisfaction = clamp(mgr.satisfaction - 3.5, 10, 100);
+      if (mgr.satisfaction < 55 && Math.random() < 0.35) {
+        state.notifications.unshift({
+          id: uid('n'),
+          day,
+          text: `[감독 불만] ${mgr.name} 감독: "프런트의 과도한 선발 개입이 팀 운영을 어렵게 합니다."`,
+          type: 'warn',
+        });
+      }
+    }
+  } else if (mgr) {
+    mgr.satisfaction = clamp(mgr.satisfaction + 0.6, 10, 100);
+  }
+}
+
+export interface IncomeForecastRow {
+  label: string;
+  year: number;
+  revenue: number;
+  ticketGoods: number;
+  tv: number;
+  sponsors: number;
+  payroll: number;
+  coaches: number;
+  upkeep: number;
+  deadCap: number;
+  net: number;
+  projectedCash: number;
+}
+
+export function getIncomeForecast(state: GameState, team: Team): IncomeForecastRow[] {
+  const tp = state.players.filter((p) => p.teamId === team.id);
+  const gamesPlayed = Math.max(1, team.record.wins + team.record.losses + team.record.draws);
+  const paceFactor = state.phase === 'regular' && gamesPlayed >= 5 ? 144 / gamesPlayed : 1;
+  const estTicketGoods =
+    state.phase === 'regular' && gamesPlayed >= 5
+      ? (team.finances.ticketIncome + team.finances.goodsIncome) * paceFactor
+      : Math.max(38, team.facilities.stadiumLevel * 12 + (team.facilities.dome ? 18 : 0) + team.fanLoyalty * 0.28);
+
+  const tv = 24;
+  const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
+  const upkeep =
+    team.facilities.stadiumLevel * 9 +
+    (team.facilities.dome ? 16 : 0) +
+    team.facilities.amenitiesLevel * 4.5 +
+    team.facilities.trainingLevel * 4.5 +
+    team.facilities.farmLevel * 3.5;
+
+  const rows: IncomeForecastRow[] = [];
+  let runningCash = team.finances.cash;
+
+  for (let offset = 0; offset < 3; offset++) {
+    const payroll = tp
+      .filter((p) => p.contractYears > offset)
+      .reduce((a, p) => a + p.salary, 0);
+    const naming = team.namingSponsor.tier === 1 || team.namingSponsor.yearsLeft > offset ? team.namingSponsor.annualSupport * 0.65 : 0;
+    const stadium = team.stadiumDeal && team.stadiumDeal.yearsLeft > offset ? team.stadiumDeal.annualFee : 0;
+    const subs = team.subSponsors
+      .filter((s) => s.yearsLeft > offset)
+      .reduce((a, s) => a + s.annualFee, 0);
+    const sponsors = Math.round((naming + stadium + subs) * 10) / 10;
+    const deadCap = offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
+    const ticketGoods = Math.round(estTicketGoods * (offset === 0 ? 1 : 1.0) * 10) / 10;
+    const revenue = Math.round((ticketGoods + tv + sponsors) * 10) / 10;
+    const expense = Math.round((payroll + coachExp + upkeep + deadCap) * 10) / 10;
+    const net = Math.round((revenue - expense) * 10) / 10;
+    runningCash = Math.round((runningCash + net) * 10) / 10;
+    rows.push({
+      label: offset === 0 ? '올해(예상)' : `+${offset}년(${state.year + offset})`,
+      year: state.year + offset,
+      revenue,
+      ticketGoods,
+      tv,
+      sponsors,
+      payroll: Math.round(payroll * 10) / 10,
+      coaches: Math.round(coachExp * 10) / 10,
+      upkeep: Math.round(upkeep * 10) / 10,
+      deadCap: Math.round(deadCap * 10) / 10,
+      net,
+      projectedCash: runningCash,
+    });
+  }
+  return rows;
 }
 
 export function runDraftLottery(state: GameState): void {

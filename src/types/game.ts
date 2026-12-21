@@ -115,6 +115,7 @@ export interface Player {
   favorite?: boolean; // 즐겨찾기
   primaryPosition?: BatterPosition; // 원래 주포지션
   secondaryPositions?: BatterPosition[]; // 멀티포지션(부포지션)
+  tradeRequested?: boolean; // 불만/출전 부족으로 트레이드 요청
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';
@@ -256,6 +257,7 @@ export interface Team {
   championships: number;
   lastRank: number;
   history: { year: number; rank: number; wins: number; losses: number; cashEnd: number; champion: boolean }[];
+  forcedStarterIds?: string[]; // 단장이 감독에게 선발 지시한 선수 (최대 2명)
 }
 
 export interface ScheduledGame {
@@ -359,4 +361,6 @@ export interface GameState {
   incomingOffers?: TradeOffer[];
   starSigningsThisYear?: number;
   starBuzzBoost?: number; // temporary fan/attendance boost from signing star players
+  fired?: boolean; // 자본잠식/실적 부진으로 단장 해고
+  firedReason?: string;
 }

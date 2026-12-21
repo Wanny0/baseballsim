@@ -1,28 +1,34 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics } from '../sim/engine';
-import { X, ArrowLeftRight, Star } from 'lucide-react';
+import { displayScoutPotential, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics } from '../sim/engine';
+import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 
 interface Props {
   player: Player;
   teamName: string;
   isUserPlayer?: boolean;
+  scoutRating?: number;
+  isForcedStarter?: boolean;
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
   onToggleFavorite?: (playerId: string) => void;
   onReleasePlayer?: (playerId: string) => void;
   onRetirePlayer?: (playerId: string) => void;
+  onToggleForcedStarter?: (playerId: string) => void;
 }
 
 export const PlayerModal: React.FC<Props> = ({
   player,
   teamName,
   isUserPlayer,
+  scoutRating = 60,
+  isForcedStarter,
   onClose,
   onToggleTradeBlock,
   onToggleFavorite,
   onReleasePlayer,
   onRetirePlayer,
+  onToggleForcedStarter,
 }) => {
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
@@ -68,7 +74,8 @@ export const PlayerModal: React.FC<Props> = ({
               )}
             </h3>
             <p className="text-xs text-slate-400">
-              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 잠재력 <b className="text-amber-300">{player.potential}</b>
+              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 예상 잠재력{' '}
+              <b className="text-amber-300">{displayScoutPotential(player, scoutRating)}</b>
             </p>
             <p className="text-[11px] text-emerald-300 mt-0.5">
               계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
@@ -224,6 +231,19 @@ export const PlayerModal: React.FC<Props> = ({
 
         {isUserPlayer && (
           <div className="space-y-2">
+            {onToggleForcedStarter && (
+              <button
+                onClick={() => onToggleForcedStarter(player.id)}
+                className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                  isForcedStarter
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                }`}
+              >
+                <Megaphone className="w-3.5 h-3.5" />
+                {isForcedStarter ? '감독 선발 지시 해제' : '감독에게 선발 지시 (최대 2명)'}
+              </button>
+            )}
             {onToggleTradeBlock && (
               <button
                 onClick={() => onToggleTradeBlock(player.id)}

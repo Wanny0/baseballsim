@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
-import { getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
+import { getIncomeForecast, getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
 import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award } from 'lucide-react';
 
@@ -156,15 +156,20 @@ export const ManageTab: React.FC<Props> = ({
                       </div>
                       {o.description && <div className="text-[10px] text-slate-500 mt-0.5">{o.description}</div>}
                     </div>
-                    <button
-                      disabled={isCurrent}
-                      onClick={() => onAcceptNamingSponsor(o)}
-                      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
-                        isCurrent ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 active:scale-95'
-                      }`}
-                    >
-                      {isCurrent ? '계약중' : '선택'}
-                    </button>
+            <button
+              disabled={isCurrent}
+              onClick={() => {
+                const locked = userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0;
+                const penalty = locked ? Math.round(userTeam.namingSponsor.annualSupport * userTeam.namingSponsor.yearsLeft * 0.35 * 10) / 10 : 0;
+                if (locked && !window.confirm(`기존 스폰서 계약(${userTeam.namingSponsor.yearsLeft}년 남음)을 중도 해지할까요?\n위약금 ${penalty}억 및 팬 충성도 -4 페널티가 발생합니다.`)) return;
+                onAcceptNamingSponsor(o);
+              }}
+              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                isCurrent ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 active:scale-95'
+              }`}
+            >
+              {isCurrent ? '계약중' : userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0 ? '위약 교체' : '선택'}
+            </button>
                   </div>
                 );
               })}
@@ -349,6 +354,49 @@ export const ManageTab: React.FC<Props> = ({
 
       {section === 'budget' && (
         <div className="space-y-3">
+          {/* 3-Year Income Statement Forecast */}
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-slate-200">손익계산서 (현재 · 1~2년 예상)</h3>
+              <span className="text-[10px] text-rose-300">-30억 이하 자본잠식 해고</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11px] text-right">
+                <thead className="text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th className="text-left py-1">항목(억)</th>
+                    {getIncomeForecast(state, userTeam).map((r) => (
+                      <th key={r.label} className="py-1">{r.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {(() => {
+                    const rows = getIncomeForecast(state, userTeam);
+                    return (
+                      <>
+                        <tr><td className="text-left py-1 text-slate-300">입장·굿즈</td>{rows.map((r) => <td key={r.year}>{r.ticketGoods.toFixed(1)}</td>)}</tr>
+                        <tr><td className="text-left py-1 text-slate-300">중계권</td>{rows.map((r) => <td key={r.year}>{r.tv.toFixed(1)}</td>)}</tr>
+                        <tr><td className="text-left py-1 text-sky-300">스폰서(보장)</td>{rows.map((r) => <td key={r.year}>{r.sponsors.toFixed(1)}</td>)}</tr>
+                        <tr className="text-rose-300/90"><td className="text-left py-1">선수 연봉</td>{rows.map((r) => <td key={r.year}>-{r.payroll.toFixed(1)}</td>)}</tr>
+                        <tr className="text-rose-300/90"><td className="text-left py-1">코치·유지비</td>{rows.map((r) => <td key={r.year}>-{(r.coaches + r.upkeep).toFixed(1)}</td>)}</tr>
+                        <tr className="text-rose-300/90"><td className="text-left py-1">방출 데드머니</td>{rows.map((r) => <td key={r.year}>-{r.deadCap.toFixed(1)}</td>)}</tr>
+                        <tr className="font-bold border-t border-slate-700">
+                          <td className="text-left py-1.5">당기순손익</td>
+                          {rows.map((r) => <td key={r.year} className={r.net >= 0 ? 'text-emerald-300' : 'text-rose-400'}>{r.net >= 0 ? `+${r.net.toFixed(1)}` : r.net.toFixed(1)}</td>)}
+                        </tr>
+                        <tr className="font-bold">
+                          <td className="text-left py-1">예상 현금</td>
+                          {rows.map((r) => <td key={r.year} className={r.projectedCash <= -30 ? 'text-rose-400' : 'text-slate-100'}>{r.projectedCash.toFixed(1)}</td>)}
+                        </tr>
+                      </>
+                    );
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
             <h3 className="font-bold text-slate-300">현재 시즌 재정 현황</h3>
             <div className="grid grid-cols-2 gap-2">

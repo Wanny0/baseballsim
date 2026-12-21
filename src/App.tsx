@@ -57,6 +57,32 @@ export default function App() {
 
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
 
+  if (state.fired) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+        <div className="max-w-sm w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+          <div className="text-4xl">📋</div>
+          <h1 className="text-xl font-black text-rose-400">단장 해임 (자본잠식)</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">{state.firedReason ?? '재정 악화로 이사회가 단장을 해임했습니다.'}</p>
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
+            <div>운영 시즌: <b>{state.archives.length}시즌</b></div>
+            <div>통산 우승: <b className="text-amber-300">{userTeam.championships}회</b></div>
+            <div>최종 자금: <b className="text-rose-400">{userTeam.finances.cash.toFixed(1)}억</b></div>
+          </div>
+          <button
+            onClick={async () => {
+              await clearGameState();
+              setState(null);
+            }}
+            className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+          >
+            새 구단 창단 (다시 시작)
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <div className="max-w-lg mx-auto min-h-screen flex flex-col">
@@ -100,12 +126,21 @@ export default function App() {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 const changed = t.namingSponsor.name !== sponsor.name;
+                let penaltyMsg = '';
+                if (changed && t.namingSponsor.tier > 1 && t.namingSponsor.yearsLeft > 0) {
+                  const penalty = Math.round(t.namingSponsor.annualSupport * t.namingSponsor.yearsLeft * 0.35 * 10) / 10;
+                  t.finances.cash = Math.round((t.finances.cash - penalty) * 10) / 10;
+                  t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + penalty) * 10) / 10;
+                  t.fanLoyalty = clamp(t.fanLoyalty - 4, 10, 100);
+                  penaltyMsg = ` (위약금 ${penalty}억, 팬심 -4)`;
+                  next.notifications.unshift({ id: uid('n'), day: next.day, text: `[스폰서 해지] 기존 모기업 중도 해지 위약금 ${penalty}억 발생`, type: 'warn' });
+                }
                 t.namingSponsor = sponsor;
-                t.branding.fullName = `${sponsor.tier === 1 ? sponsor.name : sponsor.name} ${t.branding.baseName}`;
-                if (changed && sponsor.tier > 1) {
+                t.branding.fullName = `${sponsor.name} ${t.branding.baseName}`;
+                if (changed && sponsor.tier > 1 && !penaltyMsg) {
                   t.fanLoyalty = clamp(t.fanLoyalty - 3, 10, 100);
                 }
-                commit(next, `모기업 계약 완료: ${t.branding.fullName}`);
+                commit(next, `모기업 계약 완료: ${t.branding.fullName}${penaltyMsg}`);
               }}
               onAcceptStadiumDeal={(deal: StadiumNamingDeal) => {
                 const next = structuredClone(state);
@@ -331,6 +366,25 @@ export default function App() {
                   type: 'info',
                 });
                 commit(next, `${p.name} 선수 은퇴 처리 완료`);
+              }}
+              onToggleForcedStarter={(playerId) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                const cur = t.forcedStarterIds ?? [];
+                if (cur.includes(playerId)) {
+                  t.forcedStarterIds = cur.filter((id) => id !== playerId);
+                  commit(next, `${p.name} 선발 지시 해제`);
+                } else {
+                  if (cur.length >= 2) {
+                    commit(next, '선발 지시는 최대 2명까지만 가능합니다.');
+                    return;
+                  }
+                  t.forcedStarterIds = [...cur, playerId];
+                  p.rosterLevel = 1;
+                  commit(next, `${p.name} 감독 선발 지시 등록 (갈등 주의!)`);
+                }
               }}
             />
           )}

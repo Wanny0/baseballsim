@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
-import { calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
+import { calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
 import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 
@@ -10,6 +10,7 @@ interface Props {
   onToggleControlMode: (mode: 'delegated' | 'manual') => void;
   onUpdateStrategy: (patch: Partial<Strategy>) => void;
   onAutoLineup: () => void;
+  onAutoFixRoster: () => void;
   onToggleRosterLevel: (playerId: string) => void;
   onHireCoach: (coach: Coach) => void;
   onMoveLineup: (index: number, dir: -1 | 1) => void;
@@ -83,6 +84,7 @@ export const RosterTab: React.FC<Props> = ({
   onToggleControlMode,
   onUpdateStrategy,
   onAutoLineup,
+  onAutoFixRoster,
   onToggleRosterLevel,
   onHireCoach,
   onMoveLineup,
@@ -217,6 +219,60 @@ export const RosterTab: React.FC<Props> = ({
 
       {sub === 'all' && (
         <section className="space-y-2">
+          {/* AI Callup / Demotion Recommendations */}
+          {(() => {
+            const rec = getAiRosterRecommendations(state, userTeam.id);
+            if (rec.demotions.length === 0 && rec.callups.length === 0 && rec.firstCount <= 28) return null;
+            return (
+              <div className={`rounded-2xl p-3 border space-y-2 ${rec.firstCount > 28 ? 'bg-rose-500/10 border-rose-500/40' : 'bg-slate-900 border-slate-800'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-amber-300 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" /> AI 1·2군 콜업/말소 추천
+                    {rec.firstCount > 28 && <span className="text-rose-300">({rec.firstCount}/28 초과!)</span>}
+                  </span>
+                  <button
+                    onClick={onAutoFixRoster}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                  >
+                    AI 28명 자동 정리
+                  </button>
+                </div>
+                {rec.demotions.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] text-rose-300 font-semibold">말소 추천 (1군 → 2군)</div>
+                    <div className="flex flex-wrap gap-1">
+                      {rec.demotions.map((d) => (
+                        <button
+                          key={d.player.id}
+                          onClick={() => onToggleRosterLevel(d.player.id)}
+                          className="px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[10px] text-rose-200 hover:bg-rose-500/25"
+                        >
+                          [{d.player.position}] {d.player.name} · {d.reason} (말소)
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {rec.callups.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] text-emerald-300 font-semibold">콜업 추천 (2군 → 1군)</div>
+                    <div className="flex flex-wrap gap-1">
+                      {rec.callups.map((c) => (
+                        <button
+                          key={c.player.id}
+                          onClick={() => onToggleRosterLevel(c.player.id)}
+                          className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          [{c.player.position}] {c.player.name} · {c.reason} (콜업)
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Salary Cap & Luxury Tax Banner */}
           {(() => {
             const capInfo = calcPayrollAndTax(state, userTeam.id);

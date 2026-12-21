@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
@@ -119,13 +119,32 @@ export default function App() {
             <HomeTab
               state={state}
               userTeam={userTeam}
-              onSimDays={(days) => commit(simulateDays(structuredClone(state), days))}
-              onAdvancePostseason={() => commit(advancePostseason(structuredClone(state)))}
+              onSimDays={(days) => {
+                const firstCnt = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
+                if (firstCnt > 28) {
+                  setToast(`1군 엔트리 초과 (${firstCnt}/28명)! 28명 이하로 정리해 주세요.`);
+                  return;
+                }
+                commit(simulateDays(structuredClone(state), days));
+              }}
+              onAdvancePostseason={() => {
+                const firstCnt = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
+                if (firstCnt > 28) {
+                  setToast(`1군 엔트리 초과 (${firstCnt}/28명)! 28명 이하로 정리해 주세요.`);
+                  return;
+                }
+                commit(advancePostseason(structuredClone(state)));
+              }}
               onStartNextSeason={() => {
                 const next = startNextSeason(structuredClone(state));
                 commit(next, `${next.year} 시즌 개막!`);
               }}
               onGoTab={setTab}
+              onAutoFixRoster={() => {
+                const next = structuredClone(state);
+                const res = applyAiRosterAutoFix(next, next.userTeamId);
+                commit(next, `AI 1군 엔트리 자동 정리 (말소 ${res.demoted}명 · 콜업 ${res.calledUp}명)`);
+              }}
             />
           )}
 
@@ -304,6 +323,11 @@ export default function App() {
             <RosterTab
               state={state}
               userTeam={userTeam}
+              onAutoFixRoster={() => {
+                const next = structuredClone(state);
+                const res = applyAiRosterAutoFix(next, next.userTeamId);
+                commit(next, `AI 1군 엔트리 자동 정리 (말소 ${res.demoted}명 · 콜업 ${res.calledUp}명)`);
+              }}
               onToggleControlMode={(mode) => {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;

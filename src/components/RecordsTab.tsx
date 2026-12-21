@@ -3,6 +3,7 @@ import { GameState } from '../types/game';
 import { getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamStatsSummary } from '../sim/engine';
 import { Trophy, Award } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
+import { EmblemVector } from './TeamVisuals';
 
 interface Props {
   state: GameState;
@@ -11,19 +12,92 @@ interface Props {
 export const RecordsTab: React.FC<Props> = ({ state }) => {
   const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'history'>('standings');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [standSort, setStandSort] = useState<{ key: 'wins' | 'losses' | 'draws' | 'pct' | 'gb'; dir: 'asc' | 'desc' }>({ key: 'pct', dir: 'desc' });
+  const [teamSort, setTeamSort] = useState<{ key: 'avg' | 'hr' | 'diff' | 'era' | 'loyalty'; dir: 'asc' | 'desc' }>({ key: 'avg', dir: 'desc' });
+  const [batSort, setBatSort] = useState<{ key: 'avg' | 'hr' | 'rbi' | 'ops'; dir: 'asc' | 'desc' }>({ key: 'ops', dir: 'desc' });
+  const [pitSort, setPitSort] = useState<{ key: 'era' | 'wins' | 'saves' | 'so'; dir: 'asc' | 'desc' }>({ key: 'era', dir: 'asc' });
 
   const standings = getStandings(state.teams);
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const leader = standings[0];
 
+  const toggleStandSort = (key: typeof standSort.key) => {
+    const defaultDir = key === 'losses' || key === 'gb' ? 'asc' : 'desc';
+    setStandSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: defaultDir }));
+  };
+  const toggleTeamSort = (key: typeof teamSort.key) => {
+    const defaultDir = key === 'era' ? 'asc' : 'desc';
+    setTeamSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: defaultDir }));
+  };
+  const toggleBatSort = (key: typeof batSort.key) => {
+    setBatSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: 'desc' }));
+  };
+  const togglePitSort = (key: typeof pitSort.key) => {
+    const defaultDir = key === 'era' ? 'asc' : 'desc';
+    setPitSort((prev) => (prev.key === key ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: defaultDir }));
+  };
+  const arrow = (active: boolean, dir: 'asc' | 'desc') => (active ? (dir === 'desc' ? '▼' : '▲') : '');
+
+  const sortedStandings = [...standings].sort((a, b) => {
+    const aG = a.record.wins + a.record.losses;
+    const bG = b.record.wins + b.record.losses;
+    const aPct = aG > 0 ? a.record.wins / aG : 0;
+    const bPct = bG > 0 ? b.record.wins / bG : 0;
+    const aGb = ((leader.record.wins - a.record.wins) + (a.record.losses - leader.record.losses)) / 2;
+    const bGb = ((leader.record.wins - b.record.wins) + (b.record.losses - leader.record.losses)) / 2;
+    const val = (t: typeof a, pct: number, gb: number) =>
+      standSort.key === 'wins'
+        ? t.record.wins
+        : standSort.key === 'losses'
+        ? t.record.losses
+        : standSort.key === 'draws'
+        ? t.record.draws
+        : standSort.key === 'gb'
+        ? gb
+        : pct;
+    const diff = val(a, aPct, aGb) - val(b, bPct, bGb);
+    return standSort.dir === 'asc' ? diff : -diff;
+  });
+
+  const sortedTeamStats = [...standings]
+    .map((t) => ({ team: t, ts: getTeamStatsSummary(state, t) }))
+    .sort((a, b) => {
+      const getV = (x: typeof a) =>
+        teamSort.key === 'avg'
+          ? x.ts.teamAvg
+          : teamSort.key === 'hr'
+          ? x.ts.teamHr
+          : teamSort.key === 'diff'
+          ? x.ts.runDiff
+          : teamSort.key === 'era'
+          ? x.ts.teamEra
+          : x.team.fanLoyalty;
+      const diff = getV(a) - getV(b);
+      return teamSort.dir === 'asc' ? diff : -diff;
+    });
+
   const batters = state.players
     .filter((p) => !p.isPitcher && p.stats.ab >= 20)
-    .sort((a, b) => getPlayerBattingMetrics(b.stats).ops - getPlayerBattingMetrics(a.stats).ops)
+    .sort((a, b) => {
+      const ma = getPlayerBattingMetrics(a.stats);
+      const mb = getPlayerBattingMetrics(b.stats);
+      const va = batSort.key === 'avg' ? ma.avg : batSort.key === 'hr' ? a.stats.hr : batSort.key === 'rbi' ? a.stats.rbi : ma.ops;
+      const vb = batSort.key === 'avg' ? mb.avg : batSort.key === 'hr' ? b.stats.hr : batSort.key === 'rbi' ? b.stats.rbi : mb.ops;
+      const diff = va - vb;
+      return batSort.dir === 'asc' ? diff : -diff;
+    })
     .slice(0, 15);
 
   const pitchers = state.players
     .filter((p) => p.isPitcher && p.stats.ipOuts >= 12)
-    .sort((a, b) => (a.stats.er * 27) / a.stats.ipOuts - (b.stats.er * 27) / b.stats.ipOuts)
+    .sort((a, b) => {
+      const eraA = (a.stats.er * 27) / a.stats.ipOuts;
+      const eraB = (b.stats.er * 27) / b.stats.ipOuts;
+      const va = pitSort.key === 'era' ? eraA : pitSort.key === 'wins' ? a.stats.wins : pitSort.key === 'saves' ? a.stats.saves : a.stats.soPitched;
+      const vb = pitSort.key === 'era' ? eraB : pitSort.key === 'wins' ? b.stats.wins : pitSort.key === 'saves' ? b.stats.saves : b.stats.soPitched;
+      const diff = va - vb;
+      return pitSort.dir === 'asc' ? diff : -diff;
+    })
     .slice(0, 15);
 
   const modalPlayer = selectedPlayerId ? state.players.find((p) => p.id === selectedPlayerId) : null;
@@ -52,33 +126,45 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
       {sub === 'standings' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[24px_1fr_34px_34px_42px_34px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+          <div className="grid grid-cols-[22px_1fr_32px_32px_28px_42px_34px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
             <span>#</span>
-            <span>구단</span>
-            <span className="text-right">승</span>
-            <span className="text-right">패</span>
-            <span className="text-right">승률</span>
-            <span className="text-right">차</span>
+            <span>구단 (항목 클릭 정렬)</span>
+            <button onClick={() => toggleStandSort('wins')} className={`text-right ${standSort.key === 'wins' ? 'text-emerald-300' : ''}`}>
+              승{arrow(standSort.key === 'wins', standSort.dir)}
+            </button>
+            <button onClick={() => toggleStandSort('losses')} className={`text-right ${standSort.key === 'losses' ? 'text-emerald-300' : ''}`}>
+              패{arrow(standSort.key === 'losses', standSort.dir)}
+            </button>
+            <button onClick={() => toggleStandSort('draws')} className={`text-right ${standSort.key === 'draws' ? 'text-emerald-300' : ''}`}>
+              무{arrow(standSort.key === 'draws', standSort.dir)}
+            </button>
+            <button onClick={() => toggleStandSort('pct')} className={`text-right ${standSort.key === 'pct' ? 'text-emerald-300' : ''}`}>
+              승률{arrow(standSort.key === 'pct', standSort.dir)}
+            </button>
+            <button onClick={() => toggleStandSort('gb')} className={`text-right ${standSort.key === 'gb' ? 'text-emerald-300' : ''}`}>
+              차{arrow(standSort.key === 'gb', standSort.dir)}
+            </button>
           </div>
-          {standings.map((t, i) => {
+          {sortedStandings.map((t, i) => {
             const g = t.record.wins + t.record.losses;
             const pct = g > 0 ? (t.record.wins / g).toFixed(3) : '.000';
-            const gb =
-              i === 0 ? '-' : (((leader.record.wins - t.record.wins) + (t.record.losses - leader.record.losses)) / 2).toFixed(1);
+            const gbVal = ((leader.record.wins - t.record.wins) + (t.record.losses - leader.record.losses)) / 2;
+            const gb = gbVal <= 0 ? '-' : gbVal.toFixed(1);
             return (
               <div
                 key={t.id}
-                className={`grid grid-cols-[24px_1fr_34px_34px_42px_34px] items-center px-3 py-2.5 text-xs border-t border-slate-800/80 ${
+                className={`grid grid-cols-[22px_1fr_32px_32px_28px_42px_34px] items-center px-3 py-2.5 text-xs border-t border-slate-800/80 ${
                   t.isUser ? 'bg-emerald-500/10 font-bold' : ''
                 }`}
               >
                 <span className={i < 5 ? 'text-amber-300 font-bold' : 'text-slate-500'}>{i + 1}</span>
                 <span className="truncate flex items-center gap-1.5">
-                  <span>{t.branding.emblem}</span>
+                  <EmblemVector emblem={t.branding.emblem} accentColor={t.branding.secondaryColor} size={15} />
                   <span className="truncate">{t.branding.fullName}</span>
                 </span>
                 <span className="text-right">{t.record.wins}</span>
                 <span className="text-right text-slate-400">{t.record.losses}</span>
+                <span className="text-right text-slate-500">{t.record.draws}</span>
                 <span className="text-right">{pct}</span>
                 <span className="text-right text-slate-400">{gb}</span>
               </div>
@@ -89,45 +175,63 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
       {sub === 'team' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_42px_34px_38px_42px_36px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
-            <span>구단</span>
-            <span className="text-right">타율</span>
-            <span className="text-right">HR</span>
-            <span className="text-right">득실</span>
-            <span className="text-right">ERA</span>
-            <span className="text-right">팬심</span>
+          <div className="grid grid-cols-[1fr_44px_34px_40px_44px_36px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+            <span>구단 (클릭 정렬)</span>
+            <button onClick={() => toggleTeamSort('avg')} className={`text-right ${teamSort.key === 'avg' ? 'text-emerald-300' : ''}`}>
+              타율{arrow(teamSort.key === 'avg', teamSort.dir)}
+            </button>
+            <button onClick={() => toggleTeamSort('hr')} className={`text-right ${teamSort.key === 'hr' ? 'text-emerald-300' : ''}`}>
+              HR{arrow(teamSort.key === 'hr', teamSort.dir)}
+            </button>
+            <button onClick={() => toggleTeamSort('diff')} className={`text-right ${teamSort.key === 'diff' ? 'text-emerald-300' : ''}`}>
+              득실{arrow(teamSort.key === 'diff', teamSort.dir)}
+            </button>
+            <button onClick={() => toggleTeamSort('era')} className={`text-right ${teamSort.key === 'era' ? 'text-emerald-300' : ''}`}>
+              ERA{arrow(teamSort.key === 'era', teamSort.dir)}
+            </button>
+            <button onClick={() => toggleTeamSort('loyalty')} className={`text-right ${teamSort.key === 'loyalty' ? 'text-emerald-300' : ''}`}>
+              팬심{arrow(teamSort.key === 'loyalty', teamSort.dir)}
+            </button>
           </div>
-          {standings.map((t) => {
-            const ts = getTeamStatsSummary(state, t);
-            return (
-              <div
-                key={t.id}
-                className={`grid grid-cols-[1fr_42px_34px_38px_42px_36px] items-center px-3 py-2.5 text-[11px] border-t border-slate-800/80 ${
-                  t.isUser ? 'bg-emerald-500/10 font-bold' : ''
-                }`}
-              >
-                <span className="truncate">{t.branding.emblem} {t.branding.shortName}</span>
-                <span className="text-right text-emerald-300">{ts.teamAvg.toFixed(3)}</span>
-                <span className="text-right">{ts.teamHr}</span>
-                <span className={`text-right ${ts.runDiff >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {ts.runDiff >= 0 ? `+${ts.runDiff}` : ts.runDiff}
-                </span>
-                <span className="text-right text-sky-300">{ts.teamEra.toFixed(2)}</span>
-                <span className="text-right text-slate-300">{Math.round(t.fanLoyalty)}</span>
-              </div>
-            );
-          })}
+          {sortedTeamStats.map(({ team: t, ts }) => (
+            <div
+              key={t.id}
+              className={`grid grid-cols-[1fr_44px_34px_40px_44px_36px] items-center px-3 py-2.5 text-[11px] border-t border-slate-800/80 ${
+                t.isUser ? 'bg-emerald-500/10 font-bold' : ''
+              }`}
+            >
+              <span className="truncate flex items-center gap-1.5">
+                <EmblemVector emblem={t.branding.emblem} accentColor={t.branding.secondaryColor} size={14} />
+                <span className="truncate">{t.branding.shortName}</span>
+              </span>
+              <span className="text-right text-emerald-300">{ts.teamAvg.toFixed(3)}</span>
+              <span className="text-right">{ts.teamHr}</span>
+              <span className={`text-right ${ts.runDiff >= 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {ts.runDiff >= 0 ? `+${ts.runDiff}` : ts.runDiff}
+              </span>
+              <span className="text-right text-sky-300">{ts.teamEra.toFixed(2)}</span>
+              <span className="text-right text-slate-300">{Math.round(t.fanLoyalty)}</span>
+            </div>
+          ))}
         </section>
       )}
 
       {sub === 'bat' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_42px_34px_34px_44px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
-            <span>선수 (탭하여 상세)</span>
-            <span className="text-right">타율</span>
-            <span className="text-right">HR</span>
-            <span className="text-right">타점</span>
-            <span className="text-right">OPS</span>
+          <div className="grid grid-cols-[1fr_44px_34px_38px_46px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+            <span>선수 (항목 클릭 정렬)</span>
+            <button onClick={() => toggleBatSort('avg')} className={`text-right ${batSort.key === 'avg' ? 'text-emerald-300' : ''}`}>
+              타율{arrow(batSort.key === 'avg', batSort.dir)}
+            </button>
+            <button onClick={() => toggleBatSort('hr')} className={`text-right ${batSort.key === 'hr' ? 'text-emerald-300' : ''}`}>
+              HR{arrow(batSort.key === 'hr', batSort.dir)}
+            </button>
+            <button onClick={() => toggleBatSort('rbi')} className={`text-right ${batSort.key === 'rbi' ? 'text-emerald-300' : ''}`}>
+              타점{arrow(batSort.key === 'rbi', batSort.dir)}
+            </button>
+            <button onClick={() => toggleBatSort('ops')} className={`text-right ${batSort.key === 'ops' ? 'text-emerald-300' : ''}`}>
+              OPS{arrow(batSort.key === 'ops', batSort.dir)}
+            </button>
           </div>
           {batters.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6">경기 진행 후 집계됩니다.</div>
@@ -138,7 +242,7 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
                 <button
                   key={p.id}
                   onClick={() => setSelectedPlayerId(p.id)}
-                  className="w-full grid grid-cols-[1fr_42px_34px_34px_44px] items-center px-3 py-2 text-xs border-t border-slate-800/80 text-left hover:bg-slate-800/50"
+                  className="w-full grid grid-cols-[1fr_44px_34px_38px_46px] items-center px-3 py-2 text-xs border-t border-slate-800/80 text-left hover:bg-slate-800/50"
                 >
                   <div className="truncate">
                     <span className="font-bold">{p.name}</span>{' '}
@@ -157,12 +261,20 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
       {sub === 'pit' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-[1fr_42px_28px_28px_36px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
-            <span>선수 (탭하여 상세)</span>
-            <span className="text-right">ERA</span>
-            <span className="text-right">승</span>
-            <span className="text-right">세</span>
-            <span className="text-right">SO</span>
+          <div className="grid grid-cols-[1fr_44px_30px_30px_38px] text-[10px] text-slate-400 bg-slate-950/60 px-3 py-2 font-semibold">
+            <span>선수 (항목 클릭 정렬)</span>
+            <button onClick={() => togglePitSort('era')} className={`text-right ${pitSort.key === 'era' ? 'text-emerald-300' : ''}`}>
+              ERA{arrow(pitSort.key === 'era', pitSort.dir)}
+            </button>
+            <button onClick={() => togglePitSort('wins')} className={`text-right ${pitSort.key === 'wins' ? 'text-emerald-300' : ''}`}>
+              승{arrow(pitSort.key === 'wins', pitSort.dir)}
+            </button>
+            <button onClick={() => togglePitSort('saves')} className={`text-right ${pitSort.key === 'saves' ? 'text-emerald-300' : ''}`}>
+              세{arrow(pitSort.key === 'saves', pitSort.dir)}
+            </button>
+            <button onClick={() => togglePitSort('so')} className={`text-right ${pitSort.key === 'so' ? 'text-emerald-300' : ''}`}>
+              SO{arrow(pitSort.key === 'so', pitSort.dir)}
+            </button>
           </div>
           {pitchers.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6">경기 진행 후 집계됩니다.</div>

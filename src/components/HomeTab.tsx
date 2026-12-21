@@ -3,7 +3,7 @@ import { GameLogSummary, GameState, Team } from '../types/game';
 import { getStandings } from '../sim/engine';
 import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
-import { TeamLogo, TeamUniform } from './TeamVisuals';
+import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
 
 interface Props {
   state: GameState;
@@ -12,6 +12,7 @@ interface Props {
   onAdvancePostseason: () => void;
   onStartNextSeason: () => void;
   onGoTab: (tab: 'home' | 'manage' | 'roster' | 'market' | 'records') => void;
+  onAutoFixRoster: () => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -21,6 +22,7 @@ export const HomeTab: React.FC<Props> = ({
   onAdvancePostseason,
   onStartNextSeason,
   onGoTab,
+  onAutoFixRoster,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -229,6 +231,32 @@ export const HomeTab: React.FC<Props> = ({
         )}
       </section>
 
+      {/* 28-man Roster Excess Blocker */}
+      {firstCount > 28 && (
+        <section className="bg-rose-500/15 border border-rose-500/40 rounded-2xl p-3 space-y-2">
+          <div className="text-xs font-bold text-rose-300">
+            1군 엔트리 초과 ({firstCount} / 28명) — 경기 진행 불가
+          </div>
+          <p className="text-[11px] text-slate-300">
+            KBO 규정상 1군 등록 정원은 28명입니다. 2군으로 말소하거나 AI 자동 정리를 실행해 주세요.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={onAutoFixRoster}
+              className="py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs"
+            >
+              AI 28명 자동 정리
+            </button>
+            <button
+              onClick={() => onGoTab('roster')}
+              className="py-2 rounded-xl bg-slate-800 text-slate-200 font-bold text-xs"
+            >
+              선수단에서 직접 조정
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Simulation Controls */}
       {state.phase === 'regular' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
@@ -240,26 +268,30 @@ export const HomeTab: React.FC<Props> = ({
           </div>
           <div className="grid grid-cols-4 gap-2">
             <button
+              disabled={firstCount > 28}
               onClick={() => onSimDays(1)}
-              className="py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex flex-col items-center gap-0.5 active:scale-95 transition"
+              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-emerald-500 text-slate-950 active:scale-95'}`}
             >
               <Play className="w-4 h-4 fill-current" /> 1일
             </button>
             <button
+              disabled={firstCount > 28}
               onClick={() => onSimDays(7)}
-              className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs flex flex-col items-center gap-0.5 active:scale-95 transition"
+              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
             >
               <FastForward className="w-4 h-4" /> 1주
             </button>
             <button
+              disabled={firstCount > 28}
               onClick={() => onSimDays(30)}
-              className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs flex flex-col items-center gap-0.5 active:scale-95 transition"
+              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
             >
               <FastForward className="w-4 h-4" /> 1달
             </button>
             <button
+              disabled={firstCount > 28}
               onClick={() => onSimDays(150)}
-              className="py-2.5 rounded-xl bg-indigo-500/90 hover:bg-indigo-400 text-white font-bold text-xs flex flex-col items-center gap-0.5 active:scale-95 transition"
+              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-indigo-500/90 hover:bg-indigo-400 text-white active:scale-95'}`}
             >
               <Trophy className="w-4 h-4" /> 시즌끝
             </button>
@@ -354,7 +386,7 @@ export const HomeTab: React.FC<Props> = ({
             >
               <div className="flex items-center gap-2">
                 <span className="w-4 text-slate-400">{i + 1}</span>
-                <span>{t.branding.emblem}</span>
+                <EmblemVector emblem={t.branding.emblem} accentColor={t.branding.secondaryColor} size={15} />
                 <span>{t.branding.fullName}</span>
               </div>
               <span className="text-slate-300">

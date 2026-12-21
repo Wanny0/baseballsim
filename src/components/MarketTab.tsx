@@ -7,7 +7,7 @@ interface Props {
   userTeam: Team;
   onDraftPlayer: (playerId: string) => void;
   onRunDraftLottery: () => void;
-  onSignFA: (playerId: string) => void;
+  onSignFA: (playerId: string, bidSalary?: number, bidYears?: number) => void;
   onSignForeign: (playerId: string) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
@@ -254,33 +254,45 @@ export const MarketTab: React.FC<Props> = ({
       {sub === 'fa' && (
         <section className="space-y-2">
           <div className="text-[11px] text-amber-300/90 bg-slate-900 border border-slate-800 rounded-xl p-2.5">
-            OVR 68+ 스타 선수 영입 시 <b>팬 충성도 · 관중 · 스폰서 옵션</b>이 함께 상승합니다.
+            AI 구단과 <b>경쟁 입찰</b>이 진행됩니다. 타팀 제시액보다 높은 연봉으로 영입하세요! (원소속/충성도 할인 10%)
           </div>
           {state.faPool.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6 bg-slate-900 rounded-2xl border border-slate-800">
               현재 영입 가능한 FA 선수가 없습니다. (오프시즌에 갱신)
             </div>
           ) : (
-            state.faPool.map((p) => (
-              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold">
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
-                    {p.name} ({p.age}세)
-                    {p.overall >= 68 && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-1">
-                    OVR <b className="text-slate-100">{p.overall}</b> · 요구 연봉 <b className="text-emerald-300">{p.salary}억</b>
+            state.faPool.map((p) => {
+              const aiBidder = p.aiBidTeamId ? teamById.get(p.aiBidTeamId) : undefined;
+              const minBid = p.aiBidSalary ? Math.round((p.aiBidSalary + 0.4) * 10) / 10 : p.salary;
+              const loyalDiscount = p.loyaltyTeamId === userTeam.id && p.personality.loyalty >= 65 ? 0.9 : 1;
+              const finalAsk = Math.round(minBid * loyalDiscount * 10) / 10;
+              return (
+                <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
+                        {p.name} ({p.age}세)
+                        {p.overall >= 68 && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
+                        {loyalDiscount < 1 && <span className="ml-1 text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">원소속 10%↓</span>}
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        OVR <b className="text-slate-100">{p.overall}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억
+                        {aiBidder && (
+                          <span className="text-rose-300"> · 경쟁: {aiBidder.branding.shortName} {p.aiBidSalary}억({p.aiBidYears}년)</span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => onSignFA(p.id, finalAsk, p.aiBidYears ?? 3)}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px]"
+                    >
+                      {finalAsk}억 입찰
+                    </button>
                   </div>
                 </div>
-                <button
-                  onClick={() => onSignFA(p.id)}
-                  className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px]"
-                >
-                  영입
-                </button>
-              </div>
-            ))
+              );
+            })
           )}
         </section>
       )}

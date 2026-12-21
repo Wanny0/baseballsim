@@ -192,6 +192,45 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
       {sub === 'history' && (
         <div className="space-y-3">
+          {/* Yearly Mini SVG Chart for User Team */}
+          {(() => {
+            const ut = state.teams.find((t) => t.id === state.userTeamId);
+            const hist = ut?.history ?? [];
+            if (hist.length < 2) return null;
+            const pts = hist.slice(-12);
+            const w = 280;
+            const h = 72;
+            const toLine = (vals: number[], minV: number, maxV: number) =>
+              vals
+                .map((v, i) => {
+                  const x = (i / Math.max(1, pts.length - 1)) * (w - 16) + 8;
+                  const y = h - 8 - ((v - minV) / Math.max(1, maxV - minV)) * (h - 16);
+                  return `${x.toFixed(1)},${y.toFixed(1)}`;
+                })
+                .join(' ');
+            const winPcts = pts.map((p) => (p.wins + p.losses > 0 ? (p.wins / (p.wins + p.losses)) * 100 : 50));
+            const loyalties = pts.map((p) => p.fanLoyalty ?? 60);
+            const cashes = pts.map((p) => p.cashEnd);
+            const maxCash = Math.max(100, ...cashes);
+            return (
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-200">구단 추이 ({pts[0].year}~{pts[pts.length - 1].year})</span>
+                  <div className="flex gap-2 text-[10px]">
+                    <span className="text-emerald-400">● 승률</span>
+                    <span className="text-amber-300">● 자금</span>
+                    <span className="text-sky-400">● 팬심</span>
+                  </div>
+                </div>
+                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-20 bg-slate-950/70 rounded-xl border border-slate-800">
+                  <polyline fill="none" stroke="#34d399" strokeWidth="2" points={toLine(winPcts, 20, 80)} />
+                  <polyline fill="none" stroke="#fbbf24" strokeWidth="2" points={toLine(cashes, -30, maxCash)} />
+                  <polyline fill="none" stroke="#38bdf8" strokeWidth="2" points={toLine(loyalties, 10, 100)} />
+                </svg>
+              </section>
+            );
+          })()}
+
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
             <h3 className="text-xs font-bold text-amber-300 flex items-center gap-1">
               <Trophy className="w-3.5 h-3.5" /> 역대 시즌 우승 & 요약

@@ -1,6 +1,7 @@
 ﻿import {
   GameLogSummary,
   GameState,
+  MediaArticle,
   Player,
   PlayerSeasonStats,
   Position,
@@ -286,6 +287,20 @@ export function simulateMatch(
   let hRelIdx = 0;
   let aRelIdx = 0;
   const highlights: string[] = [];
+  const awayInningRuns: number[] = [];
+  const homeInningRuns: number[] = [];
+  let topBatter: { name: string; score: number; line: string } | null = null;
+  const batHitsMap = new Map<string, { name: string; h: number; hr: number }>();
+  const bumpBat = (b: Player, isHr: boolean) => {
+    const prev = batHitsMap.get(b.id) ?? { name: b.name, h: 0, hr: 0 };
+    prev.h += 1;
+    if (isHr) prev.hr += 1;
+    batHitsMap.set(b.id, prev);
+    const sc = prev.h + prev.hr * 2;
+    if (!topBatter || sc > topBatter.score) {
+      topBatter = { name: prev.name, score: sc, line: `${prev.name} ${prev.h}안타${prev.hr > 0 ? ` ${prev.hr}홈런` : ''}` };
+    }
+  };
 
   if (hCurrentP && recordStats) {
     hCurrentP.stats.games += 1;
@@ -307,6 +322,8 @@ export function simulateMatch(
   const maxInnings = opts.isPostseason ? 15 : 12;
 
   for (let inning = 1; inning <= maxInnings; inning++) {
+    const inningStartAway = aScore;
+    const inningStartHome = hScore;
     // Top half: away bats vs home pitcher
     let outs = 0;
     let bases: [boolean, boolean, boolean] = [false, false, false];
@@ -364,6 +381,7 @@ export function simulateMatch(
         }
         const r = advanceBases(bases, out.type, batter, hCurrentP);
         aScore += r;
+        bumpBat(batter, out.type === 'HR');
         // Steal attempt
         if (out.type === '1B' && aStrat.strategy.baserunning === 'aggressive' && Math.random() < 0.14 && !bases[1]) {
           if (Math.random() < 0.72) {
@@ -375,7 +393,11 @@ export function simulateMatch(
     }
 
     // Bottom 9+ skip if home already leads
-    if (inning >= 9 && hScore > aScore) break;
+    if (inning >= 9 && hScore > aScore) {
+      awayInningRuns.push(aScore - inningStartAway);
+      homeInningRuns.push(0);
+      break;
+    }
 
     outs = 0;
     bases = [false, false, false];
@@ -429,12 +451,15 @@ export function simulateMatch(
         }
         const r = advanceBases(bases, out.type, batter, aCurrentP);
         hScore += r;
+        bumpBat(batter, out.type === 'HR');
       }
       if (inning >= 9 && hScore > aScore) {
         if (highlights.length < 4) highlights.push(`${inning}회말 ${home.branding.shortName} 끝내기 승리!`);
         break;
       }
     }
+    awayInningRuns.push(aScore - inningStartAway);
+    homeInningRuns.push(hScore - inningStartHome);
     if (inning >= 9 && hScore !== aScore) break;
   }
 
@@ -523,6 +548,16 @@ export function simulateMatch(
     home.finances.totalAttendance += attendance;
     home.finances.ticketIncome += attendance * ticketPrice;
     home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018);
+    // Business upgrades revenue (scales with attendance, fan loyalty, winBoost, fame)
+    const biz = home.businessUpgrades;
+    if (biz) {
+      const bizRev =
+        attendance * (biz.goodsShop * 0.000011 * (home.fanLoyalty / 100)) +
+        attendance * (biz.foodCourt * 0.000014) +
+        attendance * (biz.vipLounge * 0.000016 * winBoost) +
+        biz.ottChannel * 0.035 * (home.fanLoyalty / 70) * (fameAvg / 50);
+      home.finances.businessIncome = (home.finances.businessIncome ?? 0) + bizRev;
+    }
   }
 
   return {
@@ -535,6 +570,8 @@ export function simulateMatch(
     highlights: highlights.length > 0 ? highlights : [`${home.branding.shortName} ${hScore} : ${aScore} ${away.branding.shortName}`],
     isPostseason: opts.isPostseason,
     seriesLabel: opts.seriesLabel,
+    inningScores: { away: awayInningRuns, home: homeInningRuns },
+    topPerformer: topBatter ? topBatter.line : undefined,
   };
 }
 
@@ -599,6 +636,15 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     }
     if (!state.tradeDeadlinePassed && d % 12 === 0) {
       simulateAiToAiTrade(state, d);
+    }
+    // Media feed streak headline check every 5 days
+    if (d % 5 === 0) {
+      const ut = state.teams.find((t) => t.id === state.userTeamId);
+      if (ut && ut.record.streak >= 4) {
+        pushMediaArticle(state, d, 'streak', `[연승 행진] ${ut.branding.fullName}, ${ut.record.streak}연승 질주! 팬심 들썩`, 'pos');
+      } else if (ut && ut.record.streak <= -4) {
+        pushMediaArticle(state, d, 'streak', `[위기 경보] ${ut.branding.fullName}, ${Math.abs(ut.record.streak)}연패 수렁… 타선 침묵`, 'neg');
+      }
     }
   }
 
@@ -769,17 +815,22 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
     const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
     const coachExp = t.coaches.reduce((acc, c) => acc + c.salary, 0);
+    const biz = t.businessUpgrades;
+    const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
     const upkeep =
       t.facilities.stadiumLevel * 9 +
       (t.facilities.dome ? 16 : 0) +
       t.facilities.amenitiesLevel * 4.5 +
       t.facilities.trainingLevel * 4.5 +
-      t.facilities.farmLevel * 3.5;
+      t.facilities.farmLevel * 3.5 +
+      bizUpkeep;
     const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * 0.6 : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
+    const bizIncome = Math.round((t.finances.businessIncome ?? 0) * 10) / 10;
 
     t.finances.tvIncome = tvIncome;
     t.finances.sponsorIncome = Math.round(sponsorIncome * 10) / 10;
+    t.finances.businessIncome = bizIncome;
     t.finances.postseasonIncome = postseasonIncome;
     t.finances.payrollExpense = Math.round(payroll * 10) / 10;
     t.finances.coachExpense = Math.round(coachExp * 10) / 10;
@@ -792,9 +843,43 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       tvIncome +
       sponsorIncome +
       t.finances.goodsIncome +
+      bizIncome +
       postseasonIncome -
       (payroll + coachExp + upkeep + luxuryTax + deadCap);
     t.finances.cash = Math.round(clamp(t.finances.cash + net, -30, 800) * 10) / 10;
+
+    // Board annual goal evaluation & trust for user team
+    if (t.isUser) {
+      const achieved =
+        t.ownerGoal === 'profit'
+          ? net >= 0
+          : t.ownerGoal === 'fiveHundred'
+          ? t.record.wins >= 72
+          : t.ownerGoal === 'postseason'
+          ? rank <= 5
+          : t.id === champion.id;
+
+      const curTrust = t.boardTrust ?? 65;
+      const curMiss = t.goalMissStreak ?? 0;
+      if (achieved) {
+        t.boardTrust = clamp(curTrust + 12, 0, 100);
+        t.goalMissStreak = 0;
+        t.finances.cash = Math.round(clamp(t.finances.cash + 12, -30, 800) * 10) / 10;
+        pushMediaArticle(state, state.day, 'board', `[이사회] ${t.branding.shortName} 목표 달성! 특별 예산 +12억 배정`, 'pos');
+      } else {
+        t.boardTrust = clamp(curTrust - 18, 0, 100);
+        t.goalMissStreak = curMiss + 1;
+        pushMediaArticle(state, state.day, 'board', `[이사회 경고] ${t.branding.shortName} 시즌 목표 미달 (연속 ${t.goalMissStreak}회)`, 'neg');
+      }
+
+      if ((t.boardTrust ?? 65) <= 15 || (t.goalMissStreak ?? 0) >= 3) {
+        state.fired = true;
+        state.firedReason = `이사회 목표 연속 미달(${t.goalMissStreak}회) 및 신뢰 상실로 단장에서 해임되었습니다.`;
+      }
+
+      // Set next season's board goal dynamically
+      t.ownerGoal = rank <= 2 ? 'champion' : rank <= 5 ? 'postseason' : t.finances.cash < 30 ? 'profit' : 'fiveHundred';
+    }
 
     // Check capital erosion (GM firing condition) for user team
     if (t.isUser && t.finances.cash <= -30) {
@@ -890,6 +975,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       losses: t.record.losses,
       cashEnd: t.finances.cash,
       champion: t.id === champion.id,
+      fanLoyalty: Math.round(t.fanLoyalty),
+      avgAttendance: t.finances.avgAttendance,
     });
   });
 
@@ -1038,6 +1125,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   // Keep player pool healthy and cap free agents to avoid bloat
   state.players = survivors;
   state.faPool = [...newFAs].sort((a, b) => b.overall - a.overall).slice(0, 60);
+  assignAiBidsToFaPool(state);
   state.foreignPool = generateForeignPool();
   state.draftPool = generateDraftPool(state.year + 1);
   state.draftRound = 1;
@@ -1218,6 +1306,7 @@ export interface IncomeForecastRow {
   year: number;
   revenue: number;
   ticketGoods: number;
+  business: number;
   tv: number;
   sponsors: number;
   payroll: number;
@@ -1236,15 +1325,24 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     state.phase === 'regular' && gamesPlayed >= 5
       ? (team.finances.ticketIncome + team.finances.goodsIncome) * paceFactor
       : Math.max(38, team.facilities.stadiumLevel * 12 + (team.facilities.dome ? 18 : 0) + team.fanLoyalty * 0.28);
+  const biz = team.businessUpgrades;
+  const estBusiness =
+    state.phase === 'regular' && gamesPlayed >= 5
+      ? (team.finances.businessIncome ?? 0) * paceFactor
+      : biz
+      ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 2.8
+      : 0;
 
   const tv = 24;
   const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
+  const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
   const upkeep =
     team.facilities.stadiumLevel * 9 +
     (team.facilities.dome ? 16 : 0) +
     team.facilities.amenitiesLevel * 4.5 +
     team.facilities.trainingLevel * 4.5 +
-    team.facilities.farmLevel * 3.5;
+    team.facilities.farmLevel * 3.5 +
+    bizUpkeep;
 
   const rows: IncomeForecastRow[] = [];
   let runningCash = team.finances.cash;
@@ -1260,8 +1358,9 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
       .reduce((a, s) => a + s.annualFee, 0);
     const sponsors = Math.round((naming + stadium + subs) * 10) / 10;
     const deadCap = offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
-    const ticketGoods = Math.round(estTicketGoods * (offset === 0 ? 1 : 1.0) * 10) / 10;
-    const revenue = Math.round((ticketGoods + tv + sponsors) * 10) / 10;
+    const ticketGoods = Math.round(estTicketGoods * 10) / 10;
+    const business = Math.round(estBusiness * 10) / 10;
+    const revenue = Math.round((ticketGoods + business + tv + sponsors) * 10) / 10;
     const expense = Math.round((payroll + coachExp + upkeep + deadCap) * 10) / 10;
     const net = Math.round((revenue - expense) * 10) / 10;
     runningCash = Math.round((runningCash + net) * 10) / 10;
@@ -1270,6 +1369,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
       year: state.year + offset,
       revenue,
       ticketGoods,
+      business,
       tv,
       sponsors,
       payroll: Math.round(payroll * 10) / 10,
@@ -1357,6 +1457,7 @@ export function startNextSeason(state: GameState): GameState {
       tvIncome: 0,
       sponsorIncome: 0,
       goodsIncome: 0,
+      businessIncome: 0,
       postseasonIncome: 0,
       payrollExpense: 0,
       coachExpense: 0,
@@ -1628,4 +1729,46 @@ export function manageAiRostersInSeason(state: GameState): void {
     }
     autoSetLineupAndRotation(t, state.players);
   }
+}
+
+export function pushMediaArticle(
+  state: GameState,
+  day: number,
+  category: MediaArticle['category'],
+  headline: string,
+  sentiment: MediaArticle['sentiment'],
+): void {
+  const feed = state.mediaFeed ?? [];
+  if (feed[0]?.headline === headline && Math.abs(feed[0].day - day) < 4) return;
+  const item: MediaArticle = {
+    id: uid('m'),
+    day,
+    year: state.year,
+    category,
+    headline,
+    sentiment,
+  };
+  state.mediaFeed = [item, ...feed].slice(0, 30);
+}
+
+export function assignAiBidsToFaPool(state: GameState): void {
+  const aiTeams = state.teams.filter((t) => !t.isUser && t.finances.cash >= 25);
+  if (aiTeams.length === 0) return;
+  for (const fa of state.faPool) {
+    if (fa.overall >= 58 && Math.random() < 0.72) {
+      const bidder = aiTeams[randInt(0, aiTeams.length - 1)];
+      fa.aiBidTeamId = bidder.id;
+      fa.aiBidSalary = Math.round((fa.salary + rand(0.2, 1.4)) * 10) / 10;
+      fa.aiBidYears = fa.overall >= 66 ? 3 : 2;
+    } else {
+      fa.aiBidTeamId = undefined;
+      fa.aiBidSalary = undefined;
+      fa.aiBidYears = undefined;
+    }
+  }
+}
+
+export function businessUpgradeCost(kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel', level: number): number {
+  const base = kind === 'vipLounge' ? 35 : kind === 'foodCourt' ? 25 : kind === 'goodsShop' ? 18 : 15;
+  return Math.round(base + level * 14);
 }

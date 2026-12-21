@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
-import { getIncomeForecast, getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
+import { businessUpgradeCost, getIncomeForecast, getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
-import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award } from 'lucide-react';
+import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store } from 'lucide-react';
 
 interface Props {
   state: GameState;
@@ -11,6 +11,8 @@ interface Props {
   onAcceptStadiumDeal: (deal: StadiumNamingDeal) => void;
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
   onUpgradeFacility: (kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm') => void;
+  onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
+  onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent', playerId?: string) => void;
   onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string }) => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
@@ -46,14 +48,23 @@ export const ManageTab: React.FC<Props> = ({
   onAcceptStadiumDeal,
   onAcceptSubSponsor,
   onUpgradeFacility,
+  onUpgradeBusiness,
+  onRunMediaCampaign,
   onUpdateBranding,
   onExportJson,
   onImportJson,
   onResetGame,
 }) => {
-  const [section, setSection] = useState<'sponsor' | 'facility' | 'brand' | 'budget'>('sponsor');
+  const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
+  const [selectedStarId, setSelectedStarId] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
   const payroll = state.players.filter((p) => p.teamId === userTeam.id).reduce((acc, p) => acc + p.salary, 0);
+  const starCandidates = state.players
+    .filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1)
+    .sort((a, b) => (b.fame ?? 30) - (a.fame ?? 30));
+  const chosenStar = starCandidates.find((p) => p.id === selectedStarId) ?? starCandidates[0];
+  const biz = userTeam.businessUpgrades ?? { goodsShop: 0, foodCourt: 0, vipLounge: 0, ottChannel: 0 };
+  const cd = userTeam.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30 };
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -62,12 +73,13 @@ export const ManageTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-4 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'sponsor', label: '스폰서', icon: Briefcase },
-          { id: 'facility', label: '구장·시설', icon: Building2 },
+          { id: 'business', label: '수익사업', icon: Store },
+          { id: 'facility', label: '시설', icon: Building2 },
           { id: 'brand', label: '네이밍', icon: Palette },
-          { id: 'budget', label: '예산·저장', icon: Wallet },
+          { id: 'budget', label: '예산', icon: Wallet },
         ].map((item) => {
           const Icon = item.icon;
           const active = section === item.id;
@@ -241,6 +253,105 @@ export const ManageTab: React.FC<Props> = ({
         </div>
       )}
 
+      {section === 'business' && (
+        <div className="space-y-4">
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-emerald-400">구단 수익 사업 확장 (초기 투자)</h3>
+              <span className="text-xs font-bold text-slate-300">보유 {userTeam.finances.cash.toFixed(1)}억</span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              홈 관중 수와 팬 충성도·유명도에 따라 매 경기 추가 매출이 발생합니다. (연간 유지비 +1.4억/Lv)
+            </p>
+            {[
+              { kind: 'goodsShop' as const, title: '구단 공식 굿즈샵 확장', lv: biz.goodsShop, desc: '관중 × 팬 충성도 비례 굿즈 매출' },
+              { kind: 'foodCourt' as const, title: '구장 시그니처 푸드코트', lv: biz.foodCourt, desc: '홈 관중 수 비례 식음 매출' },
+              { kind: 'vipLounge' as const, title: 'VIP 스카이박스 라운지', lv: biz.vipLounge, desc: '관중 × 팀 성적 비례 프리미엄 매출' },
+              { kind: 'ottChannel' as const, title: '구단 자체 OTT · 유튜브', lv: biz.ottChannel, desc: '팬 충성도 × 선수 유명도 비례 광고 매출' },
+            ].map((item) => {
+              const cost = businessUpgradeCost(item.kind, item.lv);
+              const maxed = item.lv >= 3;
+              const ok = !maxed && userTeam.finances.cash >= cost;
+              return (
+                <div key={item.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-xs">
+                      {item.title} <span className="text-emerald-400">Lv.{item.lv}/3</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{item.desc}</div>
+                  </div>
+                  <button
+                    disabled={!ok}
+                    onClick={() => onUpgradeBusiness(item.kind)}
+                    className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                      maxed ? 'bg-slate-800 text-slate-500' : ok ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {maxed ? 'MAX' : `${cost}억`}
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+            <h3 className="text-xs font-bold text-amber-300">선수 미디어 · 마케팅 활동 (피로도/비용 소모)</h3>
+            <select
+              value={chosenStar?.id ?? ''}
+              onChange={(e) => setSelectedStarId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
+            >
+              {starCandidates.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (유명도 {p.fame ?? 30} · 피로 {Math.round(p.fatigue)}%)
+                </option>
+              ))}
+            </select>
+            <div className="space-y-2">
+              {[
+                {
+                  kind: 'cf' as const,
+                  title: '스타 선수 CF 광고 촬영',
+                  desc: '선수 피로 +18 · 유명도/팬심 비례 즉시 수익 · 20일 쿨다운',
+                  ready: state.day - cd.cfDay >= 20,
+                  wait: Math.max(0, 20 - (state.day - cd.cfDay)),
+                },
+                {
+                  kind: 'variety' as const,
+                  title: '야구 예능 프로그램 출연',
+                  desc: '선수 피로 +15 · 유명도 +4 · 팬심 +2 · 즉시 수익 · 20일 쿨다운',
+                  ready: state.day - cd.varietyDay >= 20,
+                  wait: Math.max(0, 20 - (state.day - cd.varietyDay)),
+                },
+                {
+                  kind: 'fanEvent' as const,
+                  title: '팬 사인회 · 팝업스토어',
+                  desc: '초기투자 4억 · 1군 피로 +5 · 팬심 +3 · 관중 비례 수익 · 25일 쿨다운',
+                  ready: state.day - cd.fanEventDay >= 25 && userTeam.finances.cash >= 4,
+                  wait: Math.max(0, 25 - (state.day - cd.fanEventDay)),
+                },
+              ].map((c) => (
+                <div key={c.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-xs">{c.title}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{c.desc}</div>
+                  </div>
+                  <button
+                    disabled={!c.ready || (!chosenStar && c.kind !== 'fanEvent')}
+                    onClick={() => onRunMediaCampaign(c.kind, chosenStar?.id)}
+                    className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                      c.ready ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {c.wait > 0 ? `${c.wait}일` : '진행'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
       {section === 'facility' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -376,6 +487,7 @@ export const ManageTab: React.FC<Props> = ({
                     return (
                       <>
                         <tr><td className="text-left py-1 text-slate-300">입장·굿즈</td>{rows.map((r) => <td key={r.year}>{r.ticketGoods.toFixed(1)}</td>)}</tr>
+                        <tr><td className="text-left py-1 text-amber-300">수익사업</td>{rows.map((r) => <td key={r.year}>{r.business.toFixed(1)}</td>)}</tr>
                         <tr><td className="text-left py-1 text-slate-300">중계권</td>{rows.map((r) => <td key={r.year}>{r.tv.toFixed(1)}</td>)}</tr>
                         <tr><td className="text-left py-1 text-sky-300">스폰서(보장)</td>{rows.map((r) => <td key={r.year}>{r.sponsors.toFixed(1)}</td>)}</tr>
                         <tr className="text-rose-300/90"><td className="text-left py-1">선수 연봉</td>{rows.map((r) => <td key={r.year}>-{r.payroll.toFixed(1)}</td>)}</tr>

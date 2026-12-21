@@ -647,6 +647,7 @@ export function createNewGame(config: {
       tvIncome: 0,
       sponsorIncome: 0,
       goodsIncome: 0,
+      businessIncome: 0,
       postseasonIncome: 0,
       payrollExpense: 0,
       coachExpense: 0,
@@ -659,6 +660,10 @@ export function createNewGame(config: {
     championships: 0,
     lastRank: 6,
     history: [],
+    boardTrust: 65,
+    goalMissStreak: 0,
+    businessUpgrades: { goodsShop: 0, foodCourt: 0, vipLounge: 0, ottChannel: 0 },
+    campaignCooldowns: { cfDay: -30, varietyDay: -30, fanEventDay: -30 },
   };
 
   const teams: Team[] = [userTeam];
@@ -797,5 +802,15 @@ export function createNewGame(config: {
     incomingOffers: [],
     starSigningsThisYear: 0,
     starBuzzBoost: 0,
+    mediaFeed: [
+      {
+        id: uid('m'),
+        day: 1,
+        year: 2026,
+        category: 'board',
+        headline: `[창단 특집] ${userTeam.branding.fullName}, K-BASEBALL 리그 합류 공식 발표`,
+        sentiment: 'pos',
+      },
+    ],
   };
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, businessUpgradeCost, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
 import { KoreaMapFounding } from './components/KoreaMapFounding';
 import { HomeTab } from './components/HomeTab';
@@ -179,6 +179,63 @@ export default function App() {
                 t.facilities[key] += 1;
                 t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
                 commit(next, `시설 업그레이드 완료 (Lv.${t.facilities[key]})`);
+              }}
+              onUpgradeBusiness={(kind) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const biz = t.businessUpgrades ?? { goodsShop: 0, foodCourt: 0, vipLounge: 0, ottChannel: 0 };
+                const cost = businessUpgradeCost(kind, biz[kind]);
+                if (biz[kind] >= 3 || t.finances.cash < cost) return;
+                t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                biz[kind] += 1;
+                t.businessUpgrades = biz;
+                t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                const names = { goodsShop: '굿즈샵', foodCourt: '푸드코트', vipLounge: 'VIP존', ottChannel: '구단 OTT' };
+                pushMediaArticle(next, next.day, 'business', `[구단 사업] ${t.branding.shortName}, ${names[kind]} Lv.${biz[kind]} 확장 오픈!`, 'pos');
+                commit(next, `${names[kind]} Lv.${biz[kind]} 오픈 완료!`);
+              }}
+              onRunMediaCampaign={(kind, playerId) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const cd = t.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30 };
+                const p = playerId ? next.players.find((x) => x.id === playerId) : undefined;
+                const fanFactor = 0.65 + (t.fanLoyalty / 100) * 0.7;
+                if (kind === 'cf' && p && next.day - cd.cfDay >= 20) {
+                  cd.cfDay = next.day;
+                  p.fatigue = clamp(p.fatigue + 18, 0, 100);
+                  const rev = Math.round((1.5 + ((p.fame ?? 30) / 100) * 4.5) * fanFactor * 10) / 10;
+                  t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
+                  t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + rev) * 10) / 10;
+                  t.campaignCooldowns = cd;
+                  pushMediaArticle(next, next.day, 'business', `[CF 모델] ${p.name}, 대형 광고 촬영으로 구단 수익 +${rev}억`, 'pos');
+                  commit(next, `${p.name} CF 촬영 완료 (+${rev}억, 피로 +18%)`);
+                } else if (kind === 'variety' && p && next.day - cd.varietyDay >= 20) {
+                  cd.varietyDay = next.day;
+                  p.fatigue = clamp(p.fatigue + 15, 0, 100);
+                  p.fame = clamp((p.fame ?? 30) + 4, 1, 100);
+                  t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                  const rev = Math.round((1.0 + ((p.fame ?? 30) / 100) * 2.5) * fanFactor * 10) / 10;
+                  t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
+                  t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + rev) * 10) / 10;
+                  t.campaignCooldowns = cd;
+                  pushMediaArticle(next, next.day, 'business', `[예능 출연] ${p.name} 인기 예능 출연에 팬덤 반응 폭발!`, 'pos');
+                  commit(next, `${p.name} 예능 출연 완료 (+${rev}억, 유명도 +4, 팬심 +2)`);
+                } else if (kind === 'fanEvent' && next.day - cd.fanEventDay >= 25 && t.finances.cash >= 4) {
+                  cd.fanEventDay = next.day;
+                  t.finances.cash = Math.round((t.finances.cash - 4) * 10) / 10;
+                  next.players
+                    .filter((x) => x.teamId === t.id && x.rosterLevel === 1)
+                    .forEach((x) => {
+                      x.fatigue = clamp(x.fatigue + 5, 0, 100);
+                    });
+                  t.fanLoyalty = clamp(t.fanLoyalty + 3, 10, 100);
+                  const rev = Math.round((5.5 + (t.fanLoyalty / 100) * 4.5) * 10) / 10;
+                  t.finances.cash = Math.round((t.finances.cash + rev) * 10) / 10;
+                  t.finances.businessIncome = Math.round(((t.finances.businessIncome ?? 0) + (rev - 4)) * 10) / 10;
+                  t.campaignCooldowns = cd;
+                  pushMediaArticle(next, next.day, 'business', `[팬 페스타] ${t.branding.shortName} 팬 사인회·팝업 성황 (+${(rev - 4).toFixed(1)}억)`, 'pos');
+                  commit(next, `팬 사인회·팝업 완료 (순수익 +${(rev - 4).toFixed(1)}억, 팬심 +3)`);
+                }
               }}
               onUpdateBranding={(patch) => {
                 const next = structuredClone(state);
@@ -414,7 +471,7 @@ export default function App() {
                 runDraftLottery(next);
                 commit(next, '드래프트 추첨볼 로터리 완료!');
               }}
-              onSignFA={(playerId) => {
+              onSignFA={(playerId, bidSalary, bidYears) => {
                 const next = structuredClone(state);
                 const p = next.faPool.find((x) => x.id === playerId);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
@@ -422,16 +479,21 @@ export default function App() {
                 next.faPool = next.faPool.filter((x) => x.id !== playerId);
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 1;
-                p.contractYears = 3;
+                if (bidSalary) p.salary = bidSalary;
+                p.contractYears = bidYears ?? 3;
+                p.aiBidTeamId = undefined;
+                p.aiBidSalary = undefined;
+                p.aiBidYears = undefined;
                 next.players.push(p);
                 const isStar = p.overall >= 68;
                 t.fanLoyalty = clamp(t.fanLoyalty + (isStar ? 5 : 1.5), 10, 100);
                 if (isStar) {
                   next.starSigningsThisYear = (next.starSigningsThisYear ?? 0) + 1;
                   next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.08, 0, 0.25);
+                  pushMediaArticle(next, next.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 전격 영입!`, 'pos');
                 }
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, `FA 영입: ${p.name}${isStar ? ' (스타 효과! 팬심/관중↑)' : ''}`);
+                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억${isStar ? ' · 스타 효과!' : ''})`);
               }}
               onSignForeign={(playerId) => {
                 const next = structuredClone(state);

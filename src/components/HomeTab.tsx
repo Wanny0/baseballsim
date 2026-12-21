@@ -1,7 +1,8 @@
-import React from 'react';
-import { GameState, Team } from '../types/game';
+import React, { useState } from 'react';
+import { GameLogSummary, GameState, Team } from '../types/game';
 import { getStandings } from '../sim/engine';
-import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar } from 'lucide-react';
+import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck } from 'lucide-react';
+import { BoxScoreModal } from './BoxScoreModal';
 
 interface Props {
   state: GameState;
@@ -29,6 +30,14 @@ export const HomeTab: React.FC<Props> = ({
       : '.000';
   const stadiumName = userTeam.stadiumDeal ? userTeam.stadiumDeal.stadiumFullName : userTeam.stadiumBaseName;
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
+  const [selectedLog, setSelectedLog] = useState<GameLogSummary | null>(null);
+  const goalLabels: Record<Team['ownerGoal'], string> = {
+    profit: '시즌 흑자 달성',
+    fiveHundred: '5할 승률 (72승+)',
+    postseason: '가을야구 (5위+)',
+    champion: '한국시리즈 우승',
+  };
+  const boardTrust = userTeam.boardTrust ?? 65;
 
   return (
     <div className="space-y-4">
@@ -95,6 +104,30 @@ export const HomeTab: React.FC<Props> = ({
             <div className="text-[10px] text-slate-400">{userTeam.controlMode === 'delegated' ? '위임중' : '직접지휘'}</div>
           </div>
         </div>
+      </section>
+
+      {/* Board Annual Goal & Trust */}
+      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-1.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-bold text-slate-200 flex items-center gap-1.5">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            이사회 목표: <span className="text-amber-300">{goalLabels[userTeam.ownerGoal]}</span>
+          </span>
+          <span className={`text-[11px] font-bold ${boardTrust <= 30 ? 'text-rose-400' : 'text-emerald-300'}`}>
+            신뢰도 {boardTrust}%
+          </span>
+        </div>
+        <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div
+            className={`h-full transition-all ${boardTrust <= 30 ? 'bg-rose-500' : boardTrust >= 70 ? 'bg-emerald-400' : 'bg-amber-400'}`}
+            style={{ width: `${boardTrust}%` }}
+          />
+        </div>
+        {(userTeam.goalMissStreak ?? 0) > 0 && (
+          <div className="text-[10px] text-rose-300">
+            주의: 연속 목표 미달 {userTeam.goalMissStreak}회 (3회 또는 신뢰도 15% 이하 시 해임)
+          </div>
+        )}
       </section>
 
       {/* Simulation Controls */}
@@ -233,6 +266,21 @@ export const HomeTab: React.FC<Props> = ({
         </div>
       </section>
 
+      {/* Media & Fan Feed */}
+      {(state.mediaFeed?.length ?? 0) > 0 && (
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-1.5">
+          <div className="text-xs font-semibold text-amber-300 px-1 flex items-center gap-1">
+            <Newspaper className="w-3.5 h-3.5" /> 언론 · 팬 여론 피드
+          </div>
+          {(state.mediaFeed ?? []).slice(0, 4).map((m) => (
+            <div key={m.id} className="text-[11px] bg-slate-950/60 border border-slate-800/80 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${m.sentiment === 'pos' ? 'bg-emerald-400' : m.sentiment === 'neg' ? 'bg-rose-400' : 'bg-sky-400'}`} />
+              <span className="text-slate-200 truncate">{m.headline}</span>
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Recent League News (AI trades, coach changes, offers) */}
       {state.notifications.length > 0 && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-1.5">
@@ -260,7 +308,11 @@ export const HomeTab: React.FC<Props> = ({
                 (log.awayId === userTeam.id && log.awayScore > log.homeScore);
               const draw = log.homeScore === log.awayScore;
               return (
-                <div key={`${log.day}-${i}`} className="bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5 text-xs">
+                <button
+                  key={`${log.day}-${i}`}
+                  onClick={() => setSelectedLog(log)}
+                  className="w-full text-left bg-slate-950/70 hover:bg-slate-800/60 border border-slate-800/80 rounded-xl p-2.5 text-xs transition"
+                >
                   <div className="flex items-center justify-between">
                     <span className="font-bold">
                       {away?.branding.shortName} {log.awayScore} : {log.homeScore} {home?.branding.shortName}
@@ -278,15 +330,24 @@ export const HomeTab: React.FC<Props> = ({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between">
-                    <span className="truncate max-w-[210px]">{log.highlights[0]}</span>
-                    <span>관중 {log.attendance.toLocaleString()}명</span>
+                    <span className="truncate max-w-[205px]">{log.topPerformer ?? log.highlights[0]}</span>
+                    <span>상세보기 →</span>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
         )}
       </section>
+
+      {selectedLog && (
+        <BoxScoreModal
+          log={selectedLog}
+          home={teamById.get(selectedLog.homeId)}
+          away={teamById.get(selectedLog.awayId)}
+          onClose={() => setSelectedLog(null)}
+        />
+      )}
     </div>
   );
 };

@@ -116,6 +116,9 @@ export interface Player {
   primaryPosition?: BatterPosition; // 원래 주포지션
   secondaryPositions?: BatterPosition[]; // 멀티포지션(부포지션)
   tradeRequested?: boolean; // 불만/출전 부족으로 트레이드 요청
+  aiBidTeamId?: string;
+  aiBidSalary?: number;
+  aiBidYears?: number;
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';
@@ -203,6 +206,7 @@ export interface TeamFinances {
   tvIncome: number;
   sponsorIncome: number;
   goodsIncome: number;
+  businessIncome?: number; // 굿즈샵 확장/푸드코트/VIP존/OTT/CF/예능/팝업 수익
   postseasonIncome: number;
   payrollExpense: number;
   coachExpense: number;
@@ -256,8 +260,30 @@ export interface Team {
   ownerGoal: 'profit' | 'fiveHundred' | 'postseason' | 'champion';
   championships: number;
   lastRank: number;
-  history: { year: number; rank: number; wins: number; losses: number; cashEnd: number; champion: boolean }[];
+  history: {
+    year: number;
+    rank: number;
+    wins: number;
+    losses: number;
+    cashEnd: number;
+    champion: boolean;
+    fanLoyalty?: number;
+    avgAttendance?: number;
+  }[];
   forcedStarterIds?: string[]; // 단장이 감독에게 선발 지시한 선수 (최대 2명)
+  boardTrust?: number; // 0..100 이사회 신뢰도
+  goalMissStreak?: number; // 연속 목표 미달 횟수
+  businessUpgrades?: {
+    goodsShop: number; // 0..3
+    foodCourt: number; // 0..3
+    vipLounge: number; // 0..3
+    ottChannel: number; // 0..3
+  };
+  campaignCooldowns?: {
+    cfDay: number;
+    varietyDay: number;
+    fanEventDay: number;
+  };
 }
 
 export interface ScheduledGame {
@@ -282,6 +308,17 @@ export interface GameLogSummary {
   highlights: string[];
   isPostseason?: boolean;
   seriesLabel?: string;
+  inningScores?: { away: number[]; home: number[] };
+  topPerformer?: string;
+}
+
+export interface MediaArticle {
+  id: string;
+  day: number;
+  year: number;
+  category: 'streak' | 'transfer' | 'business' | 'board' | 'champ';
+  headline: string;
+  sentiment: 'pos' | 'neg' | 'neutral';
 }
 
 export interface PostseasonSeries {
@@ -363,4 +400,5 @@ export interface GameState {
   starBuzzBoost?: number; // temporary fan/attendance boost from signing star players
   fired?: boolean; // 자본잠식/실적 부진으로 단장 해고
   firedReason?: string;
+  mediaFeed?: MediaArticle[];
 }

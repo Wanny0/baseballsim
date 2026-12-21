@@ -14,15 +14,15 @@ export const REGIONS: RegionInfo[] = [
   { id: 'gangneung', name: '강릉시', shortName: '강릉', province: '강원', market: 'small', marketScore: 0.95, rainChance: 0.06, x: 224, y: 92, rivals: ['chuncheon'], defaultStadium: '동해안 오션 파크', description: '영동권 야구 거점. 여름 관광 시즌 관중 상승.' },
   { id: 'wonju', name: '원주시', shortName: '원주', province: '강원', market: 'small', marketScore: 0.99, rainChance: 0.05, x: 174, y: 120, rivals: ['chuncheon', 'cheongju'], defaultStadium: '치악산 필드', description: '강원 최대 인구 도시. 수도권 접근성이 좋음.' },
   // 충청
-  { id: 'daejeon', name: '대전광역시', shortName: '대전', province: '충청', market: 'medium', marketScore: 1.18, rainChance: 0.05, x: 130, y: 196, rivals: ['cheongju', 'sejong', 'cheonan'], defaultStadium: '한밭 이글스 파크', description: '중부권 핵심 야구 도시. 충청 팬덤의 중심.' },
+  { id: 'daejeon', name: '대전광역시', shortName: '대전', province: '충청', market: 'medium', marketScore: 1.18, rainChance: 0.05, x: 130, y: 196, rivals: ['cheongju', 'sejong', 'cheonan'], defaultStadium: '한밭 베이스볼 파크', description: '중부권 핵심 야구 도시. 충청 팬덤의 중심.' },
   { id: 'cheongju', name: '청주시', shortName: '청주', province: '충청', market: 'small', marketScore: 1.00, rainChance: 0.05, x: 152, y: 166, rivals: ['daejeon'], defaultStadium: '무심천 구장', description: '충북 거점 도시. 대전과의 충청 더비가 매력적.' },
   { id: 'cheonan', name: '천안시', shortName: '천안', province: '충청', market: 'medium', marketScore: 1.10, rainChance: 0.05, x: 112, y: 160, rivals: ['suwon', 'daejeon'], defaultStadium: '아산만 볼파크', description: '수도권과 충청을 잇는 급성장 산업·교육 도시.' },
   { id: 'sejong', name: '세종특별자치시', shortName: '세종', province: '충청', market: 'small', marketScore: 1.02, rainChance: 0.05, x: 116, y: 184, rivals: ['daejeon'], defaultStadium: '금강 행정 구장', description: '젊은 인구 비중이 높아 성장 가능성이 큰 도시.' },
   // 영남
-  { id: 'busan', name: '부산광역시', shortName: '부산', province: '영남', market: 'large', marketScore: 1.40, rainChance: 0.06, x: 228, y: 280, rivals: ['daegu', 'changwon', 'ulsan'], defaultStadium: '사직 자이언츠 파크', description: '대한민국 최고 수준의 야구 열기. 관중 동원력 최상급.' },
-  { id: 'daegu', name: '대구광역시', shortName: '대구', province: '영남', market: 'medium', marketScore: 1.24, rainChance: 0.04, x: 202, y: 222, rivals: ['busan', 'pohang', 'ulsan'], defaultStadium: '라이온즈 파크', description: '열정적 야구 도시. 맑은 날씨가 많아 우천 취소 적음.' },
+  { id: 'busan', name: '부산광역시', shortName: '부산', province: '영남', market: 'large', marketScore: 1.40, rainChance: 0.06, x: 228, y: 280, rivals: ['daegu', 'changwon', 'ulsan'], defaultStadium: '사직 오션 파크', description: '대한민국 최고 수준의 야구 열기. 관중 동원력 최상급.' },
+  { id: 'daegu', name: '대구광역시', shortName: '대구', province: '영남', market: 'medium', marketScore: 1.24, rainChance: 0.04, x: 202, y: 222, rivals: ['busan', 'pohang', 'ulsan'], defaultStadium: '달구벌 파크', description: '열정적 야구 도시. 맑은 날씨가 많아 우천 취소 적음.' },
   { id: 'ulsan', name: '울산광역시', shortName: '울산', province: '영남', market: 'medium', marketScore: 1.15, rainChance: 0.05, x: 244, y: 244, rivals: ['busan', 'daegu', 'pohang'], defaultStadium: '문수 야구장', description: '산업 기반이 탄탄해 대기업 스폰서 매칭에 유리.' },
-  { id: 'changwon', name: '창원시', shortName: '창원', province: '영남', market: 'medium', marketScore: 1.12, rainChance: 0.05, x: 194, y: 280, rivals: ['busan', 'gimhae'], defaultStadium: '창원 NC 파크', description: '부산과의 낙동강 더비가 치열한 경남 야구 거점.' },
+  { id: 'changwon', name: '창원시', shortName: '창원', province: '영남', market: 'medium', marketScore: 1.12, rainChance: 0.05, x: 194, y: 280, rivals: ['busan', 'gimhae'], defaultStadium: '창원 마산 파크', description: '부산과의 낙동강 더비가 치열한 경남 야구 거점.' },
   { id: 'pohang', name: '포항시', shortName: '포항', province: '영남', market: 'small', marketScore: 1.01, rainChance: 0.04, x: 244, y: 200, rivals: ['daegu', 'ulsan'], defaultStadium: '영일만 구장', description: '철강·해양 도시. 대구와의 경북 더비 흥행 가능.' },
   { id: 'gimhae', name: '김해시', shortName: '김해', province: '영남', market: 'small', marketScore: 1.03, rainChance: 0.05, x: 210, y: 274, rivals: ['busan', 'changwon'], defaultStadium: '가야 볼파크', description: '부산·창원 인접 신흥 도시. 영남 삼각 더비.' },
   // 호남
@@ -52,23 +52,23 @@ export function formatTeamFullName(regionShort: string, sponsorName: string, bas
 }
 
 export const AI_TEAM_PRESETS = [
-  { regionId: 'seoul', sponsor: 'LG', baseName: '트윈스', shortName: 'LG', primary: '#c30452', secondary: '#1f2937', emblem: '👯', tier: 4 as const, jerseyStyle: 'pinstripe' as const },
-  { regionId: 'seoul', sponsor: '두산', baseName: '베어스', shortName: '두산', primary: '#131230', secondary: '#ed1c24', emblem: '🐻', tier: 4 as const, jerseyStyle: 'classic' as const },
-  { regionId: 'seoul', sponsor: '키움', baseName: '히어로즈', shortName: '키움', primary: '#570514', secondary: '#d4af37', emblem: '🦸', tier: 3 as const, jerseyStyle: 'vneck' as const },
-  { regionId: 'incheon', sponsor: 'SSG', baseName: '랜더스', shortName: 'SSG', primary: '#ce0e2d', secondary: '#fbbf24', emblem: '🛸', tier: 4 as const, jerseyStyle: 'raglan' as const },
-  { regionId: 'suwon', sponsor: 'KT', baseName: '위즈', shortName: 'KT', primary: '#111827', secondary: '#ef4444', emblem: '🧙', tier: 3 as const, jerseyStyle: 'classic' as const },
-  { regionId: 'daejeon', sponsor: '한화', baseName: '이글스', shortName: '한화', primary: '#f37321', secondary: '#1e293b', emblem: '🦅', tier: 3 as const, jerseyStyle: 'raglan' as const },
-  { regionId: 'daegu', sponsor: '삼성', baseName: '라이온즈', shortName: '삼성', primary: '#074ca1', secondary: '#cbd5e1', emblem: '🦁', tier: 4 as const, jerseyStyle: 'classic' as const },
-  { regionId: 'gwangju', sponsor: 'KIA', baseName: '타이거즈', shortName: 'KIA', primary: '#ea0029', secondary: '#1e293b', emblem: '🐯', tier: 4 as const, jerseyStyle: 'vneck' as const },
-  { regionId: 'busan', sponsor: '롯데', baseName: '자이언츠', shortName: '롯데', primary: '#041e42', secondary: '#d00f31', emblem: '⚓', tier: 4 as const, jerseyStyle: 'pinstripe' as const },
-  { regionId: 'changwon', sponsor: 'NC', baseName: '다이노스', shortName: 'NC', primary: '#315288', secondary: '#c7a063', emblem: '🦖', tier: 3 as const, jerseyStyle: 'classic' as const },
+  { regionId: 'seoul', sponsor: '한강', baseName: '나이트', shortName: '한강', primary: '#c30452', secondary: '#fbbf24', emblem: '⚔️', tier: 4 as const, jerseyStyle: 'pinstripe' as const },
+  { regionId: 'seoul', sponsor: '청룡', baseName: '브레이브', shortName: '청룡', primary: '#131230', secondary: '#ef4444', emblem: '🐉', tier: 4 as const, jerseyStyle: 'classic' as const },
+  { regionId: 'seoul', sponsor: '넥서스', baseName: '스파크', shortName: '넥서스', primary: '#570514', secondary: '#d4af37', emblem: '⚡', tier: 3 as const, jerseyStyle: 'vneck' as const },
+  { regionId: 'incheon', sponsor: '오션', baseName: '웨이브', shortName: '오션', primary: '#ce0e2d', secondary: '#fbbf24', emblem: '🌊', tier: 4 as const, jerseyStyle: 'raglan' as const },
+  { regionId: 'suwon', sponsor: '캐슬', baseName: '가디언', shortName: '캐슬', primary: '#111827', secondary: '#ef4444', emblem: '🏰', tier: 3 as const, jerseyStyle: 'classic' as const },
+  { regionId: 'daejeon', sponsor: '솔라', baseName: '피닉스', shortName: '솔라', primary: '#f37321', secondary: '#1e293b', emblem: '🔥', tier: 3 as const, jerseyStyle: 'raglan' as const },
+  { regionId: 'daegu', sponsor: '스타', baseName: '킹스', shortName: '스타', primary: '#074ca1', secondary: '#cbd5e1', emblem: '👑', tier: 4 as const, jerseyStyle: 'classic' as const },
+  { regionId: 'gwangju', sponsor: '무등', baseName: '레오파드', shortName: '무등', primary: '#ea0029', secondary: '#1e293b', emblem: '🐆', tier: 4 as const, jerseyStyle: 'vneck' as const },
+  { regionId: 'busan', sponsor: '항구', baseName: '마린스', shortName: '항구', primary: '#041e42', secondary: '#d00f31', emblem: '⚓', tier: 4 as const, jerseyStyle: 'pinstripe' as const },
+  { regionId: 'changwon', sponsor: '가야', baseName: '드래곤', shortName: '가야', primary: '#315288', secondary: '#c7a063', emblem: '🦖', tier: 3 as const, jerseyStyle: 'classic' as const },
 ];
 
 export const MASCOT_OPTIONS = [
   { name: '드래곤즈', emblem: '🐉' },
-  { name: '베어스', emblem: '🐻' },
+  { name: '나이트', emblem: '⚔️' },
   { name: '팰컨스', emblem: '🦅' },
-  { name: '타이거즈', emblem: '🐯' },
+  { name: '피닉스', emblem: '🔥' },
   { name: '마린스', emblem: '⚓' },
   { name: '폭스', emblem: '🦊' },
   { name: '울브스', emblem: '🐺' },

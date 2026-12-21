@@ -105,6 +105,8 @@ export const RosterTab: React.FC<Props> = ({
   const [sub, setSub] = useState<'all' | 'batters' | 'pitchers' | 'strategy' | 'coaches'>('all');
   const [viewMode, setViewMode] = useState<'ratings' | 'traits' | 'stats'>('ratings');
   const [favOnly, setFavOnly] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2>('all');
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age'>('default');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
@@ -119,6 +121,8 @@ export const RosterTab: React.FC<Props> = ({
   const posOrder: Record<string, number> = { SP: 1, RP: 2, C: 3, '1B': 4, '2B': 5, '3B': 6, SS: 7, LF: 8, CF: 9, RF: 10, DH: 11 };
   const filteredAll = [...myPlayers]
     .filter((p) => !favOnly || p.favorite)
+    .filter((p) => levelFilter === 'all' || p.rosterLevel === levelFilter)
+    .filter((p) => !searchText.trim() || p.name.includes(searchText.trim()))
     .filter((p) => {
       if (posFilter === 'all') return true;
       if (posFilter === 'P') return p.isPitcher;
@@ -224,6 +228,31 @@ export const RosterTab: React.FC<Props> = ({
               </div>
             );
           })()}
+          {/* Search & 1군/2군 Filter Row */}
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="선수 이름 검색..."
+              className="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+            {[
+              { id: 'all', l: '전체' },
+              { id: 1, l: '1군' },
+              { id: 2, l: '2군' },
+            ].map((lf) => (
+              <button
+                key={String(lf.id)}
+                onClick={() => setLevelFilter(lf.id as 'all' | 1 | 2)}
+                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold border shrink-0 ${
+                  levelFilter === lf.id ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-900 border-slate-800 text-slate-400'
+                }`}
+              >
+                {lf.l}
+              </button>
+            ))}
+          </div>
           {/* Position Filter Chips & Sort Selector */}
           <div className="flex items-center justify-between gap-2 px-0.5">
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
@@ -275,7 +304,11 @@ export const RosterTab: React.FC<Props> = ({
                     <span>{p.name}</span>
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
-                    {isSameProvince(p, userTeam.regionId) && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">로컬</span>}
+                    {isSameProvince(p, userTeam.regionId) ? (
+                      <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">연고({getRegionName(p.hometownRegionId)})</span>
+                    ) : (
+                      !p.isForeign && p.hometownRegionId && <span className="text-[9px] text-slate-500">{getRegionName(p.hometownRegionId)}</span>
+                    )}
                     {p.retiringAfterSeason && <span className="text-[9px] px-1 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
                     {p.retirementRefused && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">FA예정</span>}
                     {p.injuryDays > 0 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">{p.injuryType ?? '부상'} {p.injuryDays}일</span>}

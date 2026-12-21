@@ -32,6 +32,10 @@ export const HomeTab: React.FC<Props> = ({
   const stadiumName = userTeam.stadiumDeal ? userTeam.stadiumDeal.stadiumFullName : userTeam.stadiumBaseName;
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const [selectedLog, setSelectedLog] = useState<GameLogSummary | null>(null);
+  const [jerseyVariant, setJerseyVariant] = useState<'home' | 'away'>('home');
+  const firstCount = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
+  const injuredCount = state.players.filter((p) => p.teamId === userTeam.id && p.injuryDays > 0).length;
+  const offerCount = state.incomingOffers?.length ?? 0;
   const goalLabels: Record<Team['ownerGoal'], string> = {
     profit: '시즌 흑자 달성',
     fiveHundred: '5할 승률 (72승+)',
@@ -65,7 +69,17 @@ export const HomeTab: React.FC<Props> = ({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <TeamUniform branding={userTeam.branding} size={44} />
+            <button
+              type="button"
+              onClick={() => setJerseyVariant((v) => (v === 'home' ? 'away' : 'home'))}
+              title="홈/원정 유니폼 전환"
+              className="flex flex-col items-center active:scale-95 transition"
+            >
+              <TeamUniform branding={userTeam.branding} size={48} variant={jerseyVariant} />
+              <span className="text-[9px] text-slate-300 bg-slate-950/70 px-1.5 rounded -mt-1 border border-slate-700/70">
+                {jerseyVariant === 'home' ? '홈' : '원정'}
+              </span>
+            </button>
             <div className="text-right">
               <div className="text-[11px] text-slate-400">순위</div>
               <div className="text-2xl font-black text-amber-300">{rank}위</div>
@@ -102,6 +116,30 @@ export const HomeTab: React.FC<Props> = ({
             <div className="text-xs font-bold mt-0.5">{userTeam.championships}회</div>
             <div className="text-[10px] text-slate-400">{userTeam.controlMode === 'delegated' ? '위임중' : '직접지휘'}</div>
           </div>
+        </div>
+        <div className="flex items-center gap-1.5 mt-2.5 flex-wrap">
+          <button
+            onClick={() => onGoTab('roster')}
+            className="px-2.5 py-1 rounded-lg bg-slate-950/70 border border-slate-800 text-[10px] text-slate-300 hover:text-white"
+          >
+            1군 <b className="text-emerald-300">{firstCount}/28</b>
+          </button>
+          <button
+            onClick={() => onGoTab('roster')}
+            className={`px-2.5 py-1 rounded-lg border text-[10px] ${
+              injuredCount > 0 ? 'bg-rose-500/15 border-rose-500/30 text-rose-300' : 'bg-slate-950/70 border-slate-800 text-slate-400'
+            }`}
+          >
+            부상 <b>{injuredCount}명</b>
+          </button>
+          <button
+            onClick={() => onGoTab('market')}
+            className={`px-2.5 py-1 rounded-lg border text-[10px] ${
+              offerCount > 0 ? 'bg-amber-500/20 border-amber-400/50 text-amber-300 font-bold' : 'bg-slate-950/70 border-slate-800 text-slate-400'
+            }`}
+          >
+            트레이드 오퍼 <b>{offerCount}건</b>
+          </button>
         </div>
       </section>
 

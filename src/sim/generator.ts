@@ -344,18 +344,36 @@ export function generateDraftPool(year: number, userProvince?: string): Player[]
       teamId: null,
       position: pos,
       age: randInt(19, 22),
-      meanOvr: 49,
-      stdOvr: 7.5,
+      meanOvr: 41,
+      stdOvr: 4.5,
       rosterLevel: 2,
       salary: 0.4,
     });
-    if (i < 4 && provRegions.length > 0) {
+    if (p.overall > 55) {
+      const ratio = 55 / p.overall;
+      if (p.isPitcher && p.pitcher) {
+        p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff * ratio), 28, 70);
+        p.pitcher.control = clamp(Math.round(p.pitcher.control * ratio), 28, 70);
+        p.pitcher.breaking = clamp(Math.round(p.pitcher.breaking * ratio), 28, 70);
+      } else if (p.batter) {
+        p.batter.contact = clamp(Math.round(p.batter.contact * ratio), 28, 70);
+        p.batter.power = clamp(Math.round(p.batter.power * ratio), 25, 70);
+        p.batter.eye = clamp(Math.round(p.batter.eye * ratio), 25, 70);
+      }
+      p.overall = calcOverall(p);
+    }
+    if (!p.hometownRegionId || !p.hometownProvince) {
+      const fallbackReg = pick(REGIONS);
+      p.hometownRegionId = fallbackReg.id;
+      p.hometownProvince = fallbackReg.province;
+    }
+    if (i < 6 && provRegions.length > 0) {
       const reg = pick(provRegions);
       p.hometownRegionId = reg.id;
       p.hometownProvince = reg.province;
-      p.potential = clamp(p.overall + randInt(14, 30), p.overall + 8, 93);
+      p.potential = clamp(p.overall + randInt(16, 34), 58, 91);
     } else {
-      p.potential = clamp(p.overall + randInt(8, 28), p.overall + 4, 92);
+      p.potential = clamp(p.overall + randInt(10, 28), 52, 88);
     }
     p.contractYears = 3;
     p.scoutNoise = randInt(-11, 11);

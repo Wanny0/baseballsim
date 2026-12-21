@@ -96,7 +96,14 @@ export default function App() {
             <TeamLogo branding={userTeam.branding} size={28} />
             <span className="font-bold text-sm truncate">{userTeam.branding.fullName}</span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-sky-300">
+              {state.phase === 'regular'
+                ? `${userTeam.record.wins + userTeam.record.losses + userTeam.record.draws}/144G`
+                : state.phase === 'postseason'
+                ? 'PS'
+                : '오프'}
+            </span>
             <div className="text-[11px] font-semibold text-emerald-300">
               {state.year} · {userTeam.finances.cash.toFixed(0)}억
             </div>
@@ -643,11 +650,16 @@ export default function App() {
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-2 pt-1.5 safe-pb">
           <div className="grid grid-cols-5">
             {[
-              { id: 'home', label: '홈', icon: Home },
-              { id: 'manage', label: '경영·스폰', icon: Briefcase },
-              { id: 'roster', label: '선수·전략', icon: Users },
-              { id: 'market', label: '이적·드래', icon: ArrowLeftRight },
-              { id: 'records', label: '순위·기록', icon: BarChart3 },
+              { id: 'home', label: '홈', icon: Home, badge: 0 },
+              { id: 'manage', label: '경영·스폰', icon: Briefcase, badge: 0 },
+              { id: 'roster', label: '선수·전략', icon: Users, badge: 0 },
+              {
+                id: 'market',
+                label: '이적·드래',
+                icon: ArrowLeftRight,
+                badge: (state.incomingOffers?.length ?? 0) + (state.phase === 'offseason' && state.draftPool.length > 0 ? 1 : 0),
+              },
+              { id: 'records', label: '순위·기록', icon: BarChart3, badge: 0 },
             ].map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -655,11 +667,16 @@ export default function App() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id as Tab)}
-                  className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
+                  className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
                     active ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
                   }`}
                 >
                   <Icon className="w-5 h-5" />
+                  {item.badge > 0 && (
+                    <span className="absolute top-1 right-3.5 min-w-[14px] h-[14px] px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">
+                      {item.badge}
+                    </span>
+                  )}
                   <span className="text-[10px] font-semibold mt-0.5">{item.label}</span>
                 </button>
               );

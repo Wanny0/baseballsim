@@ -34,6 +34,7 @@ export const MarketTab: React.FC<Props> = ({
   );
   const [selectedMyId, setSelectedMyId] = useState<string>('');
   const [targetTeamId, setTargetTeamId] = useState<string>(state.teams.find((t) => !t.isUser)?.id ?? '');
+  const [draftFilter, setDraftFilter] = useState<'all' | 'local' | 'P' | 'B'>('all');
 
   const scoutRating = userTeam.coaches.find((c) => c.role === 'scout')?.rating ?? 55;
   const myForeign = state.players.filter((p) => p.teamId === userTeam.id && p.isForeign);
@@ -248,26 +249,59 @@ export const MarketTab: React.FC<Props> = ({
                   })}
                 </div>
               </div>
-              {state.draftPool.slice(0, 25).map((p: Player) => (
-                <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-bold">
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
-                      {p.name} <span className="text-slate-400 font-normal">({p.age}세)</span>
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-1">
-                      현재 OVR <b className="text-slate-100">{p.overall}</b> · 예상 잠재력{' '}
-                      <b className="text-amber-300">{displayScoutPotential(p, scoutRating)}</b> · 성실 {p.personality.workEthic}
-                    </div>
-                  </div>
+              <div className="flex gap-1">
+                {[
+                  { id: 'all', label: '전체' },
+                  { id: 'local', label: '연고지' },
+                  { id: 'P', label: '투수' },
+                  { id: 'B', label: '타자' },
+                ].map((df) => (
                   <button
-                    onClick={() => onDraftPlayer(p.id)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px]"
+                    key={df.id}
+                    onClick={() => setDraftFilter(df.id as typeof draftFilter)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                      draftFilter === df.id
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    }`}
                   >
-                    지명
+                    {df.label}
                   </button>
-                </div>
-              ))}
+                ))}
+              </div>
+              {state.draftPool
+                .filter((p) => {
+                  if (draftFilter === 'local') return isSameProvince(p, userTeam.regionId);
+                  if (draftFilter === 'P') return p.isPitcher;
+                  if (draftFilter === 'B') return !p.isPitcher;
+                  return true;
+                })
+                .slice(0, 25)
+                .map((p: Player) => {
+                  const isLocal = isSameProvince(p, userTeam.regionId);
+                  return (
+                    <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
+                      <div>
+                        <div className="font-bold flex items-center gap-1 flex-wrap">
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
+                          <span>{p.name}</span>
+                          <span className="text-slate-400 font-normal">({p.age}세 · {getRegionName(p.hometownRegionId)})</span>
+                          {isLocal && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">연고</span>}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-1">
+                          현재 OVR <b className="text-slate-100">{p.overall}</b> · 예상 잠재력{' '}
+                          <b className="text-amber-300">{displayScoutPotential(p, scoutRating)}</b> · 성실 {p.personality.workEthic}
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => onDraftPlayer(p.id)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px] shrink-0"
+                      >
+                        지명
+                      </button>
+                    </div>
+                  );
+                })}
             </>
           )}
         </section>

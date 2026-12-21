@@ -1111,7 +1111,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const capGap = p.potential - p.overall;
 
     const delta =
-      p.age <= p.peakAge
+      p.age <= 24
+        ? rand(-0.4, Math.min(3.4, 1.0 + capGap * 0.11)) + devBoost + ethicBoost
+        : p.age <= p.peakAge
         ? rand(-0.6, Math.min(2.0, 0.8 + capGap * 0.08)) + devBoost + ethicBoost
         : p.age <= p.peakAge + 2
         ? rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5

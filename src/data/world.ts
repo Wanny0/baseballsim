@@ -1,37 +1,44 @@
 import { RegionInfo, NamingSponsor, StadiumNamingDeal, SubSponsorDeal } from '../types/game';
 
 export const REGIONS: RegionInfo[] = [
-  // 수도권
-  { id: 'seoul', name: '서울특별시', shortName: '서울', province: '수도권', market: 'large', marketScore: 1.65, rainChance: 0.05, x: 118, y: 92, rivals: ['incheon', 'suwon', 'goyang', 'seongnam'], defaultStadium: '잠실 야구장', description: '국내 최대 시장. 관중·스폰서 유치 최상, 우승 압박도 높음.' },
-  { id: 'incheon', name: '인천광역시', shortName: '인천', province: '수도권', market: 'large', marketScore: 1.38, rainChance: 0.05, x: 80, y: 98, rivals: ['seoul', 'suwon', 'bucheon'], defaultStadium: '문학 베이 파크', description: '수도권 서부 핵심 거점. 서울과의 경인 더비가 흥행.' },
-  { id: 'suwon', name: '수원시', shortName: '수원', province: '수도권', market: 'large', marketScore: 1.34, rainChance: 0.05, x: 120, y: 126, rivals: ['seoul', 'incheon', 'yongin'], defaultStadium: '수원 캐슬 파크', description: '풍부한 배후 인구와 젊은 팬층이 강점인 수도권 구단.' },
-  { id: 'goyang', name: '고양시', shortName: '고양', province: '수도권', market: 'large', marketScore: 1.26, rainChance: 0.05, x: 98, y: 74, rivals: ['seoul'], defaultStadium: '킨텍스 필드', description: '서울 인접 신흥 대형 시장. 성장 잠재력이 뛰어남.' },
-  { id: 'seongnam', name: '성남시', shortName: '성남', province: '수도권', market: 'large', marketScore: 1.28, rainChance: 0.05, x: 138, y: 108, rivals: ['seoul', 'suwon'], defaultStadium: '탄천 스타디움', description: 'IT 벨트 배후의 고소득 팬층을 보유한 수도권 도시.' },
-  { id: 'yongin', name: '용인시', shortName: '용인', province: '수도권', market: 'medium', marketScore: 1.20, rainChance: 0.05, x: 140, y: 136, rivals: ['suwon'], defaultStadium: '에버 파크', description: '경기 남부 신흥 대도시. 가족 단위 관중 동원력 우수.' },
-  { id: 'bucheon', name: '부천시', shortName: '부천', province: '수도권', market: 'medium', marketScore: 1.18, rainChance: 0.05, x: 96, y: 110, rivals: ['incheon', 'seoul'], defaultStadium: '부천 시티 필드', description: '서울과 인천 사이 밀집 주거 벨트 구단.' },
-  // 강원
-  { id: 'chuncheon', name: '춘천시', shortName: '춘천', province: '강원', market: 'small', marketScore: 0.96, rainChance: 0.06, x: 164, y: 80, rivals: ['wonju'], defaultStadium: '호반 볼파크', description: '도전적 소형 시장. 강원권 밀착 시 높은 충성도.' },
-  { id: 'gangneung', name: '강릉시', shortName: '강릉', province: '강원', market: 'small', marketScore: 0.95, rainChance: 0.06, x: 224, y: 92, rivals: ['chuncheon'], defaultStadium: '동해안 오션 파크', description: '영동권 야구 거점. 여름 관광 시즌 관중 상승.' },
-  { id: 'wonju', name: '원주시', shortName: '원주', province: '강원', market: 'small', marketScore: 0.99, rainChance: 0.05, x: 174, y: 120, rivals: ['chuncheon', 'cheongju'], defaultStadium: '치악산 필드', description: '강원 최대 인구 도시. 수도권 접근성이 좋음.' },
-  // 충청
-  { id: 'daejeon', name: '대전광역시', shortName: '대전', province: '충청', market: 'medium', marketScore: 1.18, rainChance: 0.05, x: 130, y: 196, rivals: ['cheongju', 'sejong', 'cheonan'], defaultStadium: '한밭 베이스볼 파크', description: '중부권 핵심 야구 도시. 충청 팬덤의 중심.' },
-  { id: 'cheongju', name: '청주시', shortName: '청주', province: '충청', market: 'small', marketScore: 1.00, rainChance: 0.05, x: 152, y: 166, rivals: ['daejeon'], defaultStadium: '무심천 구장', description: '충북 거점 도시. 대전과의 충청 더비가 매력적.' },
-  { id: 'cheonan', name: '천안시', shortName: '천안', province: '충청', market: 'medium', marketScore: 1.10, rainChance: 0.05, x: 112, y: 160, rivals: ['suwon', 'daejeon'], defaultStadium: '아산만 볼파크', description: '수도권과 충청을 잇는 급성장 산업·교육 도시.' },
-  { id: 'sejong', name: '세종특별자치시', shortName: '세종', province: '충청', market: 'small', marketScore: 1.02, rainChance: 0.05, x: 116, y: 184, rivals: ['daejeon'], defaultStadium: '금강 행정 구장', description: '젊은 인구 비중이 높아 성장 가능성이 큰 도시.' },
-  // 영남
-  { id: 'busan', name: '부산광역시', shortName: '부산', province: '영남', market: 'large', marketScore: 1.40, rainChance: 0.06, x: 228, y: 280, rivals: ['daegu', 'changwon', 'ulsan'], defaultStadium: '사직 오션 파크', description: '대한민국 최고 수준의 야구 열기. 관중 동원력 최상급.' },
-  { id: 'daegu', name: '대구광역시', shortName: '대구', province: '영남', market: 'medium', marketScore: 1.24, rainChance: 0.04, x: 202, y: 222, rivals: ['busan', 'pohang', 'ulsan'], defaultStadium: '달구벌 파크', description: '열정적 야구 도시. 맑은 날씨가 많아 우천 취소 적음.' },
-  { id: 'ulsan', name: '울산광역시', shortName: '울산', province: '영남', market: 'medium', marketScore: 1.15, rainChance: 0.05, x: 244, y: 244, rivals: ['busan', 'daegu', 'pohang'], defaultStadium: '문수 야구장', description: '산업 기반이 탄탄해 대기업 스폰서 매칭에 유리.' },
-  { id: 'changwon', name: '창원시', shortName: '창원', province: '영남', market: 'medium', marketScore: 1.12, rainChance: 0.05, x: 194, y: 280, rivals: ['busan', 'gimhae'], defaultStadium: '창원 마산 파크', description: '부산과의 낙동강 더비가 치열한 경남 야구 거점.' },
-  { id: 'pohang', name: '포항시', shortName: '포항', province: '영남', market: 'small', marketScore: 1.01, rainChance: 0.04, x: 244, y: 200, rivals: ['daegu', 'ulsan'], defaultStadium: '영일만 구장', description: '철강·해양 도시. 대구와의 경북 더비 흥행 가능.' },
-  { id: 'gimhae', name: '김해시', shortName: '김해', province: '영남', market: 'small', marketScore: 1.03, rainChance: 0.05, x: 210, y: 274, rivals: ['busan', 'changwon'], defaultStadium: '가야 볼파크', description: '부산·창원 인접 신흥 도시. 영남 삼각 더비.' },
-  // 호남
-  { id: 'gwangju', name: '광주광역시', shortName: '광주', province: '호남', market: 'medium', marketScore: 1.20, rainChance: 0.06, x: 90, y: 284, rivals: ['jeonju', 'yeosu', 'mokpo'], defaultStadium: '챔피언스 필드', description: '강력한 홈 팬 충성도와 전통을 지닌 호남 야구의 심장.' },
-  { id: 'jeonju', name: '전주시', shortName: '전주', province: '호남', market: 'small', marketScore: 1.02, rainChance: 0.06, x: 108, y: 242, rivals: ['gwangju'], defaultStadium: '한옥 베이스볼 파크', description: '전통적 스포츠 열기. 호남 더비 흥행 가능.' },
-  { id: 'yeosu', name: '여수시', shortName: '여수', province: '호남', market: 'small', marketScore: 0.97, rainChance: 0.07, x: 136, y: 308, rivals: ['gwangju', 'changwon'], defaultStadium: '여수 밤바다 파크', description: '관광·해양 산업 기반의 남해안 낭만 구단.' },
-  { id: 'mokpo', name: '목포시', shortName: '목포', province: '호남', market: 'small', marketScore: 0.94, rainChance: 0.07, x: 64, y: 312, rivals: ['gwangju'], defaultStadium: '유달산 야구장', description: '서남권 야구 명문 지역. 로컬 선수 시너지 탁월.' },
-  // 제주
-  { id: 'jeju', name: '제주특별자치도', shortName: '제주', province: '제주', market: 'small', marketScore: 0.95, rainChance: 0.09, x: 92, y: 374, rivals: ['busan', 'gwangju'], defaultStadium: '한라 윈드 파크', description: '관광 특화·돔구장 건설 시 폭발적 잠재력. 비 변수 큼.' },
+  // 수도권 (7곳: 광역 2 + 특례/일반 5)
+  { id: 'seoul', name: '서울특별시', shortName: '서울', province: '수도권', market: 'large', marketScore: 1.65, rainChance: 0.05, x: 108, y: 92, rivals: ['incheon', 'suwon', 'goyang', 'seongnam'], defaultStadium: '잠실 야구장', description: '국내 최대 시장. 관중·스폰서 유치 최상, 우승 압박도 높음.' },
+  { id: 'incheon', name: '인천광역시', shortName: '인천', province: '수도권', market: 'large', marketScore: 1.38, rainChance: 0.05, x: 76, y: 98, rivals: ['seoul', 'suwon', 'hwaseong'], defaultStadium: '문학 베이 파크', description: '수도권 서부 핵심 거점. 서울과의 경인 더비가 흥행.' },
+  { id: 'suwon', name: '수원특례시', shortName: '수원', province: '수도권', market: 'large', marketScore: 1.34, rainChance: 0.05, x: 110, y: 120, rivals: ['seoul', 'incheon', 'yongin', 'hwaseong'], defaultStadium: '수원 캐슬 파크', description: '풍부한 배후 인구와 젊은 팬층이 강점인 수도권 구단.' },
+  { id: 'yongin', name: '용인특례시', shortName: '용인', province: '수도권', market: 'medium', marketScore: 1.22, rainChance: 0.05, x: 128, y: 126, rivals: ['suwon', 'seongnam'], defaultStadium: '에버 파크', description: '경기 남부 100만 특례시. 가족 단위 관중 동원력 우수.' },
+  { id: 'goyang', name: '고양특례시', shortName: '고양', province: '수도권', market: 'large', marketScore: 1.26, rainChance: 0.05, x: 96, y: 74, rivals: ['seoul'], defaultStadium: '킨텍스 필드', description: '서울 인접 100만 특례시. 성장 잠재력이 뛰어남.' },
+  { id: 'hwaseong', name: '화성특례시', shortName: '화성', province: '수도권', market: 'large', marketScore: 1.25, rainChance: 0.05, x: 96, y: 132, rivals: ['suwon', 'incheon'], defaultStadium: '동탄 넥스트 파크', description: '급성장 중인 100만 특례시. 젊은 직장인·가족 팬층 탄탄.' },
+  { id: 'seongnam', name: '성남시', shortName: '성남', province: '수도권', market: 'large', marketScore: 1.28, rainChance: 0.05, x: 126, y: 104, rivals: ['seoul', 'suwon', 'yongin'], defaultStadium: '탄천 스타디움', description: 'IT 벨트 배후의 고소득 팬층을 보유한 수도권 도시.' },
+  // 강원 (2곳)
+  { id: 'wonju', name: '원주시', shortName: '원주', province: '강원', market: 'small', marketScore: 1.00, rainChance: 0.05, x: 166, y: 114, rivals: ['chuncheon', 'cheongju'], defaultStadium: '치악산 필드', description: '강원 최대 인구 도시. 수도권 접근성이 좋음.' },
+  { id: 'chuncheon', name: '춘천시', shortName: '춘천', province: '강원', market: 'small', marketScore: 0.96, rainChance: 0.06, x: 152, y: 74, rivals: ['wonju'], defaultStadium: '호반 볼파크', description: '도전적 소형 시장. 강원권 밀착 시 높은 충성도.' },
+  // 충청 (5곳: 광역/특별자치 2 + 일반 3)
+  { id: 'daejeon', name: '대전광역시', shortName: '대전', province: '충청', market: 'medium', marketScore: 1.20, rainChance: 0.05, x: 132, y: 198, rivals: ['cheongju', 'sejong', 'cheonan'], defaultStadium: '한밭 베이스볼 파크', description: '중부권 핵심 야구 도시. 충청 팬덤의 중심.' },
+  { id: 'sejong', name: '세종특별자치시', shortName: '세종', province: '충청', market: 'small', marketScore: 1.04, rainChance: 0.05, x: 120, y: 184, rivals: ['daejeon', 'cheongju'], defaultStadium: '금강 행정 구장', description: '젊은 인구 비중이 높아 성장 가능성이 큰 도시.' },
+  { id: 'cheongju', name: '청주시', shortName: '청주', province: '충청', market: 'medium', marketScore: 1.06, rainChance: 0.05, x: 142, y: 168, rivals: ['daejeon', 'sejong'], defaultStadium: '무심천 구장', description: '충북 거점 85만 도시. 대전과의 충청 더비가 매력적.' },
+  { id: 'cheonan', name: '천안시', shortName: '천안', province: '충청', market: 'medium', marketScore: 1.12, rainChance: 0.05, x: 112, y: 158, rivals: ['asan', 'suwon', 'daejeon'], defaultStadium: '천안삼거리 파크', description: '수도권과 충청을 잇는 급성장 산업·교육 도시.' },
+  { id: 'asan', name: '아산시', shortName: '아산', province: '충청', market: 'small', marketScore: 1.03, rainChance: 0.05, x: 96, y: 162, rivals: ['cheonan'], defaultStadium: '아산만 볼파크', description: '첨단 제조업 기반의 충남 서북부 성장 거점.' },
+  // 영남 (11곳: 광역 3 + 특례/일반 8)
+  { id: 'busan', name: '부산광역시', shortName: '부산', province: '영남', market: 'large', marketScore: 1.42, rainChance: 0.06, x: 228, y: 284, rivals: ['daegu', 'changwon', 'ulsan', 'yangsan'], defaultStadium: '사직 오션 파크', description: '대한민국 최고 수준의 야구 열기. 관중 동원력 최상급.' },
+  { id: 'daegu', name: '대구광역시', shortName: '대구', province: '영남', market: 'medium', marketScore: 1.24, rainChance: 0.04, x: 198, y: 222, rivals: ['busan', 'pohang', 'gumi', 'gyeongsan'], defaultStadium: '달구벌 파크', description: '열정적 야구 도시. 맑은 날씨가 많아 우천 취소 적음.' },
+  { id: 'ulsan', name: '울산광역시', shortName: '울산', province: '영남', market: 'medium', marketScore: 1.16, rainChance: 0.05, x: 244, y: 246, rivals: ['busan', 'daegu', 'gyeongju'], defaultStadium: '문수 야구장', description: '산업 기반이 탄탄해 대기업 스폰서 매칭에 유리.' },
+  { id: 'pohang', name: '포항시', shortName: '포항', province: '영남', market: 'small', marketScore: 1.02, rainChance: 0.04, x: 242, y: 204, rivals: ['daegu', 'gyeongju'], defaultStadium: '영일만 구장', description: '철강·해양 도시. 대구와의 경북 더비 흥행 가능.' },
+  { id: 'gumi', name: '구미시', shortName: '구미', province: '영남', market: 'small', marketScore: 1.01, rainChance: 0.04, x: 184, y: 198, rivals: ['daegu'], defaultStadium: '금오산 파크', description: '전자·반도체 산업 기반의 젊은 경북 내륙 거점.' },
+  { id: 'gyeongsan', name: '경산시', shortName: '경산', province: '영남', market: 'small', marketScore: 0.96, rainChance: 0.04, x: 212, y: 228, rivals: ['daegu', 'gyeongju'], defaultStadium: '삼성현 구장', description: '대학가 젊은 팬층이 많은 대구권 인접 도시.' },
+  { id: 'gyeongju', name: '경주시', shortName: '경주', province: '영남', market: 'small', marketScore: 0.97, rainChance: 0.04, x: 238, y: 224, rivals: ['pohang', 'ulsan'], defaultStadium: '서라벌 파크', description: '관광·문화 도시 기반의 개성 있는 구단.' },
+  { id: 'changwon', name: '창원특례시', shortName: '창원', province: '영남', market: 'medium', marketScore: 1.14, rainChance: 0.05, x: 194, y: 282, rivals: ['busan', 'gimhae', 'jinju'], defaultStadium: '창원 마산 파크', description: '부산과의 낙동강 더비가 치열한 경남 야구 거점.' },
+  { id: 'gimhae', name: '김해시', shortName: '김해', province: '영남', market: 'small', marketScore: 1.04, rainChance: 0.05, x: 210, y: 276, rivals: ['busan', 'changwon', 'yangsan'], defaultStadium: '가야 볼파크', description: '부산·창원 인접 신흥 도시. 영남 삼각 더비.' },
+  { id: 'yangsan', name: '양산시', shortName: '양산', province: '영남', market: 'small', marketScore: 0.98, rainChance: 0.05, x: 224, y: 266, rivals: ['busan', 'ulsan', 'gimhae'], defaultStadium: '천성산 필드', description: '부산·울산 생활권을 잇는 동부 경남 신도시.' },
+  { id: 'jinju', name: '진주시', shortName: '진주', province: '영남', market: 'small', marketScore: 0.96, rainChance: 0.05, x: 168, y: 282, rivals: ['changwon'], defaultStadium: '남강 스타디움', description: '서부 경남의 중심 도시. 지역 밀착 팬덤 강점.' },
+  // 호남 (6곳: 광역 1 + 일반 5)
+  { id: 'gwangju', name: '광주광역시', shortName: '광주', province: '호남', market: 'medium', marketScore: 1.22, rainChance: 0.06, x: 90, y: 286, rivals: ['jeonju', 'suncheon', 'yeosu'], defaultStadium: '무등 챔피언스 필드', description: '강력한 홈 팬 충성도와 전통을 지닌 호남 야구의 심장.' },
+  { id: 'jeonju', name: '전주시', shortName: '전주', province: '호남', market: 'medium', marketScore: 1.06, rainChance: 0.06, x: 112, y: 240, rivals: ['gwangju', 'iksan', 'gunsan'], defaultStadium: '한옥 베이스볼 파크', description: '전통적 스포츠 열기. 호남 더비 흥행 가능.' },
+  { id: 'iksan', name: '익산시', shortName: '익산', province: '호남', market: 'small', marketScore: 0.96, rainChance: 0.05, x: 102, y: 228, rivals: ['jeonju', 'gunsan'], defaultStadium: '백제 퓨처스 파크', description: '전북 교통의 요지이자 야구 유망주 육성 도시.' },
+  { id: 'gunsan', name: '군산시', shortName: '군산', province: '호남', market: 'small', marketScore: 0.96, rainChance: 0.06, x: 86, y: 224, rivals: ['iksan', 'jeonju'], defaultStadium: '월명 야구장', description: '전통의 고교야구 명문 도시. 역전의 명수 팬덤.' },
+  { id: 'suncheon', name: '순천시', shortName: '순천', province: '호남', market: 'small', marketScore: 0.97, rainChance: 0.06, x: 124, y: 300, rivals: ['yeosu', 'gwangju'], defaultStadium: '순천만 정원 파크', description: '전남 동부권 중심 도시. 쾌적한 환경과 높은 충성도.' },
+  { id: 'yeosu', name: '여수시', shortName: '여수', province: '호남', market: 'small', marketScore: 0.97, rainChance: 0.07, x: 136, y: 314, rivals: ['suncheon', 'gwangju'], defaultStadium: '여수 밤바다 파크', description: '관광·해양 산업 기반의 남해안 낭만 구단.' },
+  // 제주 (1곳: 행정시)
+  { id: 'jeju', name: '제주시', shortName: '제주', province: '제주', market: 'small', marketScore: 0.98, rainChance: 0.09, x: 92, y: 378, rivals: ['busan', 'gwangju'], defaultStadium: '한라 윈드 파크', description: '관광 특화·돔구장 건설 시 폭발적 잠재력. 비 변수 큼.' },
 ];
 
 export function shortenSponsor3(name: string): string {
@@ -65,17 +72,35 @@ export const AI_TEAM_PRESETS = [
 ];
 
 export const MASCOT_OPTIONS = [
-  { name: '드래곤즈', emblem: '🐉' },
-  { name: '나이트', emblem: '⚔️' },
-  { name: '팰컨스', emblem: '🦅' },
-  { name: '피닉스', emblem: '🔥' },
-  { name: '마린스', emblem: '⚓' },
-  { name: '폭스', emblem: '🦊' },
-  { name: '울브스', emblem: '🐺' },
-  { name: '스톰즈', emblem: '⛈️' },
-  { name: '스타즈', emblem: '⭐' },
-  { name: '파이오니어스', emblem: '🚀' },
+  { name: '드래곤즈', emblem: 'dragon' },
+  { name: '나이트', emblem: 'knight' },
+  { name: '팰컨스', emblem: 'falcon' },
+  { name: '피닉스', emblem: 'phoenix' },
+  { name: '마린스', emblem: 'marine' },
+  { name: '폭스', emblem: 'fox' },
+  { name: '울브스', emblem: 'wolf' },
+  { name: '스톰즈', emblem: 'storm' },
+  { name: '스타즈', emblem: 'star' },
+  { name: '파이오니어스', emblem: 'pioneer' },
+  { name: '샤크스', emblem: 'shark' },
+  { name: '킹스', emblem: 'king' },
+  { name: '브레이브스', emblem: 'brave' },
+  { name: '스파크스', emblem: 'spark' },
+  { name: '웨이브스', emblem: 'wave' },
+  { name: '가디언스', emblem: 'guardian' },
+  { name: '레오파즈', emblem: 'leopard' },
+  { name: '타이탄즈', emblem: 'titan' },
+  { name: '불스', emblem: 'bull' },
+  { name: '아처스', emblem: 'archer' },
 ];
+
+export const ASIAN_NATIONALITIES = ['일본', '대만', '호주'] as const;
+
+export const ASIAN_NAMES: Record<(typeof ASIAN_NATIONALITIES)[number], string[]> = {
+  일본: ['다카하시 렌', '사토 유토', '야마모토 카이', '와타나베 신', '다나카 리쿠', '스즈키 하루토', '고바야시 켄', '이토 다이키'],
+  대만: ['린즈웨이', '천관위', '왕보룽', '장위청', '황전하오', '우녠팅', '구린루이양', '류즈룽'],
+  호주: ['리암 화이트필드', '잭 오로린', '워릭 서폴드', '로비 글렌디닝', '애런 화이트', '트래비스 바자나', '커티스 미드', '대니얼 맥그래스'],
+};
 
 export const COLOR_PRESETS = [
   { name: '로얄 블루', primary: '#2563eb', secondary: '#93c5fd' },

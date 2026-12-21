@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { COLOR_PRESETS, MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
 import { Province } from '../types/game';
-import { TeamLogo, TeamUniform } from './TeamVisuals';
+import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
 import { MapPin, Trophy, CloudRain, Users, Sparkles } from 'lucide-react';
 
 interface Props {
@@ -69,7 +69,7 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
             <Sparkles className="w-3.5 h-3.5" /> K-BASEBALL GM
           </div>
           <h1 className="text-2xl font-bold tracking-tight">대한민국 신생 구단 창단</h1>
-          <p className="text-sm text-slate-400">전국 25개 도시 중 연고지를 골라 KBO 9개 구단과 경쟁하세요.</p>
+          <p className="text-sm text-slate-400">전국 32개 도시(수도권 7 · 비수도권 25) 중 연고지를 골라 경쟁하세요.</p>
         </header>
 
         {/* Interactive Korea SVG Map */}
@@ -102,16 +102,27 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
           </div>
 
           <div className="relative flex justify-center bg-slate-950/60 rounded-xl border border-slate-800/80 py-2">
-            <svg viewBox="0 0 300 410" className="w-full max-w-[285px] h-auto select-none">
+            <svg viewBox="0 0 320 420" className="w-full max-w-[300px] h-auto select-none">
+              {/* Realistic South Korea Mainland Coastline */}
               <path
-                d="M95,46 L142,40 L176,56 L210,74 L228,122 L248,166 L256,220 L248,266 L236,294 L204,310 L176,304 L144,322 L106,326 L82,312 L72,272 L64,226 L70,180 L60,138 L52,102 L72,68 Z"
+                d="M78,86 L88,74 L102,60 L122,52 L144,44 L164,40 L182,48 L194,64 L208,84 L222,108 L234,132 L244,160 L252,188 L254,210 L248,218 L252,232 L248,256 L236,278 L222,294 L204,304 L186,302 L168,310 L150,318 L136,324 L120,316 L104,328 L86,334 L72,324 L68,304 L74,284 L70,264 L78,244 L80,224 L76,204 L68,186 L62,168 L74,158 L64,142 L68,124 L62,110 L68,96 Z"
                 fill="#1e293b"
-                stroke="#334155"
-                strokeWidth="2.5"
+                stroke="#475569"
+                strokeWidth="2.2"
                 strokeLinejoin="round"
               />
-              <ellipse cx="92" cy="374" rx="28" ry="13" fill="#1e293b" stroke="#334155" strokeWidth="2.5" />
-              <text x="150" y="34" textAnchor="middle" fill="#475569" fontSize="10" fontWeight="600">
+              {/* Geoje & Namhae Islands */}
+              <path d="M190,308 L202,306 L204,316 L192,318 Z" fill="#1e293b" stroke="#475569" strokeWidth="1.5" />
+              <path d="M164,312 L174,310 L174,318 L164,318 Z" fill="#1e293b" stroke="#475569" strokeWidth="1.5" />
+              {/* Jeju Island */}
+              <ellipse cx="92" cy="378" rx="28" ry="12.5" fill="#1e293b" stroke="#475569" strokeWidth="2.2" />
+              {/* Ulleungdo & Dokdo */}
+              <circle cx="290" cy="142" r="5" fill="#1e293b" stroke="#64748b" strokeWidth="1.5" />
+              <text x="290" y="133" textAnchor="middle" fill="#94a3b8" fontSize="8" fontWeight="700">울릉도</text>
+              <circle cx="309" cy="150" r="2.6" fill="#38bdf8" stroke="#e2e8f0" strokeWidth="0.9" />
+              <text x="307" y="162" textAnchor="middle" fill="#7dd3fc" fontSize="7.5" fontWeight="800">독도</text>
+
+              <text x="148" y="28" textAnchor="middle" fill="#475569" fontSize="10" fontWeight="700" letterSpacing="1.2">
                 REPUBLIC OF KOREA
               </text>
 
@@ -120,10 +131,10 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
                 const fill = r.market === 'large' ? '#34d399' : r.market === 'medium' ? '#38bdf8' : '#fbbf24';
                 return (
                   <g key={r.id} onClick={() => setRegionId(r.id)} className="cursor-pointer">
-                    {selected && <circle cx={r.x} cy={r.y} r="15" fill={fill} fillOpacity="0.24" stroke={fill} strokeWidth="2" />}
-                    <circle cx={r.x} cy={r.y} r={selected ? 8 : 5.2} fill={selected ? color.primary : fill} stroke="#020617" strokeWidth="1.8" />
+                    {selected && <circle cx={r.x} cy={r.y} r="14" fill={fill} fillOpacity="0.24" stroke={fill} strokeWidth="2" />}
+                    <circle cx={r.x} cy={r.y} r={selected ? 7.5 : 4.5} fill={selected ? color.primary : fill} stroke="#020617" strokeWidth="1.6" />
                     {selected && (
-                      <text x={r.x} y={r.y - 11} textAnchor="middle" fill="#f8fafc" fontSize="11" fontWeight="800">
+                      <text x={r.x} y={r.y - 10} textAnchor="middle" fill="#f8fafc" fontSize="11" fontWeight="800">
                         {r.shortName}
                       </text>
                     )}
@@ -217,11 +228,12 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
                     setMascotIdx(i);
                     setCustomName(m.name);
                   }}
-                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs border transition ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs border transition flex items-center gap-1 ${
                     mascotIdx === i ? 'bg-slate-700 border-emerald-400 text-white' : 'bg-slate-950 border-slate-800 text-slate-400'
                   }`}
                 >
-                  {m.emblem} {m.name}
+                  <EmblemVector emblem={m.emblem} accentColor={color.secondary} size={16} />
+                  <span>{m.name}</span>
                 </button>
               ))}
             </div>

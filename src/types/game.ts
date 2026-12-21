@@ -128,6 +128,7 @@ export interface Player {
   retiringAfterSeason?: boolean; // 시즌 중 은퇴 수락 → 시즌 후 은퇴 예고
   retirementRefused?: boolean; // 은퇴 제안 거절 → 시즌 후 미계약 FA 방출
   farmStats?: FarmStats; // 2군(퓨처스리그) 성적
+  isAsianQuota?: boolean; // 아시아쿼터 선수 여부
 }
 
 export interface FarmStats {

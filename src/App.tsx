@@ -468,10 +468,11 @@ export default function App() {
                 const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
                 const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
                 const newSal = Math.round(baseSal * loyalDisc * 10) / 10;
+                const addYears = p.isForeign ? 1 : 2;
                 p.salary = newSal;
-                p.contractYears += 2;
+                p.contractYears += addYears;
                 p.morale = clamp(p.morale + 8, 15, 99);
-                commit(next, `${p.name} 계약 2년 연장! (연 ${newSal}억 · 잔여 ${p.contractYears}년)`);
+                commit(next, `${p.name} 계약 ${addYears}년 연장! (연 ${newSal}억 · 잔여 ${p.contractYears}년)`);
               }}
             />
           )}
@@ -538,17 +539,20 @@ export default function App() {
                 autoSetLineupAndRotation(t, next.players);
                 commit(next, `FA 영입: ${p.name} (연 ${p.salary}억${isStar ? ' · 스타 효과!' : ''})`);
               }}
-              onSignForeign={(playerId) => {
+              onSignForeign={(playerId, finalSalary) => {
                 const next = structuredClone(state);
-                const myForeignCount = next.players.filter((x) => x.teamId === next.userTeamId && x.isForeign).length;
-                if (myForeignCount >= 3) return;
                 const p = next.foreignPool.find((x) => x.id === playerId);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 if (!p) return;
+                const regCount = next.players.filter((x) => x.teamId === next.userTeamId && x.isForeign && !x.isAsianQuota).length;
+                const asiaCount = next.players.filter((x) => x.teamId === next.userTeamId && x.isAsianQuota).length;
+                if (p.isAsianQuota && asiaCount >= 1) return;
+                if (!p.isAsianQuota && regCount >= 3) return;
                 next.foreignPool = next.foreignPool.filter((x) => x.id !== playerId);
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 1;
                 p.contractYears = 1;
+                if (finalSalary) p.salary = finalSalary;
                 next.players.push(p);
                 if (p.overall >= 68) {
                   t.fanLoyalty = clamp(t.fanLoyalty + 3, 10, 100);
@@ -556,7 +560,7 @@ export default function App() {
                   next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.06, 0, 0.25);
                 }
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, `외국인 영입: ${p.name}`);
+                commit(next, `${p.isAsianQuota ? '아시아쿼터' : '외국인'} 영입: ${p.name} (연 ${p.salary}억)`);
               }}
               onReleasePlayer={(playerId) => {
                 const next = structuredClone(state);

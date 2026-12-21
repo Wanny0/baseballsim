@@ -17,6 +17,8 @@ import {
 } from '../types/game';
 import {
   AI_TEAM_PRESETS,
+  ASIAN_NAMES,
+  ASIAN_NATIONALITIES,
   FOREIGN_FIRST_NAMES,
   FOREIGN_LAST_NAMES,
   KOR_FIRST_NAMES,
@@ -128,24 +130,29 @@ export function generatePlayer(opts: {
   meanOvr?: number;
   stdOvr?: number;
   isForeign?: boolean;
+  isAsianQuota?: boolean;
   rosterLevel?: 1 | 2;
   salary?: number;
 }): Player {
   const isPitcher = opts.position === 'SP' || opts.position === 'RP';
-  const isForeign = Boolean(opts.isForeign);
+  const isAsianQuota = Boolean(opts.isAsianQuota);
+  const isForeign = Boolean(opts.isForeign) || isAsianQuota;
   const age = opts.age ?? randInt(19, 34);
   const targetMean = opts.meanOvr ?? 58;
   const targetStd = opts.stdOvr ?? 7.5;
   const baseAbility = clamp(gaussian(targetMean, targetStd), 34, 88);
+  const asianNat = isAsianQuota ? pick(ASIAN_NATIONALITIES) : null;
+  const playerName = isAsianQuota && asianNat ? pick(ASIAN_NAMES[asianNat]) : isForeign ? randomForeignName() : randomKoreanName();
 
   const player: Player = {
     id: uid('p'),
-    name: isForeign ? randomForeignName() : randomKoreanName(),
+    name: playerName,
     age,
     position: opts.position,
     isPitcher,
     isForeign,
-    nationality: isForeign ? pick(NATIONALITIES) : '대한민국',
+    isAsianQuota,
+    nationality: asianNat ?? (isForeign ? pick(NATIONALITIES) : '대한민국'),
     teamId: opts.teamId,
     rosterLevel: opts.rosterLevel ?? 1,
     salary: 1,
@@ -191,7 +198,11 @@ export function generatePlayer(opts: {
   player.overall = calcOverall(player);
   const upside = age <= 24 ? randInt(5, 22) : age <= 28 ? randInt(1, 8) : 0;
   player.potential = clamp(player.overall + upside, player.overall, 93);
-  player.salary = opts.salary ?? calcSuggestedSalary(player.overall, age, isForeign);
+  player.salary =
+    opts.salary ??
+    (isAsianQuota
+      ? Math.round(clamp(calcSuggestedSalary(player.overall, age, false) * 1.15, 1.8, 7.5) * 10) / 10
+      : calcSuggestedSalary(player.overall, age, isForeign));
   player.fame = clamp(Math.round((player.overall - 36) * 1.45 + (isForeign ? 14 : 0) + (age >= 26 ? 6 : 0) + rand(-8, 12)), 5, 96);
   player.condition = randInt(55, 85);
   player.favorite = false;
@@ -384,16 +395,33 @@ export function generateDraftPool(year: number, userProvince?: string): Player[]
 
 export function generateForeignPool(): Player[] {
   const pool: Player[] = [];
-  for (let i = 0; i < 8; i++) {
-    const pos: Position = i < 4 ? 'SP' : i < 6 ? pick(['LF', 'RF', 'CF']) : pick(['1B', '3B', 'DH']);
+  // 일반 외국인 14명 (선발 6, 불펜 2, 내야 3, 외야 3)
+  for (let i = 0; i < 14; i++) {
+    const pos: Position = i < 6 ? 'SP' : i < 8 ? 'RP' : i < 11 ? pick(['1B', '3B', 'SS', 'DH']) : pick(['LF', 'RF', 'CF']);
     pool.push(
       generatePlayer({
         teamId: null,
         position: pos,
-        age: randInt(25, 31),
-        meanOvr: 67,
-        stdOvr: 5,
+        age: randInt(25, 32),
+        meanOvr: 66,
+        stdOvr: 5.5,
         isForeign: true,
+        rosterLevel: 1,
+      }),
+    );
+  }
+  // 아시아쿼터 6명 (선발 2, 불펜 2, 야수 2)
+  for (let i = 0; i < 6; i++) {
+    const pos: Position = i < 2 ? 'SP' : i < 4 ? 'RP' : pick(['2B', 'SS', '3B', 'CF', 'RF', 'C']);
+    pool.push(
+      generatePlayer({
+        teamId: null,
+        position: pos,
+        age: randInt(23, 30),
+        meanOvr: 61,
+        stdOvr: 4.5,
+        isForeign: true,
+        isAsianQuota: true,
         rosterLevel: 1,
       }),
     );
@@ -856,7 +884,7 @@ export function createNewGame(config: {
     recentLogs: [],
     postseason: [],
     archives: [],
-    draftPool: generateDraftPool(2026, userRegion.province),
+    draftPool: [],
     draftRound: 1,
     draftPicksMade: 0,
     faPool: [],

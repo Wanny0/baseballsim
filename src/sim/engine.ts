@@ -671,6 +671,16 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     if (d % 3 === 0) {
       simulateFarmDay(state);
     }
+    if (d % 20 === 0) {
+      const regCount = state.foreignPool.filter((p) => !p.isAsianQuota).length;
+      const asiaCount = state.foreignPool.filter((p) => p.isAsianQuota).length;
+      if (regCount < 10 || asiaCount < 4) {
+        const fresh = generateForeignPool();
+        const addReg = fresh.filter((p) => !p.isAsianQuota).slice(0, Math.max(0, 12 - regCount));
+        const addAsia = fresh.filter((p) => p.isAsianQuota).slice(0, Math.max(0, 5 - asiaCount));
+        state.foreignPool = [...state.foreignPool, ...addReg, ...addAsia].sort((a, b) => b.overall - a.overall);
+      }
+    }
     if (d % 7 === 0) {
       manageAiRostersInSeason(state);
       manageUserTeamByManager(state, d);
@@ -1528,10 +1538,22 @@ export function advanceAiDraftPicks(state: GameState): void {
     const teamId = state.draftOrder[state.draftPicksMade % state.draftOrder.length];
     if (teamId === state.userTeamId) break;
     const team = state.teams.find((t) => t.id === teamId);
+    const scout = team?.coaches.find((c) => c.role === 'scout');
+    const scoutRating = scout?.rating ?? 58;
     const needPos = team ? getTeamWeakestPosition(team, state.players) : 'SP';
-    const needIdx = state.draftPool.findIndex((p) => p.position === needPos && p.potential >= 60);
-    const pickIdx = needIdx >= 0 ? needIdx : 0;
-    const [picked] = state.draftPool.splice(pickIdx, 1);
+    let bestIdx = 0;
+    let bestVal = -Infinity;
+    for (let i = 0; i < state.draftPool.length; i++) {
+      const cand = state.draftPool[i];
+      const rec = getScoutRecommendationScore(cand, scoutRating, scout?.style);
+      const posBonus = cand.position === needPos ? 3.5 : 0;
+      const total = rec + posBonus;
+      if (total > bestVal) {
+        bestVal = total;
+        bestIdx = i;
+      }
+    }
+    const [picked] = state.draftPool.splice(bestIdx, 1);
     picked.teamId = teamId;
     picked.rosterLevel = 2;
     picked.contractYears = 3;
@@ -1625,6 +1647,42 @@ export function calcTradeValue(p: Player, teamMode: Team['aiMode']): number {
   const modeBonus = teamMode === 'rebuild' ? (p.potential - p.overall) * 0.7 : (p.overall - 50) * 0.4;
   const salaryPenalty = Math.max(0, p.salary - 3) * 1.1;
   return Math.max(5, Math.round((p.overall * 0.9 + p.potential * 0.35 + modeBonus) * ageFactor - salaryPenalty));
+}
+
+export function getScoutRecommendationScore(p: Player, scoutRating: number, scoutStyle?: string): number {
+  const effectiveRating = scoutStyle === 'prospectEye' ? scoutRating + 10 : scoutRating;
+  const accuracy = clamp((effectiveRating - 40) / 55, 0.1, 0.96);
+  const estPot = clamp(p.potential + Math.round(p.scoutNoise * (1 - accuracy)), p.overall, 96);
+  return Math.round((estPot * 0.72 + p.overall * 0.28 + (p.personality.workEthic - 55) * 0.08) * 10) / 10;
+}
+
+export function displayScoutOverall(p: Player, scoutRating: number, scoutStyle?: string): string {
+  const effectiveRating = scoutStyle === 'proScout' ? scoutRating + 10 : scoutRating;
+  const accuracy = clamp((effectiveRating - 40) / 55, 0.15, 0.96);
+  const spread = Math.round((1 - accuracy) * 7);
+  const est = clamp(p.overall + Math.round((p.scoutNoise * 0.45) * (1 - accuracy)), 35, 92);
+  if (spread <= 1) return `${est}`;
+  return `${Math.max(35, est - spread)}~${Math.min(95, est + spread)}`;
+}
+
+export function getPlayerTeamPreference(
+  p: Player,
+  team: Team,
+  state: GameState,
+): { level: '높음' | '보통' | '낮음'; score: number; askMultiplier: number } {
+  const standings = getStandings(state.teams);
+  const rank = standings.findIndex((t) => t.id === team.id) + 1 || 5;
+  const reg = REGIONS.find((r) => r.id === team.regionId);
+  const marketBonus = reg ? (reg.marketScore - 1.0) * 18 : 0;
+  const rankBonus = (6 - rank) * 3.2;
+  const loyaltyBonus = p.loyaltyTeamId === team.id ? 14 : 0;
+  const cashBonus = team.finances.cash >= 60 ? 6 : team.finances.cash < 20 ? -8 : 0;
+  const mgr = team.coaches.find((c) => c.role === 'manager');
+  const mgrBonus = mgr?.style === 'playersManager' ? 6 : 0;
+  const score = Math.round(52 + rankBonus + marketBonus + loyaltyBonus + cashBonus + mgrBonus);
+  if (score >= 66) return { level: '높음', score, askMultiplier: 0.94 };
+  if (score >= 48) return { level: '보통', score, askMultiplier: 1.0 };
+  return { level: '낮음', score, askMultiplier: 1.1 };
 }
 
 export function displayScoutPotential(p: Player, scoutRating: number, scoutStyle?: string): string {
@@ -1830,6 +1888,28 @@ export function manageAiRostersInSeason(state: GameState): void {
   for (const t of state.teams) {
     if (t.isUser) continue;
     const tp = state.players.filter((p) => p.teamId === t.id);
+    // Mid-season foreign replacement if injured or under 2 regular foreign players
+    const injuredForeign = tp.find((p) => p.isForeign && !p.isAsianQuota && p.injuryDays >= 18);
+    if (injuredForeign) {
+      const replIdx = state.foreignPool.findIndex((f) => !f.isAsianQuota && f.isPitcher === injuredForeign.isPitcher);
+      if (replIdx >= 0 && t.finances.cash > 20) {
+        const [repl] = state.foreignPool.splice(replIdx, 1);
+        state.players = state.players.filter((x) => x.id !== injuredForeign.id);
+        repl.teamId = t.id;
+        repl.rosterLevel = 1;
+        repl.contractYears = 1;
+        state.players.push(repl);
+      }
+    } else if (tp.filter((p) => p.isForeign && !p.isAsianQuota).length < 2 && t.finances.cash > 25) {
+      const replIdx = state.foreignPool.findIndex((f) => !f.isAsianQuota);
+      if (replIdx >= 0) {
+        const [repl] = state.foreignPool.splice(replIdx, 1);
+        repl.teamId = t.id;
+        repl.rosterLevel = 1;
+        repl.contractYears = 1;
+        state.players.push(repl);
+      }
+    }
     // Demote injured 1군 players and call up healthy 2군 replacements
     for (const p of tp) {
       if (p.rosterLevel === 1 && (p.injuryDays > 0 || p.fatigue >= 82)) {

@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { GameState, Player, Team } from '../types/game';
-import { calcPayrollAndTax, calcTradeValue, displayScoutPotential, getRegionName, isSameProvince } from '../sim/engine';
+import {
+  calcPayrollAndTax,
+  calcTradeValue,
+  displayScoutOverall,
+  displayScoutPotential,
+  getPlayerTeamPreference,
+  getRegionName,
+  getScoutRecommendationScore,
+  isSameProvince,
+} from '../sim/engine';
 
 interface Props {
   state: GameState;
@@ -9,7 +18,7 @@ interface Props {
   onRegionalFirstPick: (playerId: string) => void;
   onRunDraftLottery: () => void;
   onSignFA: (playerId: string, bidSalary?: number, bidYears?: number) => void;
-  onSignForeign: (playerId: string) => void;
+  onSignForeign: (playerId: string, finalSalary?: number) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
   onToggleTradeBlock: (playerId: string) => void;
@@ -35,9 +44,14 @@ export const MarketTab: React.FC<Props> = ({
   const [selectedMyId, setSelectedMyId] = useState<string>('');
   const [targetTeamId, setTargetTeamId] = useState<string>(state.teams.find((t) => !t.isUser)?.id ?? '');
   const [draftFilter, setDraftFilter] = useState<'all' | 'local' | 'P' | 'B'>('all');
+  const [foreignFilter, setForeignFilter] = useState<'all' | 'reg' | 'asia' | 'P' | 'B'>('all');
 
-  const scoutRating = userTeam.coaches.find((c) => c.role === 'scout')?.rating ?? 55;
+  const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
+  const scoutRating = scoutCoach?.rating ?? 55;
+  const scoutStyle = scoutCoach?.style;
   const myForeign = state.players.filter((p) => p.teamId === userTeam.id && p.isForeign);
+  const myRegForeign = myForeign.filter((p) => !p.isAsianQuota);
+  const myAsiaForeign = myForeign.filter((p) => p.isAsianQuota);
   const myPlayers = state.players.filter((p) => p.teamId === userTeam.id).sort((a, b) => b.overall - a.overall);
   const myBlock = myPlayers.filter((p) => p.onTradeBlock);
   const leagueBlock = state.players
@@ -57,7 +71,7 @@ export const MarketTab: React.FC<Props> = ({
           { id: 'trade', label: '트레이드' },
           { id: 'draft', label: '드래프트' },
           { id: 'fa', label: `FA` },
-          { id: 'foreign', label: `외인${myForeign.length}/3` },
+          { id: 'foreign', label: `외${myRegForeign.length}/3·아${myAsiaForeign.length}/1` },
         ].map((item) => (
           <button
             key={item.id}
@@ -276,9 +290,11 @@ export const MarketTab: React.FC<Props> = ({
                   if (draftFilter === 'B') return !p.isPitcher;
                   return true;
                 })
+                .sort((a, b) => getScoutRecommendationScore(b, scoutRating, scoutStyle) - getScoutRecommendationScore(a, scoutRating, scoutStyle))
                 .slice(0, 25)
-                .map((p: Player) => {
+                .map((p: Player, idx: number) => {
                   const isLocal = isSameProvince(p, userTeam.regionId);
+                  const recScore = getScoutRecommendationScore(p, scoutRating, scoutStyle);
                   return (
                     <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
                       <div>
@@ -286,11 +302,12 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
                           <span>{p.name}</span>
                           <span className="text-slate-400 font-normal">({p.age}세 · {getRegionName(p.hometownRegionId)})</span>
+                          {idx < 3 && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">추천 #{idx + 1}</span>}
                           {isLocal && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">연고</span>}
                         </div>
                         <div className="text-[10px] text-slate-400 mt-1">
                           현재 OVR <b className="text-slate-100">{p.overall}</b> · 예상 잠재력{' '}
-                          <b className="text-amber-300">{displayScoutPotential(p, scoutRating)}</b> · 성실 {p.personality.workEthic}
+                          <b className="text-amber-300">{displayScoutPotential(p, scoutRating, scoutStyle)}</b> · 추천점수 <b className="text-sky-300">{recScore}</b>
                         </div>
                       </div>
                       <button
@@ -327,20 +344,25 @@ export const MarketTab: React.FC<Props> = ({
               const aiBidder = p.aiBidTeamId ? teamById.get(p.aiBidTeamId) : undefined;
               const minBid = p.aiBidSalary ? Math.round((p.aiBidSalary + 0.4) * 10) / 10 : p.salary;
               const loyalDiscount = p.loyaltyTeamId === userTeam.id && p.personality.loyalty >= 65 ? 0.9 : 1;
-              const finalAsk = Math.round(minBid * loyalDiscount * 10) / 10;
+              const pref = getPlayerTeamPreference(p, userTeam, state);
+              const finalAsk = Math.round(minBid * loyalDiscount * pref.askMultiplier * 10) / 10;
               const capAfter = calcPayrollAndTax(state, userTeam.id, finalAsk);
+              const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
               return (
                 <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-bold">
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 mr-1.5">{p.position}</span>
-                        {p.name} ({p.age}세)
-                        {p.overall >= 68 && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
-                        {loyalDiscount < 1 && <span className="ml-1 text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">원소속 10%↓</span>}
+                      <div className="font-bold flex items-center gap-1 flex-wrap">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
+                        <span>{p.name} ({p.age}세)</span>
+                        {p.overall >= 68 && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
+                        {loyalDiscount < 1 && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">원소속 10%↓</span>}
+                        <span className={`text-[9px] px-1 rounded ${pref.level === '높음' ? 'bg-emerald-500/20 text-emerald-300' : pref.level === '보통' ? 'bg-slate-800 text-slate-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                          선호 {pref.level}
+                        </span>
                       </div>
                       <div className="text-[10px] text-slate-400 mt-1">
-                        OVR <b className="text-slate-100">{p.overall}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억
+                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억
                         {aiBidder && (
                           <span className="text-rose-300"> · 경쟁: {aiBidder.branding.shortName} {p.aiBidSalary}억({p.aiBidYears}년)</span>
                         )}
@@ -366,21 +388,27 @@ export const MarketTab: React.FC<Props> = ({
       {sub === 'foreign' && (
         <div className="space-y-3">
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
-            <h3 className="text-xs font-bold text-slate-300">보유 외국인 선수 ({myForeign.length} / 3)</h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-300">보유 외국인 ({myRegForeign.length}/3) · 아시아쿼터 ({myAsiaForeign.length}/1)</h3>
+              <span className="text-[10px] text-slate-400">시즌 중 방출·교체 가능</span>
+            </div>
             {myForeign.length === 0 ? (
-              <div className="text-[11px] text-slate-500">보유 중인 외국인 선수가 없습니다.</div>
+              <div className="text-[11px] text-slate-500">보유 중인 외국인·아시아쿼터 선수가 없습니다.</div>
             ) : (
               myForeign.map((p) => (
                 <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
                   <div>
-                    <div className="font-bold">[{p.position}] {p.name} ({p.nationality})</div>
-                    <div className="text-[10px] text-slate-400">OVR {p.overall} · {p.salary}억</div>
+                    <div className="font-bold flex items-center gap-1">
+                      <span>[{p.position}] {p.name} ({p.nationality})</span>
+                      {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아</span>}
+                    </div>
+                    <div className="text-[10px] text-slate-400">OVR {p.overall} · {p.salary}억 · 잔여 {p.contractYears}년</div>
                   </div>
                   <button
                     onClick={() => onReleasePlayer(p.id)}
                     className="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-[10px] font-bold"
                   >
-                    방출
+                    방출/교체
                   </button>
                 </div>
               ))
@@ -388,30 +416,71 @@ export const MarketTab: React.FC<Props> = ({
           </section>
 
           <section className="space-y-2">
-            <h3 className="text-xs font-bold text-slate-300 px-1">영입 후보</h3>
-            {state.foreignPool.map((p) => (
-              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold">
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 mr-1.5">{p.position}</span>
-                    {p.name} <span className="text-slate-400 font-normal">({p.nationality})</span>
-                    {p.overall >= 68 && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-1">
-                    {p.age}세 · OVR <b className="text-slate-100">{p.overall}</b> · 연봉 <b className="text-emerald-300">{p.salary}억</b>
-                  </div>
-                </div>
+            <div className="flex items-center justify-between px-1">
+              <h3 className="text-xs font-bold text-slate-300">영입 후보 ({state.foreignPool.length}명)</h3>
+              <span className="text-[10px] text-slate-400">스카우트 평가 · 선호도 반영</span>
+            </div>
+            <div className="flex gap-1 overflow-x-auto no-scrollbar">
+              {[
+                { id: 'all', label: '전체' },
+                { id: 'reg', label: '일반 외인' },
+                { id: 'asia', label: '아시아쿼터' },
+                { id: 'P', label: '투수' },
+                { id: 'B', label: '타자' },
+              ].map((ff) => (
                 <button
-                  disabled={myForeign.length >= 3}
-                  onClick={() => onSignForeign(p.id)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
-                    myForeign.length >= 3 ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950'
+                  key={ff.id}
+                  onClick={() => setForeignFilter(ff.id as typeof foreignFilter)}
+                  className={`shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                    foreignFilter === ff.id ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-900 border-slate-800 text-slate-400'
                   }`}
                 >
-                  계약
+                  {ff.label}
                 </button>
-              </div>
-            ))}
+              ))}
+            </div>
+            {state.foreignPool
+              .filter((p) => {
+                if (foreignFilter === 'reg') return !p.isAsianQuota;
+                if (foreignFilter === 'asia') return Boolean(p.isAsianQuota);
+                if (foreignFilter === 'P') return p.isPitcher;
+                if (foreignFilter === 'B') return !p.isPitcher;
+                return true;
+              })
+              .map((p) => {
+                const slotFull = p.isAsianQuota ? myAsiaForeign.length >= 1 : myRegForeign.length >= 3;
+                const pref = getPlayerTeamPreference(p, userTeam, state);
+                const finalSal = Math.round(p.salary * pref.askMultiplier * 10) / 10;
+                const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
+                return (
+                  <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
+                    <div>
+                      <div className="font-bold flex items-center gap-1 flex-wrap">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{p.position}</span>
+                        <span>{p.name}</span>
+                        <span className="text-slate-400 font-normal">({p.age}세·{p.nationality})</span>
+                        {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아쿼터</span>}
+                        {p.overall >= 68 && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
+                        <span className={`text-[9px] px-1 rounded ${pref.level === '높음' ? 'bg-emerald-500/20 text-emerald-300' : pref.level === '보통' ? 'bg-slate-800 text-slate-300' : 'bg-rose-500/20 text-rose-300'}`}>
+                          선호 {pref.level}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-slate-400 mt-1">
+                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 요구 연봉 <b className="text-emerald-300">{finalSal}억</b>
+                      </div>
+                    </div>
+                    <button
+                      disabled={slotFull}
+                      onClick={() => onSignForeign(p.id, finalSal)}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                        slotFull ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950'
+                      }`}
+                    >
+                      {slotFull ? '한도초과' : '계약'}
+                    </button>
+                  </div>
+                );
+              })}
           </section>
         </div>
       )}

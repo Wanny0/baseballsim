@@ -63,17 +63,16 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', sc
       : '시즌 타격 기록 없음';
   }
   const potText = displayScoutPotential(p, scoutRating, scoutStyle);
-  const origin = p.isForeign ? p.nationality : getRegionName(p.hometownRegionId);
   const faRem = p.isForeign ? '외인' : p.serviceYears >= 7 ? 'FA자격' : `FA-${7 - p.serviceYears}년`;
   if (p.isPitcher && p.pitcher) {
     const pref = p.preferredRole === 'SP' ? '선발' : p.preferredRole === 'CL' ? '마무리' : '중간';
-    return `OVR ${p.overall}/잠${potText} · 구${p.pitcher.stuff} 제${p.pitcher.control} 변${p.pitcher.breaking} 체${p.pitcher.stamina} · ${pref} · ${origin} · ${p.salary}억/${p.contractYears}년(${faRem})`;
+    return `OVR ${p.overall}/잠${potText} · 구${p.pitcher.stuff} 제${p.pitcher.control} 변${p.pitcher.breaking} 체${p.pitcher.stamina} · ${pref} · ${p.salary}억/${p.contractYears}년(${faRem})`;
   }
   if (p.batter) {
     const def = getEffectiveDefense(p);
     const defText = def.kind === 'primary' ? `수${def.base}` : `수${def.base}(${def.effective})`;
     const pref = p.primaryPosition ?? p.position;
-    return `OVR ${p.overall}/잠${potText} · 컨${p.batter.contact} 파${p.batter.power} 선${p.batter.eye} 주${p.batter.speed} ${defText} · 주:${pref} · ${origin} · ${p.salary}억/${p.contractYears}년(${faRem})`;
+    return `OVR ${p.overall}/잠${potText} · 컨${p.batter.contact} 파${p.batter.power} 선${p.batter.eye} 주${p.batter.speed} ${defText} · 주:${pref} · ${p.salary}억/${p.contractYears}년(${faRem})`;
   }
   return `OVR ${p.overall}`;
 }
@@ -296,26 +295,26 @@ export const RosterTab: React.FC<Props> = ({
                   <Star className={`w-3.5 h-3.5 ${p.favorite ? 'fill-current' : ''}`} />
                 </button>
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
-                  <div className="font-bold truncate flex items-center gap-1">
+                  <div className="font-bold flex items-center gap-1 flex-wrap">
                     <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${p.rosterLevel === 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
                       {p.rosterLevel}군
                     </span>
                     <span className="text-[10px] px-1 rounded bg-slate-800 text-slate-200">{p.preferredRole ?? p.position}</span>
                     <span>{p.name}</span>
-                    {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
+                    <span className="text-[10px] font-normal text-slate-400">
+                      ({p.age}세·{p.isForeign ? p.nationality : getRegionName(p.hometownRegionId)})
+                    </span>
+                    {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아</span>}
+                    {p.isForeign && !p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외인</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
-                    {isSameProvince(p, userTeam.regionId) ? (
-                      <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">연고({getRegionName(p.hometownRegionId)})</span>
-                    ) : (
-                      !p.isForeign && p.hometownRegionId && <span className="text-[9px] text-slate-500">{getRegionName(p.hometownRegionId)}</span>
-                    )}
+                    {isSameProvince(p, userTeam.regionId) && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">연고</span>}
                     {p.retiringAfterSeason && <span className="text-[9px] px-1 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
                     {p.retirementRefused && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">FA예정</span>}
                     {p.injuryDays > 0 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">{p.injuryType ?? '부상'} {p.injuryDays}일</span>}
                     {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                     {p.tradeRequested && <span className="text-[9px] px-1 rounded bg-rose-500/25 text-rose-300">이적요청</span>}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
               </div>
               <div className="flex items-center justify-end gap-1 pt-0.5 border-t border-slate-800/60">
@@ -323,7 +322,7 @@ export const RosterTab: React.FC<Props> = ({
                   onClick={() => onExtendContract(p.id)}
                   className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold"
                 >
-                  연장(+2년)
+                  {p.isForeign ? '재계약(+1년)' : '연장(+2년)'}
                 </button>
                 <button
                   onClick={() => {

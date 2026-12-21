@@ -1252,9 +1252,9 @@ export function repairAiRosters(state: GameState): void {
         });
       }
     }
-    // Keep AI 1st team at <= 23 players cleanly
+    // Keep AI 1st team at <= 28 players cleanly (KBO 1군 등록 정원)
     const level1 = tp.filter((p) => p.rosterLevel === 1).sort((a, b) => a.overall - b.overall);
-    let overflow = level1.length - 23;
+    let overflow = level1.length - 28;
     for (let i = 0; i < level1.length && overflow > 0; i++) {
       if (!level1[i].isForeign) {
         level1[i].rosterLevel = 2;
@@ -1293,11 +1293,11 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
     }
   }
 
-  // Trim 1군 to max 23 players
+  // Trim 1군 to max 28 players (KBO 1군 등록 정원)
   const level1 = tp.filter((p) => p.rosterLevel === 1 && !forced.has(p.id)).sort((a, b) => a.overall - b.overall);
   let totalL1 = tp.filter((p) => p.rosterLevel === 1).length;
   for (const p of level1) {
-    if (totalL1 <= 23) break;
+    if (totalL1 <= 28) break;
     if (!p.isForeign) {
       p.rosterLevel = 2;
       totalL1 -= 1;

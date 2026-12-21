@@ -171,8 +171,8 @@ export const RosterTab: React.FC<Props> = ({
                 <Star className={`w-3 h-3 ${favOnly ? 'fill-current' : ''}`} />
               </button>
             )}
-            <span className={`text-[10px] font-bold px-2 py-1 rounded-lg ${firstTeamCount > 23 ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-900 text-emerald-300'}`}>
-              1군 {firstTeamCount}/23
+            <span className={`text-[10px] font-bold px-2 py-1 rounded-lg ${firstTeamCount > 28 ? 'bg-rose-500/20 text-rose-300' : 'bg-slate-900 text-emerald-300'}`}>
+              1군 {firstTeamCount}/28
             </span>
           </div>
         </div>
@@ -217,43 +217,28 @@ export const RosterTab: React.FC<Props> = ({
       {sub === 'batters' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-bold text-emerald-300">선발 타순 (1~9번)</span>
-            <button onClick={onAutoLineup} className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300 font-semibold flex items-center gap-1">
-              <Sparkles className="w-3 h-3" /> 최적 정렬
-            </button>
+            <span className="text-xs font-bold text-emerald-300">선발 타순 (1~9번 · 감독 전권)</span>
+            <span className="text-[10px] text-slate-400">특정 선수 투입: 선수 탭 → 선발 지시(2명)</span>
           </div>
           <section className="space-y-1.5">
-            {lineupPlayers.map((p, idx) => {
-              const dupCount = lineupPlayers.filter((x) => x.position === p.position).length;
-              return (
-              <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 flex items-center gap-1.5 text-xs ${dupCount > 1 ? 'border-rose-500/60' : 'border-slate-800'}`}>
-                <div className="flex flex-col items-center w-5 shrink-0">
-                  <button onClick={() => onMoveLineup(idx, -1)} disabled={idx === 0} className="text-slate-400 disabled:opacity-20"><ChevronUp className="w-3.5 h-3.5" /></button>
-                  <span className="text-[11px] font-black text-emerald-400">{idx + 1}</span>
-                  <button onClick={() => onMoveLineup(idx, 1)} disabled={idx === lineupPlayers.length - 1} className="text-slate-400 disabled:opacity-20"><ChevronDown className="w-3.5 h-3.5" /></button>
-                </div>
-                <select
-                  value={p.position}
-                  onChange={(e) => onChangeBatterPosition(p.id, e.target.value as BatterPosition)}
-                  className={`bg-slate-950 border rounded-lg px-1 py-1 text-[10px] font-bold shrink-0 ${dupCount > 1 ? 'border-rose-400 text-rose-300' : 'border-slate-700'}`}
-                >
-                  {BATTER_POSITIONS.map((pos) => (
-                    <option key={pos} value={pos}>{pos}</option>
-                  ))}
-                </select>
+            {lineupPlayers.map((p, idx) => (
+              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center gap-2 text-xs">
+                <span className="w-5 text-center text-[11px] font-black text-emerald-400 shrink-0">{idx + 1}</span>
+                <span className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold shrink-0 text-slate-200">
+                  {p.position}
+                </span>
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
                   <div className="font-bold truncate flex items-center gap-1">
                     {p.favorite && <Star className="w-3 h-3 text-amber-300 fill-current shrink-0" />}
                     {p.name}
-                    {dupCount > 1 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">중복</span>}
+                    {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
               </div>
-              );
-            })}
+            ))}
           </section>
 
           <div className="text-xs font-bold text-slate-300 px-1 pt-1">후보 / 2군 타자 ({benchBatters.length}명)</div>
@@ -268,20 +253,12 @@ export const RosterTab: React.FC<Props> = ({
                   </div>
                   <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
-                <div className="flex gap-1 shrink-0">
-                  <button
-                    onClick={() => onSwapIntoLineup(p.id)}
-                    className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px] font-bold"
-                  >
-                    선발
-                  </button>
-                  <button
-                    onClick={() => onToggleRosterLevel(p.id)}
-                    className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px] font-bold"
-                  >
-                    {p.rosterLevel === 1 ? '말소' : '콜업'}
-                  </button>
-                </div>
+                <button
+                  onClick={() => onToggleRosterLevel(p.id)}
+                  className="shrink-0 px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px] font-bold"
+                >
+                  {p.rosterLevel === 1 ? '말소' : '콜업'}
+                </button>
               </div>
             ))}
           </section>
@@ -291,42 +268,28 @@ export const RosterTab: React.FC<Props> = ({
       {sub === 'pitchers' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-bold text-sky-300">선발 로테이션 (1~5선발)</span>
-            <button onClick={onAutoLineup} className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300 font-semibold flex items-center gap-1">
-              <Sparkles className="w-3 h-3" /> 최적 정렬
-            </button>
+            <span className="text-xs font-bold text-sky-300">선발 로테이션 (1~5선발 · 감독 전권)</span>
+            <span className="text-[10px] text-slate-400">특정 선수 투입: 선수 탭 → 선발 지시(2명)</span>
           </div>
           <section className="space-y-1.5">
             {rotationPlayers.map((p, idx) => (
-              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center gap-1.5 text-xs">
-                <div className="flex flex-col items-center w-5 shrink-0">
-                  <button onClick={() => onMoveRotation(idx, -1)} disabled={idx === 0} className="text-slate-400 disabled:opacity-20"><ChevronUp className="w-3.5 h-3.5" /></button>
-                  <span className="text-[11px] font-black text-sky-400">{idx + 1}</span>
-                  <button onClick={() => onMoveRotation(idx, 1)} disabled={idx === rotationPlayers.length - 1} className="text-slate-400 disabled:opacity-20"><ChevronDown className="w-3.5 h-3.5" /></button>
-                </div>
+              <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center gap-2 text-xs">
+                <span className="w-5 text-center text-[11px] font-black text-sky-400 shrink-0">{idx + 1}</span>
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
                   <div className="font-bold truncate flex items-center gap-1">
                     {p.favorite && <Star className="w-3 h-3 text-amber-300 fill-current shrink-0" />}
                     <span className="text-[10px] px-1 rounded bg-sky-500/20 text-sky-300">선발</span>
                     {p.name}
+                    {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
-                <select
-                  value="SP"
-                  onChange={(e) => onSetPitcherRole(p.id, e.target.value as 'SP' | 'RP' | 'CL')}
-                  className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold"
-                >
-                  <option value="SP">선발</option>
-                  <option value="RP">중간</option>
-                  <option value="CL">마무리</option>
-                </select>
               </div>
             ))}
           </section>
 
-          <div className="text-xs font-bold text-rose-300 px-1 pt-1">마무리 투수 (CL)</div>
+          <div className="text-xs font-bold text-rose-300 px-1 pt-1">마무리 투수 (CL · 감독 지정)</div>
           {closerPlayer ? (
             <div className="bg-slate-900 border border-rose-500/30 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
               <button className="text-left flex-1 min-w-0" onClick={() => setSelectedPlayerId(closerPlayer.id)}>
@@ -336,15 +299,6 @@ export const RosterTab: React.FC<Props> = ({
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(closerPlayer, viewMode, scoutRating, scoutStyle)}</div>
               </button>
-              <select
-                value="CL"
-                onChange={(e) => onSetPitcherRole(closerPlayer.id, e.target.value as 'SP' | 'RP' | 'CL')}
-                className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px] font-bold"
-              >
-                <option value="SP">선발</option>
-                <option value="RP">중간</option>
-                <option value="CL">마무리</option>
-              </select>
             </div>
           ) : (
             <div className="text-[11px] text-slate-500 px-1">지정된 마무리 투수가 없습니다.</div>
@@ -361,23 +315,12 @@ export const RosterTab: React.FC<Props> = ({
                   </div>
                   <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
-                <div className="flex items-center gap-1 shrink-0">
-                  <select
-                    value="RP"
-                    onChange={(e) => onSetPitcherRole(p.id, e.target.value as 'SP' | 'RP' | 'CL')}
-                    className="bg-slate-950 border border-slate-700 rounded-lg px-1 py-1 text-[10px] font-bold"
-                  >
-                    <option value="SP">선발</option>
-                    <option value="RP">중간</option>
-                    <option value="CL">마무리</option>
-                  </select>
-                  <button
-                    onClick={() => onToggleRosterLevel(p.id)}
-                    className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px] font-bold"
-                  >
-                    {p.rosterLevel === 1 ? '말소' : '콜업'}
-                  </button>
-                </div>
+                <button
+                  onClick={() => onToggleRosterLevel(p.id)}
+                  className="shrink-0 px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px] font-bold"
+                >
+                  {p.rosterLevel === 1 ? '말소' : '콜업'}
+                </button>
               </div>
             ))}
           </section>

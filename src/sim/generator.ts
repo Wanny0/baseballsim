@@ -294,20 +294,20 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   const roster: Player[] = [];
   const batterPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 
-  // Starting 9 + 4 bench batters (1군 타자 13명)
+  // Starting 9 + 6 bench batters (1군 타자 15명)
   for (const pos of batterPositions) {
     roster.push(generatePlayer({ teamId, position: pos, age: randInt(22, 33), meanOvr: meanOvr + 2, rosterLevel: 1 }));
   }
-  const benchPos: BatterPosition[] = ['C', '2B', 'SS', 'LF'];
+  const benchPos: BatterPosition[] = ['C', '1B', '2B', 'SS', 'LF', 'CF'];
   for (const pos of benchPos) {
     roster.push(generatePlayer({ teamId, position: pos, age: randInt(20, 31), meanOvr: meanOvr - 4, rosterLevel: 1 }));
   }
 
-  // Starting 5 + 5 relievers (1군 투수 10명 → 합계 정확히 23명!)
+  // Starting 5 + 8 relievers (1군 투수 13명 → KBO 1군 등록 정원 28명!)
   for (let i = 0; i < 5; i++) {
     roster.push(generatePlayer({ teamId, position: 'SP', age: randInt(22, 33), meanOvr: meanOvr + (i < 2 ? 4 : -1), rosterLevel: 1 }));
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 8; i++) {
     roster.push(generatePlayer({ teamId, position: 'RP', age: randInt(21, 33), meanOvr: meanOvr + (i === 0 ? 3 : -2), rosterLevel: 1 }));
   }
 

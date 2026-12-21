@@ -314,8 +314,8 @@ export default function App() {
                 if (!p) return;
                 if (p.rosterLevel === 2) {
                   const cnt = next.players.filter((x) => x.teamId === next.userTeamId && x.rosterLevel === 1).length;
-                  if (cnt >= 23) {
-                    commit(next, '1군 정원은 최대 23명입니다! 먼저 1군 선수를 말소하세요.');
+                  if (cnt >= 28) {
+                    commit(next, '1군 정원은 최대 28명입니다! 먼저 1군 선수를 말소하세요.');
                     return;
                   }
                   p.rosterLevel = 1;

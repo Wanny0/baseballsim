@@ -4,6 +4,7 @@ import { businessUpgradeCost, getIncomeForecast, getSponsorGoalProgress, upgrade
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
 import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
+import { StadiumVisualCard } from './StadiumVisualCard';
 
 interface Props {
   state: GameState;
@@ -415,6 +416,7 @@ export const ManageTab: React.FC<Props> = ({
             <h3 className="text-xs font-bold text-slate-300">구장 · 훈련시설 업그레이드</h3>
             <span className="text-xs font-bold text-emerald-400">보유 {userTeam.finances.cash.toFixed(1)}억</span>
           </div>
+          <StadiumVisualCard team={userTeam} />
           {[
             { kind: 'stadium' as const, title: '구장 좌석 증축', level: userTeam.facilities.stadiumLevel, max: 5, desc: '최대 관중 및 구장 스폰서 가치 상승' },
             { kind: 'amenities' as const, title: '전광판 · 푸드 · 굿즈존', level: userTeam.facilities.amenitiesLevel, max: 5, desc: '객단가·굿즈 매출·팬 충성도 상승' },

@@ -122,31 +122,165 @@ export const PlayerModal: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* Ratings */}
-        <section className="bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-          <div className="text-[11px] font-bold text-slate-300 mb-2">능력치 / 성격</div>
-          {player.isPitcher && player.pitcher ? (
-            <div className="grid grid-cols-4 gap-2 text-center text-xs">
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">구위</div><b>{player.pitcher.stuff}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">제구</div><b>{player.pitcher.control}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">변화구</div><b>{player.pitcher.breaking}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">체력</div><b>{player.pitcher.stamina}</b></div>
-            </div>
-          ) : player.batter ? (
-            <div className="grid grid-cols-5 gap-1.5 text-center text-xs">
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">컨택</div><b>{player.batter.contact}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">파워</div><b>{player.batter.power}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">선구</div><b>{player.batter.eye}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2"><div className="text-[10px] text-slate-400">주력</div><b>{player.batter.speed}</b></div>
-              <div className="bg-slate-900 rounded-lg p-2">
-                <div className="text-[10px] text-slate-400">수비</div>
-                <b className={def.kind !== 'primary' ? 'text-amber-300' : ''}>
-                  {def.kind === 'primary' ? def.base : `${def.base}(${def.effective})`}
-                </b>
+        {/* Ratings: Radar + Bars + Grades + Aging Curve */}
+        <section className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-slate-300">능력치 · 레이더 · 성장 곡선</span>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+              player.age <= 24 ? 'bg-emerald-500/20 text-emerald-300' : player.age <= player.peakAge + 2 ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300'
+            }`}>
+              {player.age <= 24 ? '성장기' : player.age <= player.peakAge + 2 ? '전성기' : '하락기'} (정점 {player.peakAge}세)
+            </span>
+          </div>
+
+          {(() => {
+            const gradeOf = (v: number) =>
+              v >= 80
+                ? { g: 'S', text: 'text-amber-300', bg: 'bg-amber-500/20', bar: 'bg-amber-400' }
+                : v >= 70
+                ? { g: 'A', text: 'text-emerald-300', bg: 'bg-emerald-500/20', bar: 'bg-emerald-400' }
+                : v >= 60
+                ? { g: 'B', text: 'text-sky-300', bg: 'bg-sky-500/20', bar: 'bg-sky-400' }
+                : v >= 50
+                ? { g: 'C', text: 'text-slate-300', bg: 'bg-slate-800', bar: 'bg-slate-400' }
+                : { g: 'D', text: 'text-rose-300', bg: 'bg-rose-500/20', bar: 'bg-rose-400' };
+
+            const items = player.isPitcher && player.pitcher
+              ? [
+                  { label: '구위', val: player.pitcher.stuff, disp: `${player.pitcher.stuff}` },
+                  { label: '제구', val: player.pitcher.control, disp: `${player.pitcher.control}` },
+                  { label: '변화', val: player.pitcher.breaking, disp: `${player.pitcher.breaking}` },
+                  { label: '체력', val: player.pitcher.stamina, disp: `${player.pitcher.stamina}` },
+                ]
+              : player.batter
+              ? [
+                  { label: '컨택', val: player.batter.contact, disp: `${player.batter.contact}` },
+                  { label: '파워', val: player.batter.power, disp: `${player.batter.power}` },
+                  { label: '선구', val: player.batter.eye, disp: `${player.batter.eye}` },
+                  { label: '주력', val: player.batter.speed, disp: `${player.batter.speed}` },
+                  {
+                    label: '수비',
+                    val: def.effective,
+                    disp: def.kind === 'primary' ? `${def.base}` : `${def.base}(${def.effective})`,
+                  },
+                ]
+              : [];
+
+            if (items.length === 0) return null;
+            const n = items.length;
+            const cx = 62, cy = 62, rad = 42;
+            const pt = (idx: number, ratio: number) => {
+              const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
+              return `${(cx + Math.cos(ang) * rad * ratio).toFixed(1)},${(cy + Math.sin(ang) * rad * ratio).toFixed(1)}`;
+            };
+            const norm = (v: number) => Math.max(0.18, Math.min(1, (v - 20) / 72));
+            const radarPoints = items.map((it, i) => pt(i, norm(it.val))).join(' ');
+
+            return (
+              <div className="grid grid-cols-[124px_1fr] gap-3 items-center">
+                <svg viewBox="0 0 124 124" className="w-[124px] h-[124px] shrink-0">
+                  {[0.33, 0.66, 1].map((r) => (
+                    <polygon
+                      key={r}
+                      points={items.map((_, i) => pt(i, r)).join(' ')}
+                      fill="none"
+                      stroke="#334155"
+                      strokeWidth="0.9"
+                    />
+                  ))}
+                  {items.map((_, i) => {
+                    const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+                    return (
+                      <line
+                        key={i}
+                        x1={cx}
+                        y1={cy}
+                        x2={(cx + Math.cos(ang) * rad).toFixed(1)}
+                        y2={(cy + Math.sin(ang) * rad).toFixed(1)}
+                        stroke="#334155"
+                        strokeWidth="0.8"
+                      />
+                    );
+                  })}
+                  <polygon
+                    points={radarPoints}
+                    fill={player.isPitcher ? '#38bdf8' : '#34d399'}
+                    fillOpacity="0.28"
+                    stroke={player.isPitcher ? '#38bdf8' : '#34d399'}
+                    strokeWidth="1.8"
+                  />
+                  {items.map((it, i) => {
+                    const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n;
+                    const lx = cx + Math.cos(ang) * (rad + 14);
+                    const ly = cy + Math.sin(ang) * (rad + 12) + 3;
+                    return (
+                      <text key={it.label} x={lx.toFixed(1)} y={ly.toFixed(1)} textAnchor="middle" fill="#cbd5e1" fontSize="9" fontWeight="700">
+                        {it.label}
+                      </text>
+                    );
+                  })}
+                </svg>
+
+                <div className="space-y-1.5">
+                  {items.map((it) => {
+                    const g = gradeOf(it.val);
+                    const pct = Math.max(8, Math.min(100, ((it.val - 20) / 75) * 100));
+                    return (
+                      <div key={it.label} className="space-y-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-300 font-semibold">{it.label}</span>
+                          <span className="flex items-center gap-1">
+                            <b className={it.label === '수비' && def.kind !== 'primary' ? 'text-amber-300' : 'text-slate-100'}>
+                              {it.disp}
+                            </b>
+                            <span className={`text-[9px] font-black px-1 rounded ${g.bg} ${g.text}`}>{g.g}</span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full ${g.bar}`} style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ) : null}
-          <div className="grid grid-cols-3 gap-2 text-center text-[11px] mt-2">
+            );
+          })()}
+
+          {/* Compact Growth / Aging Curve SVG */}
+          {(() => {
+            const minAge = 18, maxAge = 40;
+            const w = 260, h = 56;
+            const peak = Math.max(22, Math.min(35, player.peakAge));
+            const curveVal = (age: number) => {
+              if (age <= peak) return Math.max(0.32, 1 - Math.pow((peak - age) / Math.max(1, peak - 17), 1.6) * 0.55);
+              return Math.max(0.18, 1 - Math.pow((age - peak) / Math.max(1, 41 - peak), 1.45) * 0.72);
+            };
+            const toX = (age: number) => 12 + ((Math.max(minAge, Math.min(maxAge, age)) - minAge) / (maxAge - minAge)) * (w - 24);
+            const toY = (v: number) => h - 14 - v * (h - 22);
+            const pts = Array.from({ length: maxAge - minAge + 1 }, (_, idx) => {
+              const a = minAge + idx;
+              return `${toX(a).toFixed(1)},${toY(curveVal(a)).toFixed(1)}`;
+            }).join(' ');
+            const curX = toX(player.age);
+            const curY = toY(curveVal(player.age));
+            const peakStartX = toX(peak - 1.5);
+            const peakEndX = toX(peak + 2);
+            return (
+              <div className="bg-slate-900/90 border border-slate-800 rounded-lg px-2 py-1.5">
+                <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-14">
+                  <rect x={peakStartX} y="4" width={Math.max(6, peakEndX - peakStartX)} height={h - 16} rx="3" fill="#fbbf24" fillOpacity="0.14" />
+                  <polyline fill="none" stroke="#64748b" strokeWidth="2" points={pts} />
+                  <circle cx={curX} cy={curY} r="4.5" fill={player.age <= 24 ? '#34d399' : player.age <= peak + 2 ? '#fbbf24' : '#fb7185'} stroke="#0f172a" strokeWidth="1.5" />
+                  <text x="12" y={h - 2} fill="#64748b" fontSize="8">18세</text>
+                  <text x={toX(peak)} y={h - 2} textAnchor="middle" fill="#fbbf24" fontSize="8">정점 {peak}</text>
+                  <text x={w - 12} y={h - 2} textAnchor="end" fill="#64748b" fontSize="8">40세</text>
+                </svg>
+              </div>
+            );
+          })()}
+
+          <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
             <div className="bg-slate-900 rounded-lg py-1.5">훈련: <b className="text-emerald-300">{grades.ethic}</b></div>
             <div className="bg-slate-900 rounded-lg py-1.5">큰경기: <b className="text-amber-300">{grades.clutch}</b></div>
             <div className="bg-slate-900 rounded-lg py-1.5">성향: <b className="text-sky-300">{grades.loyalty}</b></div>

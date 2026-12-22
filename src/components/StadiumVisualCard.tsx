@@ -1,0 +1,201 @@
+import React from 'react';
+import { Team } from '../types/game';
+import { clamp } from '../sim/generator';
+
+interface Props {
+  team: Team;
+}
+
+export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
+  const { stadiumLevel, dome, amenitiesLevel, trainingLevel, farmLevel } = team.facilities;
+  const capacity = 12000 + (stadiumLevel - 1) * 4500 + (dome ? 5000 : 0);
+  const avgAtt = team.finances.avgAttendance ?? 0;
+  const estOccupancy =
+    avgAtt > 0 ? clamp(avgAtt / capacity, 0.15, 1) : clamp(0.35 + team.fanLoyalty * 0.0045, 0.3, 0.98);
+  const occPct = Math.round(estOccupancy * 100);
+  const stadiumName = team.stadiumDeal ? team.stadiumDeal.stadiumFullName : team.stadiumBaseName;
+  const primary = team.branding.primaryColor;
+  const secondary = team.branding.secondaryColor;
+
+  // Grandstand height grows visibly with stadiumLevel (1..5)
+  const standHeight = 14 + stadiumLevel * 6.5;
+  const standTopY = 92 - standHeight;
+  const sideMargin = 42 - stadiumLevel * 5.5;
+  const scoreboardW = 36 + amenitiesLevel * 8;
+  const scoreboardH = 12 + amenitiesLevel * 2;
+  const scoreboardX = 160 - scoreboardW / 2;
+  const scoreboardY = standTopY - scoreboardH - (dome ? 2 : 5);
+
+  return (
+    <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+      <div className="flex items-center justify-between text-xs gap-2">
+        <div className="min-w-0">
+          <div className="font-bold text-slate-100 truncate">{stadiumName}</div>
+          <div className="text-[10px] text-slate-400">
+            수용 {capacity.toLocaleString()}석 · {dome ? '돔구장 (전천후)' : '야외구장'}
+          </div>
+        </div>
+        <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+          점유율 {occPct}%
+        </span>
+      </div>
+
+      {/* Growing SVG Stadium */}
+      <svg viewBox="0 0 320 140" className="w-full h-auto rounded-xl border border-slate-800/80 overflow-hidden">
+        <defs>
+          <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={dome ? '#0f172a' : '#0b1530'} />
+            <stop offset="100%" stopColor={dome ? '#1e293b' : '#172554'} />
+          </linearGradient>
+          <linearGradient id="domeGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.26" />
+            <stop offset="65%" stopColor="#94a3b8" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#0f172a" stopOpacity="0.05" />
+          </linearGradient>
+          <linearGradient id="grassGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#065f46" />
+            <stop offset="100%" stopColor="#047857" />
+          </linearGradient>
+        </defs>
+
+        {/* Sky */}
+        <rect x="0" y="0" width="320" height="140" fill="url(#skyGrad)" />
+
+        {/* Stars (outdoor) */}
+        {!dome && (
+          <g fill="#e2e8f0" opacity="0.55">
+            <circle cx="38" cy="18" r="1" />
+            <circle cx="82" cy="12" r="1.2" />
+            <circle cx="128" cy="22" r="0.8" />
+            <circle cx="204" cy="15" r="1.1" />
+            <circle cx="246" cy="26" r="0.9" />
+            <circle cx="288" cy="14" r="1.2" />
+          </g>
+        )}
+
+        {/* Dome Roof */}
+        {dome && (
+          <g>
+            <path
+              d="M 16 102 Q 160 -20 304 102 Z"
+              fill="url(#domeGrad)"
+              stroke="#7dd3fc"
+              strokeOpacity="0.5"
+              strokeWidth="2"
+            />
+            {[75, 118, 160, 202, 245].map((rx) => (
+              <path
+                key={rx}
+                d={`M ${rx} 98 Q 160 ${Math.max(12, 58 - Math.abs(rx - 160) * 0.45)} ${320 - rx} 98`}
+                fill="none"
+                stroke="#bae6fd"
+                strokeOpacity="0.22"
+                strokeWidth="1"
+              />
+            ))}
+          </g>
+        )}
+
+        {/* Floodlight Towers (outdoor & scales with amenities) */}
+        {!dome && (
+          <g>
+            <line x1={sideMargin + 8} y1="92" x2={sideMargin + 8} y2={standTopY - 18} stroke="#64748b" strokeWidth="2.5" />
+            <rect x={sideMargin + 1} y={standTopY - 23} width="14" height="7" rx="1.5" fill="#fef08a" opacity={0.45 + amenitiesLevel * 0.11} />
+            <circle cx={sideMargin + 8} cy={standTopY - 20} r={8 + amenitiesLevel * 2} fill="#fef08a" opacity="0.12" />
+
+            <line x1={320 - sideMargin - 8} y1="92" x2={320 - sideMargin - 8} y2={standTopY - 18} stroke="#64748b" strokeWidth="2.5" />
+            <rect x={320 - sideMargin - 15} y={standTopY - 23} width="14" height="7" rx="1.5" fill="#fef08a" opacity={0.45 + amenitiesLevel * 0.11} />
+            <circle cx={320 - sideMargin - 8} cy={standTopY - 20} r={8 + amenitiesLevel * 2} fill="#fef08a" opacity="0.12" />
+          </g>
+        )}
+
+        {/* Center-field Scoreboard (scales with amenitiesLevel) */}
+        <g>
+          <rect
+            x={scoreboardX}
+            y={Math.max(8, scoreboardY)}
+            width={scoreboardW}
+            height={scoreboardH}
+            rx="2.5"
+            fill="#0f172a"
+            stroke={secondary}
+            strokeWidth="1.2"
+          />
+          <rect
+            x={scoreboardX + 3}
+            y={Math.max(8, scoreboardY) + 3}
+            width={scoreboardW - 6}
+            height={Math.max(4, scoreboardH - 6)}
+            rx="1"
+            fill={amenitiesLevel >= 4 ? '#0ea5e9' : '#10b981'}
+            fillOpacity={0.3 + amenitiesLevel * 0.08}
+          />
+        </g>
+
+        {/* Grandstand Tiers (grows with stadiumLevel 1..5) */}
+        <path
+          d={`M ${sideMargin} 98 L ${sideMargin + 12} ${standTopY} L ${320 - sideMargin - 12} ${standTopY} L ${320 - sideMargin} 98 Z`}
+          fill={primary}
+          fillOpacity="0.88"
+          stroke={secondary}
+          strokeOpacity="0.6"
+          strokeWidth="1.2"
+        />
+        {Array.from({ length: stadiumLevel }).map((_, i) => {
+          const y = 94 - (i + 1) * (standHeight / (stadiumLevel + 0.5));
+          return (
+            <line
+              key={i}
+              x1={sideMargin + 10}
+              y1={y}
+              x2={320 - sideMargin - 10}
+              y2={y}
+              stroke="#0f172a"
+              strokeOpacity="0.45"
+              strokeWidth="2"
+            />
+          );
+        })}
+
+        {/* Outfield Wall */}
+        <rect x="0" y="96" width="320" height="6" fill="#0f172a" />
+        <rect x="18" y="96.5" width="284" height="3" fill={secondary} fillOpacity="0.7" />
+
+        {/* Foreground Field & Infield Diamond */}
+        <rect x="0" y="102" width="320" height="38" fill="url(#grassGrad)" />
+        <polygon points="160,108 198,123 160,137 122,123" fill="#92400e" fillOpacity="0.75" />
+        <polygon points="160,112 184,123 160,133 136,123" fill="#059669" />
+        <circle cx="160" cy="123" r="3" fill="#d97706" />
+        <rect x="158" y="106" width="4" height="4" transform="rotate(45 160 108)" fill="#f8fafc" />
+        <rect x="195" y="121" width="4" height="4" transform="rotate(45 197 123)" fill="#f8fafc" />
+        <rect x="121" y="121" width="4" height="4" transform="rotate(45 123 123)" fill="#f8fafc" />
+        <polygon points="157,135 163,135 163,138 160,140 157,138" fill="#f8fafc" />
+      </svg>
+
+      {/* Occupancy Bar */}
+      <div className="space-y-1">
+        <div className="flex justify-between text-[10px] text-slate-400">
+          <span>{avgAtt > 0 ? `평균 관중 ${avgAtt.toLocaleString()}명` : '예상 관중 점유율'}</span>
+          <span className="text-slate-200 font-semibold">{occPct}%</span>
+        </div>
+        <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-gradient-to-r from-emerald-500 to-sky-400 transition-all"
+            style={{ width: `${occPct}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Facility Level Pills */}
+      <div className="flex flex-wrap gap-1">
+        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">좌석 Lv.{stadiumLevel}</span>
+        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">편의 Lv.{amenitiesLevel}</span>
+        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">트레이닝 Lv.{trainingLevel}</span>
+        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">2군 Lv.{farmLevel}</span>
+        {dome && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold">돔구장</span>
+        )}
+      </div>
+    </div>
+  );
+};

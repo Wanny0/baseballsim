@@ -477,8 +477,8 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
             const toLine = (vals: number[], minV: number, maxV: number) =>
               vals
                 .map((v, i) => {
-                  const x = (i / Math.max(1, pts.length - 1)) * (w - 16) + 8;
-                  const y = h - 8 - ((v - minV) / Math.max(1, maxV - minV)) * (h - 16);
+                  const x = (i / Math.max(1, pts.length - 1)) * (w - 24) + 12;
+                  const y = h - 10 - ((v - minV) / Math.max(1, maxV - minV)) * (h - 20);
                   return `${x.toFixed(1)},${y.toFixed(1)}`;
                 })
                 .join(' ');
@@ -486,8 +486,17 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
             const loyalties = pts.map((p) => p.fanLoyalty ?? 60);
             const cashes = pts.map((p) => p.cashEnd);
             const maxCash = Math.max(100, ...cashes);
+            const bestRank = Math.min(...hist.map((p) => p.rank));
+            const avgWinPct = (
+              hist.reduce((acc, p) => acc + (p.wins + p.losses > 0 ? p.wins / (p.wins + p.losses) : 0.5), 0) / hist.length
+            ).toFixed(3);
+            const rankPts = pts.map((p, i) => {
+              const x = (i / Math.max(1, pts.length - 1)) * (w - 28) + 14;
+              const y = 12 + ((Math.max(1, Math.min(10, p.rank)) - 1) / 9) * (62 - 24);
+              return { x, y, rank: p.rank, year: p.year };
+            });
             return (
-              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-200">구단 추이 ({pts[0].year}~{pts[pts.length - 1].year})</span>
                   <div className="flex gap-2 text-[10px]">
@@ -496,6 +505,61 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
                     <span className="text-sky-400">● 팬심</span>
                   </div>
                 </div>
+
+                {/* KPI Chips */}
+                <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-1.5">
+                    <div className="text-[9px] text-slate-400">최고 순위</div>
+                    <b className="text-amber-300">{bestRank}위</b>
+                  </div>
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-1.5">
+                    <div className="text-[9px] text-slate-400">평균 승률</div>
+                    <b className="text-emerald-300">{avgWinPct}</b>
+                  </div>
+                  <div className="bg-slate-950/70 border border-slate-800 rounded-xl py-1.5">
+                    <div className="text-[9px] text-slate-400">통산 우승</div>
+                    <b className="text-sky-300">{ut?.championships ?? 0}회</b>
+                  </div>
+                </div>
+
+                {/* Season Rank Trend SVG (1위 top ~ 10위 bottom) */}
+                <div className="bg-slate-950/70 rounded-xl border border-slate-800 p-2 space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>시즌 순위 추이 (1위 상단)</span>
+                    <span className="text-amber-300 font-semibold">최근 {pts[pts.length - 1].rank}위</span>
+                  </div>
+                  <svg viewBox={`0 0 ${w} 68`} className="w-full h-[68px]">
+                    <line x1="14" y1="12" x2={w - 14} y2="12" stroke="#1e293b" strokeWidth="1" />
+                    <line x1="14" y1="31" x2={w - 14} y2="31" stroke="#334155" strokeDasharray="3 3" strokeWidth="1" />
+                    <line x1="14" y1="50" x2={w - 14} y2="50" stroke="#1e293b" strokeWidth="1" />
+                    <polyline
+                      fill="none"
+                      stroke="#fbbf24"
+                      strokeWidth="2"
+                      points={rankPts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')}
+                    />
+                    {rankPts.map((pt) => (
+                      <g key={pt.year}>
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={pt.rank === 1 ? 4 : 3}
+                          fill={pt.rank <= 5 ? '#34d399' : '#fbbf24'}
+                          stroke="#0f172a"
+                          strokeWidth="1"
+                        />
+                        <text x={pt.x} y={Math.max(9, pt.y - 5)} textAnchor="middle" fill="#cbd5e1" fontSize="7.5" fontWeight="700">
+                          {pt.rank}
+                        </text>
+                        <text x={pt.x} y="65" textAnchor="middle" fill="#64748b" fontSize="7">
+                          {String(pt.year).slice(-2)}
+                        </text>
+                      </g>
+                    ))}
+                  </svg>
+                </div>
+
+                {/* Win% / Cash / Loyalty Multi-line Chart */}
                 <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-20 bg-slate-950/70 rounded-xl border border-slate-800">
                   <polyline fill="none" stroke="#34d399" strokeWidth="2" points={toLine(winPcts, 20, 80)} />
                   <polyline fill="none" stroke="#fbbf24" strokeWidth="2" points={toLine(cashes, -30, maxCash)} />

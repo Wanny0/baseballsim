@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GameState, Player, Team } from '../types/game';
+import { GameState, Player, Position, Team } from '../types/game';
 import {
   calcPayrollAndTax,
   calcTradeValue,
@@ -8,6 +8,7 @@ import {
   getPlayerTeamPreference,
   getRegionName,
   getScoutRecommendationScore,
+  getTeamPositionDepth,
   isSameProvince,
 } from '../sim/engine';
 import { PlayerModal } from './PlayerModal';
@@ -23,6 +24,7 @@ interface Props {
   onSignForeign: (playerId: string, finalSalary?: number) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
+  onMultiTrade: (myPlayerIds: string[], aiTeamId: string, aiPlayerIds: string[]) => void;
   onToggleTradeBlock: (playerId: string) => void;
   onRespondOffer: (offerId: string, accept: boolean) => void;
 }
@@ -37,6 +39,7 @@ export const MarketTab: React.FC<Props> = ({
   onSignForeign,
   onReleasePlayer,
   onTrade,
+  onMultiTrade,
   onToggleTradeBlock,
   onRespondOffer,
 }) => {
@@ -54,6 +57,11 @@ export const MarketTab: React.FC<Props> = ({
   const [trPos, setTrPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [trMinOvr, setTrMinOvr] = useState<number>(0);
   const [trMaxAge, setTrMaxAge] = useState<number>(99);
+  const [needFilter, setNeedFilter] = useState<'none' | 'urgent' | 'req'>('none');
+  const [pkgMyIds, setPkgMyIds] = useState<string[]>([]);
+  const [pkgAiTeamId, setPkgAiTeamId] = useState<string | null>(null);
+  const [pkgAiIds, setPkgAiIds] = useState<string[]>([]);
+  const [addMyId, setAddMyId] = useState<string>('');
   const [inspectPlayer, setInspectPlayer] = useState<Player | null>(null);
   const [comparePair, setComparePair] = useState<{
     left: Player;
@@ -73,7 +81,41 @@ export const MarketTab: React.FC<Props> = ({
   const leagueBlock = state.players
     .filter((p) => p.teamId && p.teamId !== userTeam.id && p.onTradeBlock)
     .sort((a, b) => b.overall - a.overall);
-  const targetTeam = targetTeamId === 'ALL' ? undefined : state.teams.find((t) => t.id === targetTeamId);
+  const depthInfo = getTeamPositionDepth(state, userTeam.id);
+  const urgentPositions = new Set<Position>(
+    depthInfo.filter((d) => d.status === 'shortage' || d.status === 'weak').map((d) => d.position),
+  );
+  const activeReq = state.managerRequest?.status === 'active' ? state.managerRequest : null;
+  const activeReqPos = activeReq?.position ?? null;
+  const matchesNeedFilter = (p: Player) => {
+    if (needFilter === 'none') return true;
+    if (needFilter === 'urgent') return urgentPositions.has(p.position);
+    return activeReqPos ? p.position === activeReqPos : true;
+  };
+  const renderNeedChips = () => (
+    <div className="flex gap-1 flex-wrap">
+      <button
+        type="button"
+        onClick={() => setNeedFilter((v) => (v === 'urgent' ? 'none' : 'urgent'))}
+        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+          needFilter === 'urgent' ? 'bg-rose-500/20 border-rose-400 text-rose-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+        }`}
+      >
+        부족 포지션만 ({urgentPositions.size})
+      </button>
+      {activeReqPos && (
+        <button
+          type="button"
+          onClick={() => setNeedFilter((v) => (v === 'req' ? 'none' : 'req'))}
+          className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+            needFilter === 'req' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+          }`}
+        >
+          감독 요청 ({activeReqPos})
+        </button>
+      )}
+    </div>
+  );
   const matchPosFilter = (p: Player, pos: 'all' | 'P' | 'C' | 'IF' | 'OF') => {
     if (pos === 'all') return true;
     if (pos === 'P') return p.isPitcher;
@@ -81,16 +123,17 @@ export const MarketTab: React.FC<Props> = ({
     if (pos === 'IF') return ['1B', '2B', '3B', 'SS', 'DH'].includes(p.position);
     return ['LF', 'CF', 'RF'].includes(p.position);
   };
+  const effectiveTargetTeamId = pkgAiTeamId ?? targetTeamId;
   const targetPlayers = state.players
-    .filter((p) => (targetTeamId === 'ALL' ? Boolean(p.teamId && p.teamId !== userTeam.id) : p.teamId === targetTeamId))
+    .filter((p) => (effectiveTargetTeamId === 'ALL' ? Boolean(p.teamId && p.teamId !== userTeam.id) : p.teamId === effectiveTargetTeamId))
     .filter((p) => matchPosFilter(p, trPos))
+    .filter((p) => matchesNeedFilter(p))
     .filter((p) => p.overall >= trMinOvr && p.age <= trMaxAge)
     .filter((p) => !trSearch.trim() || p.name.includes(trSearch.trim()))
     .sort((a, b) => b.overall - a.overall);
   const mySel = myPlayers.find((p) => p.id === selectedMyId) ?? myPlayers[0];
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const incoming = state.incomingOffers ?? [];
-  const activeReq = state.managerRequest?.status === 'active' ? state.managerRequest : null;
 
   return (
     <div className="space-y-3">
@@ -353,7 +396,7 @@ export const MarketTab: React.FC<Props> = ({
                   })}
                 </div>
               </div>
-              <div className="flex gap-1">
+              <div className="flex gap-1 flex-wrap items-center">
                 {[
                   { id: 'all', label: '전체' },
                   { id: 'local', label: '연고지' },
@@ -372,6 +415,7 @@ export const MarketTab: React.FC<Props> = ({
                     {df.label}
                   </button>
                 ))}
+                {renderNeedChips()}
               </div>
               {state.draftPool
                 .filter((p) => {
@@ -380,6 +424,7 @@ export const MarketTab: React.FC<Props> = ({
                   if (draftFilter === 'B') return !p.isPitcher;
                   return true;
                 })
+                .filter((p) => matchesNeedFilter(p))
                 .sort((a, b) => getScoutRecommendationScore(b, scoutRating, scoutStyle) - getScoutRecommendationScore(a, scoutRating, scoutStyle))
                 .slice(0, 25)
                 .map((p: Player, idx: number) => {
@@ -473,9 +518,11 @@ export const MarketTab: React.FC<Props> = ({
                     </button>
                   ))}
                 </div>
+                {renderNeedChips()}
               </div>
               {state.faPool
                 .filter((p) => matchPosFilter(p, faPos))
+                .filter((p) => matchesNeedFilter(p))
                 .filter((p) => p.overall >= faMinOvr)
                 .filter((p) => !faSearch.trim() || p.name.includes(faSearch.trim()))
                 .map((p) => {
@@ -578,6 +625,7 @@ export const MarketTab: React.FC<Props> = ({
                 </button>
               ))}
             </div>
+            {renderNeedChips()}
             {state.foreignPool
               .filter((p) => {
                 if (foreignFilter === 'reg') return !p.isAsianQuota;
@@ -586,6 +634,7 @@ export const MarketTab: React.FC<Props> = ({
                 if (foreignFilter === 'B') return !p.isPitcher;
                 return true;
               })
+              .filter((p) => matchesNeedFilter(p))
               .map((p) => {
                 const slotFull = p.isAsianQuota ? myAsiaForeign.length >= 1 : myRegForeign.length >= 3;
                 const pref = getPlayerTeamPreference(p, userTeam, state);
@@ -624,7 +673,74 @@ export const MarketTab: React.FC<Props> = ({
         </div>
       )}
 
-      {sub === 'trade' && (
+      {sub === 'trade' && (() => {
+        const pkgTeam = pkgAiTeamId ? teamById.get(pkgAiTeamId) : undefined;
+        const aiModeForPkg = pkgTeam?.aiMode ?? 'balanced';
+        const pkgMyPlayers = pkgMyIds
+          .map((id) => myPlayers.find((p) => p.id === id))
+          .filter((p): p is Player => Boolean(p));
+        const pkgAiPlayers = pkgAiIds
+          .map((id) => state.players.find((p) => p.id === id && p.teamId === pkgAiTeamId))
+          .filter((p): p is Player => Boolean(p));
+        const myPkgVal = pkgMyPlayers.reduce((sum, p) => sum + calcTradeValue(p, aiModeForPkg), 0);
+        const aiPkgVal = pkgAiPlayers.reduce((sum, p) => sum + calcTradeValue(p, aiModeForPkg), 0);
+        const aiReqVal = Math.round(aiPkgVal * 0.94);
+        const ratio = aiReqVal > 0 ? Math.min(100, Math.round((myPkgVal / aiReqVal) * 100)) : 0;
+        const pkgAccepted =
+          pkgMyPlayers.length >= 1 &&
+          pkgAiPlayers.length >= 1 &&
+          Boolean(pkgAiTeamId) &&
+          myPkgVal >= aiReqVal;
+
+        const handleAutoFill = () => {
+          if (pkgAiPlayers.length === 0 || !pkgAiTeamId) return;
+          const remainingSlots = 3 - pkgMyPlayers.length;
+          if (remainingSlots <= 0) return;
+          const deficit = Math.max(0, aiReqVal - myPkgVal);
+          if (deficit <= 0) return;
+          const cands = myPlayers
+            .filter((p) => !p.favorite && !pkgMyIds.includes(p.id))
+            .map((p) => ({ p, val: calcTradeValue(p, aiModeForPkg) }))
+            .sort((a, b) => a.val - b.val);
+          const picked: string[] = [];
+          let gained = 0;
+          while (picked.length < remainingSlots && gained < deficit) {
+            const need = deficit - gained;
+            const avail = cands.filter((c) => !picked.includes(c.p.id));
+            if (avail.length === 0) break;
+            // Choose smallest player >= need (minimal overpay), else largest available
+            const fit = avail.find((c) => c.val >= need);
+            const chosen = fit ?? avail[avail.length - 1];
+            picked.push(chosen.p.id);
+            gained += chosen.val;
+          }
+          if (picked.length > 0) {
+            setPkgMyIds((prev) => [...prev, ...picked].slice(0, 3));
+          }
+        };
+
+        const toggleAiPkg = (aiP: Player) => {
+          if (!aiP.teamId) return;
+          if (pkgAiTeamId && pkgAiTeamId !== aiP.teamId) {
+            setPkgAiTeamId(aiP.teamId);
+            setPkgAiIds([aiP.id]);
+            return;
+          }
+          if (pkgAiIds.includes(aiP.id)) {
+            const nextIds = pkgAiIds.filter((id) => id !== aiP.id);
+            setPkgAiIds(nextIds);
+            if (nextIds.length === 0) setPkgAiTeamId(null);
+          } else if (pkgAiIds.length < 3) {
+            setPkgAiTeamId(aiP.teamId);
+            setPkgAiIds([...pkgAiIds, aiP.id]);
+          }
+        };
+
+        const availMyAdd = myPlayers.filter((p) => !pkgMyIds.includes(p.id));
+        const selectedAddId = availMyAdd.some((p) => p.id === addMyId) ? addMyId : availMyAdd[0]?.id ?? '';
+        const primaryLeft = pkgMyPlayers[0] ?? mySel;
+
+        return (
         <div className="space-y-3">
           {state.tradeDeadlinePassed ? (
             <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-center">
@@ -632,30 +748,153 @@ export const MarketTab: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2 text-xs">
-                <label className="text-[11px] text-slate-400">내 트레이드 카드 선택</label>
-                <select
-                  value={mySel?.id ?? ''}
-                  onChange={(e) => setSelectedMyId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
-                >
-                  {myPlayers.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      [{p.position}] {p.name} (OVR {p.overall}, {p.age}세, {p.salary}억)
-                    </option>
-                  ))}
-                </select>
-                {mySel && (
-                  <div className="text-[11px] text-emerald-300">
-                    객관 가치 점수: <b>{calcTradeValue(mySel, 'balanced')}</b>
+              {/* 3:3 Package Builder */}
+              <section className="bg-slate-900 border border-slate-700/80 rounded-2xl p-3 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3)</span>
+                  {(pkgMyIds.length > 0 || pkgAiIds.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPkgMyIds([]);
+                        setPkgAiIds([]);
+                        setPkgAiTeamId(null);
+                      }}
+                      className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300"
+                    >
+                      초기화
+                    </button>
+                  )}
+                </div>
+
+                {/* My package */}
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-semibold text-rose-300">내 패키지 ({pkgMyPlayers.length}/3)</span>
+                    <span className="text-slate-400">가치 <b className="text-emerald-300">{myPkgVal}</b></span>
+                  </div>
+                  {pkgMyPlayers.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {pkgMyPlayers.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setPkgMyIds((prev) => prev.filter((id) => id !== p.id))}
+                          className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 flex items-center gap-1"
+                        >
+                          [{p.position}] {p.name} ({calcTradeValue(p, aiModeForPkg)}) ×
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {pkgMyPlayers.length < 3 && availMyAdd.length > 0 && (
+                    <div className="flex gap-1.5">
+                      <select
+                        value={selectedAddId}
+                        onChange={(e) => setAddMyId(e.target.value)}
+                        className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px]"
+                      >
+                        {availMyAdd.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            [{p.position}] {p.name} (OVR {p.overall}, 가치 {calcTradeValue(p, aiModeForPkg)})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedAddId && !pkgMyIds.includes(selectedAddId)) {
+                            setPkgMyIds((prev) => [...prev, selectedAddId].slice(0, 3));
+                          }
+                        }}
+                        className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-[10px]"
+                      >
+                        + 추가
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Opponent package */}
+                <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-semibold text-sky-300">
+                      상대 패키지 ({pkgAiPlayers.length}/3){pkgTeam ? ` · ${pkgTeam.branding.shortName}` : ''}
+                    </span>
+                    <span className="text-slate-400">요구가치 <b className="text-amber-300">{aiReqVal}</b></span>
+                  </div>
+                  {pkgAiPlayers.length === 0 ? (
+                    <div className="text-[10px] text-slate-500">아래 목록에서 <b>+ 담기</b>로 영입할 선수를 최대 3명 선택하세요.</div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1">
+                      {pkgAiPlayers.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => toggleAiPkg(p)}
+                          className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 flex items-center gap-1"
+                        >
+                          [{p.position}] {p.name} ({calcTradeValue(p, aiModeForPkg)}) ×
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Value Gauge Bar */}
+                {pkgAiPlayers.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className={pkgAccepted ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                        {pkgAccepted ? '성사 가능 (가치 충족!)' : `가치 부족 (${Math.max(0, aiReqVal - myPkgVal)} 더 필요)`}
+                      </span>
+                      <span className="text-slate-400">{ratio}%</span>
+                    </div>
+                    <div className="h-2 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${pkgAccepted ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                        style={{ width: `${ratio}%` }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={pkgAccepted || pkgMyPlayers.length >= 3}
+                        onClick={handleAutoFill}
+                        className="py-2 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold text-[11px] disabled:opacity-40"
+                      >
+                        AI 자동 맞추기
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!pkgAccepted}
+                        onClick={() => {
+                          if (pkgAiTeamId && pkgAccepted) {
+                            onMultiTrade(pkgMyIds, pkgAiTeamId, pkgAiIds);
+                            setPkgMyIds([]);
+                            setPkgAiIds([]);
+                            setPkgAiTeamId(null);
+                          }
+                        }}
+                        className={`py-2 rounded-xl font-bold text-[11px] ${
+                          pkgAccepted ? 'bg-emerald-500 text-slate-950 active:scale-[0.99]' : 'bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        패키지 트레이드 제안
+                      </button>
+                    </div>
                   </div>
                 )}
+              </section>
 
-                <label className="text-[11px] text-slate-400 block pt-2">상대 구단 · 조건 검색</label>
+              {/* Filters */}
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2 text-xs">
+                <label className="text-[11px] text-slate-400 block">상대 구단 · 조건 검색</label>
                 <select
-                  value={targetTeamId}
+                  value={effectiveTargetTeamId}
+                  disabled={Boolean(pkgAiTeamId)}
                   onChange={(e) => setTargetTeamId(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs disabled:opacity-70"
                 >
                   <option value="ALL">전체 타구단 검색 ({targetPlayers.length}명)</option>
                   {state.teams
@@ -666,6 +905,11 @@ export const MarketTab: React.FC<Props> = ({
                       </option>
                     ))}
                 </select>
+                {pkgAiTeamId && (
+                  <div className="text-[10px] text-sky-300">
+                    ※ 현재 {pkgTeam?.branding.shortName} 선수만 패키지에 추가할 수 있습니다. (초기화 시 전체 검색 가능)
+                  </div>
+                )}
                 <div className="grid grid-cols-3 gap-1.5 pt-1">
                   <input
                     value={trSearch}
@@ -695,7 +939,7 @@ export const MarketTab: React.FC<Props> = ({
                     <option value={32}>32세 이하</option>
                   </select>
                 </div>
-                <div className="flex gap-1">
+                <div className="flex gap-1 flex-wrap items-center">
                   {[
                     { id: 'all', l: '전체' },
                     { id: 'P', l: '투수' },
@@ -713,17 +957,23 @@ export const MarketTab: React.FC<Props> = ({
                       {pf.l}
                     </button>
                   ))}
+                  {renderNeedChips()}
                 </div>
               </section>
 
               <section className="space-y-1.5">
                 {targetPlayers.slice(0, 25).map((aiP) => {
                   const aiOwner = teamById.get(aiP.teamId ?? '');
-                  const myVal = mySel ? calcTradeValue(mySel, aiOwner?.aiMode ?? 'balanced') : 0;
                   const aiVal = calcTradeValue(aiP, aiOwner?.aiMode ?? 'balanced');
-                  const accepted = myVal >= aiVal * 0.94;
+                  const inPkg = pkgAiIds.includes(aiP.id);
+                  const pkgFull = !inPkg && pkgAiTeamId === aiP.teamId && pkgAiIds.length >= 3;
                   return (
-                    <div key={aiP.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
+                    <div
+                      key={aiP.id}
+                      className={`bg-slate-900 border rounded-xl p-2.5 flex items-center justify-between text-xs gap-2 ${
+                        inPkg ? 'border-sky-400/60 bg-sky-500/5' : 'border-slate-800'
+                      }`}
+                    >
                       <button type="button" onClick={() => setInspectPlayer(aiP)} className="text-left flex-1 min-w-0">
                         <div className="font-bold truncate">
                           <span className="text-[10px] text-sky-300 mr-1">{aiOwner?.branding.shortName}</span>
@@ -731,15 +981,15 @@ export const MarketTab: React.FC<Props> = ({
                           {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          OVR {aiP.overall} · {aiP.salary}억 · 요구가치 <b className={accepted ? 'text-emerald-300' : 'text-rose-300'}>{aiVal}</b>
+                          OVR {aiP.overall} · {aiP.salary}억 · 가치 <b className="text-amber-300">{aiVal}</b>
                         </div>
                       </button>
                       <div className="flex items-center gap-1 shrink-0">
-                        {mySel && (
+                        {primaryLeft && (
                           <button
                             onClick={() =>
                               setComparePair({
-                                left: mySel,
+                                left: primaryLeft,
                                 right: aiP,
                                 rightTeamName: aiOwner?.branding.shortName ?? '상대팀',
                                 aiMode: aiOwner?.aiMode ?? 'balanced',
@@ -751,13 +1001,17 @@ export const MarketTab: React.FC<Props> = ({
                           </button>
                         )}
                         <button
-                          disabled={!accepted || !mySel}
-                          onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
-                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
-                            accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
+                          disabled={pkgFull}
+                          onClick={() => toggleAiPkg(aiP)}
+                          className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                            inPkg
+                              ? 'bg-sky-500 text-slate-950'
+                              : pkgFull
+                              ? 'bg-slate-800 text-slate-500'
+                              : 'bg-emerald-500 text-slate-950'
                           }`}
                         >
-                          {accepted ? '제안 수락' : '가치 부족'}
+                          {inPkg ? '담김' : '+ 담기'}
                         </button>
                       </div>
                     </div>
@@ -767,7 +1021,8 @@ export const MarketTab: React.FC<Props> = ({
             </>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {inspectPlayer && (
         <PlayerModal

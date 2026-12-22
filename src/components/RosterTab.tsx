@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
-import { calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
+import { calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince, sortCoachesByRole } from '../sim/engine';
 import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { DepthChartCard } from './DepthChartCard';
@@ -140,6 +140,7 @@ export const RosterTab: React.FC<Props> = ({
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age'>('default');
   const [contractMode, setContractMode] = useState(false);
+  const [compactView, setCompactView] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
@@ -309,6 +310,7 @@ export const RosterTab: React.FC<Props> = ({
             state={state}
             userTeam={userTeam}
             onSelectPosition={(pf) => setPosFilter(pf)}
+            onInspectPlayer={(id) => setSelectedPlayerId(id)}
           />
 
           {/* Salary Cap & Luxury Tax Banner */}
@@ -381,6 +383,14 @@ export const RosterTab: React.FC<Props> = ({
               <option value="age">나이순</option>
             </select>
             <button
+              onClick={() => setCompactView((v) => !v)}
+              className={`px-2 py-1 rounded-lg text-[10px] font-bold border shrink-0 ${
+                compactView ? 'bg-sky-500 text-slate-950 border-sky-400' : 'bg-slate-900 border-slate-700 text-sky-300'
+              }`}
+            >
+              {compactView ? '카드' : '컴팩트'}
+            </button>
+            <button
               onClick={() => {
                 setContractMode((v) => !v);
                 setSelectedIds([]);
@@ -451,6 +461,66 @@ export const RosterTab: React.FC<Props> = ({
 
           {filteredAll.map((p) => {
             const checked = selectedIds.includes(p.id);
+            const cond = p.condition ?? 70;
+            const statusIcons = [
+              cond >= 82 ? '🔥' : cond <= 45 ? '❄️' : '',
+              p.fatigue >= 75 ? '🔋' : '',
+              p.age <= 23 ? '⬆️' : p.age > p.peakAge + 2 ? '⬇️' : '',
+            ]
+              .filter(Boolean)
+              .join('');
+            if (compactView) {
+              return (
+                <div
+                  key={p.id}
+                  className={`bg-slate-900 border rounded-lg px-2 py-1.5 flex items-center gap-1.5 text-[11px] ${
+                    checked ? 'border-amber-400/60' : 'border-slate-800'
+                  }`}
+                >
+                  {contractMode && (
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setSelectedIds((prev) => (e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)))
+                      }
+                      className="w-3.5 h-3.5 accent-amber-400 shrink-0"
+                    />
+                  )}
+                  <span
+                    className={`shrink-0 text-[9px] px-1 py-0.5 rounded font-bold ${
+                      p.rosterLevel === 1 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {p.rosterLevel}
+                  </span>
+                  <span className="shrink-0 text-[9px] px-1 py-0.5 rounded bg-slate-800 text-slate-200 font-bold w-7 text-center">
+                    {p.preferredRole ?? p.position}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPlayerId(p.id)}
+                    className="flex-1 min-w-0 text-left truncate font-semibold text-slate-100"
+                  >
+                    {p.name}
+                    {statusIcons && <span className="ml-1 text-[10px]">{statusIcons}</span>}
+                    {p.injuryDays > 0 && <span className="ml-1 text-[9px] text-rose-400">부상</span>}
+                    {p.tradeRequested && <span className="ml-1 text-[9px] text-rose-300">요청</span>}
+                  </button>
+                  <span className="shrink-0 text-[10px] font-bold text-slate-200">
+                    {p.overall}<span className="text-slate-500 font-normal">/{displayScoutPotential(p, scoutRating, scoutStyle)}</span>
+                  </span>
+                  <span className="shrink-0 text-[10px] text-emerald-300 w-9 text-right">{p.salary}억</span>
+                  <button
+                    type="button"
+                    onClick={() => onToggleRosterLevel(p.id)}
+                    className="shrink-0 px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 text-[9px] font-bold"
+                  >
+                    {p.rosterLevel === 1 ? '말소' : '콜업'}
+                  </button>
+                </div>
+              );
+            }
             return (
             <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 space-y-1.5 text-xs ${checked ? 'border-amber-400/60' : 'border-slate-800'}`}>
               <div className="flex items-center justify-between gap-1.5">
@@ -474,6 +544,7 @@ export const RosterTab: React.FC<Props> = ({
                     </span>
                     <span className="text-[10px] px-1 rounded bg-slate-800 text-slate-200">{p.preferredRole ?? p.position}</span>
                     <span>{p.name}</span>
+                    {statusIcons && <span className="text-[10px]">{statusIcons}</span>}
                     <span className="text-[10px] font-normal text-slate-400">
                       ({p.age}세·{p.isForeign ? p.nationality : getRegionName(p.hometownRegionId)})
                     </span>
@@ -802,23 +873,45 @@ export const RosterTab: React.FC<Props> = ({
         </div>
       )}
 
-      {sub === 'coaches' && (
+      {sub === 'coaches' && (() => {
+        const ratingBarClass = (r: number) =>
+          r >= 75 ? 'bg-amber-400' : r >= 65 ? 'bg-emerald-400' : r >= 55 ? 'bg-sky-400' : 'bg-slate-500';
+        const roleBadgeClass = (role: Coach['role']) =>
+          role === 'manager'
+            ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+            : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        const sortedTeamCoaches = sortCoachesByRole(userTeam.coaches);
+        const sortedPoolCoaches = sortCoachesByRole(state.coachPool);
+        return (
         <div className="space-y-3">
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
-            <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
-              <Shield className="w-3.5 h-3.5 text-emerald-400" /> 현재 코칭스태프
-            </h3>
-            {userTeam.coaches.map((c) => (
-              <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs space-y-1">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] text-emerald-400 font-semibold">{roleLabels[c.role]}</span>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
+                <Shield className="w-3.5 h-3.5 text-emerald-400" /> 현재 코칭스태프
+              </h3>
+              <span className="text-[10px] text-slate-500">감독 → 코치 순 고정</span>
+            </div>
+            {sortedTeamCoaches.map((c) => (
+              <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(c.role)}`}>
+                      {roleLabels[c.role]}
+                    </span>
                     {c.styleLabel && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">{c.styleLabel}</span>}
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">레전드</span>}
                   </div>
-                  <span className="text-[10px] text-slate-400">능력 {c.rating} · {c.salary}억</span>
+                  <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> · {c.salary}억</span>
                 </div>
-                <div className="font-bold">{c.name}</div>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold shrink-0">{c.name}</span>
+                  <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${ratingBarClass(c.rating)}`}
+                      style={{ width: `${Math.max(12, Math.min(100, ((c.rating - 30) / 60) * 100))}%` }}
+                    />
+                  </div>
+                </div>
                 {c.styleEffect && <div className="text-[10px] text-emerald-300/90">효과: {c.styleEffect}</div>}
                 {c.role === 'manager' && (
                   <div className="text-[10px] text-slate-400">
@@ -833,21 +926,31 @@ export const RosterTab: React.FC<Props> = ({
             <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
               <Users className="w-3.5 h-3.5 text-sky-400" /> 코치 영입 시장
             </h3>
-            {state.coachPool.map((c) => (
+            {sortedPoolCoaches.map((c) => (
               <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="font-bold flex items-center gap-1 flex-wrap">
-                    <span>[{roleLabels[c.role]}] {c.name}</span>
+                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(c.role)}`}>
+                      {roleLabels[c.role]}
+                    </span>
+                    <span>{c.name}</span>
                     {c.styleLabel && <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{c.styleLabel}</span>}
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">은퇴스타</span>}
                   </div>
-                  <div className="text-[10px] text-slate-400">
-                    능력 {c.rating} · 연봉 {c.salary}억{c.styleEffect ? ` · ${c.styleEffect}` : ''}
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> · {c.salary}억</span>
+                    <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${ratingBarClass(c.rating)}`}
+                        style={{ width: `${Math.max(12, Math.min(100, ((c.rating - 30) / 60) * 100))}%` }}
+                      />
+                    </div>
                   </div>
+                  {c.styleEffect && <div className="text-[10px] text-slate-400">{c.styleEffect}</div>}
                 </div>
                 <button
                   onClick={() => onHireCoach(c)}
-                  className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px]"
+                  className="shrink-0 px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px]"
                 >
                   선임
                 </button>
@@ -855,7 +958,8 @@ export const RosterTab: React.FC<Props> = ({
             ))}
           </section>
         </div>
-      )}
+        );
+      })()}
 
       {modalPlayer && (
         <PlayerModal

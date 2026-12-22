@@ -1,4 +1,5 @@
 import {
+  Coach,
   CoachPoachOffer,
   CoachRole,
   GameLogSummary,
@@ -34,6 +35,22 @@ import {
 } from './generator';
 
 export const LUXURY_TAX_RATE = 0.4;
+
+export const COACH_ROLE_ORDER: Record<CoachRole, number> = {
+  manager: 0,
+  hitting: 1,
+  pitching: 2,
+  development: 3,
+  scout: 4,
+  medical: 5,
+};
+
+export function sortCoachesByRole(coaches: Coach[]): Coach[] {
+  return [...coaches].sort((a, b) => {
+    const diff = (COACH_ROLE_ORDER[a.role] ?? 99) - (COACH_ROLE_ORDER[b.role] ?? 99);
+    return diff !== 0 ? diff : b.rating - a.rating;
+  });
+}
 
 export function sanitizeGameState(state: GameState): GameState {
   // 1. Deduplicate state.players by id, preferring an entry with teamId !== null
@@ -113,6 +130,7 @@ export function sanitizeGameState(state: GameState): GameState {
       const coachIds = new Set(userTeam.coaches.map((c) => c.id));
       state.coachPoachOffers = state.coachPoachOffers.filter((o) => coachIds.has(o.coachId));
     }
+    userTeam.coaches = sortCoachesByRole(userTeam.coaches);
   }
 
   return state;
@@ -1475,7 +1493,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       const mgr = t.coaches.find((c) => c.role === 'manager');
       if (mgr && mgr.satisfaction < 38) {
         const nextMgr = generateCoach('manager', 60);
-        t.coaches = t.coaches.map((c) => (c.id === mgr.id ? nextMgr : c));
+        t.coaches = sortCoachesByRole(t.coaches.map((c) => (c.id === mgr.id ? nextMgr : c)));
         state.notifications.unshift({
           id: uid('n'),
           day: state.day,
@@ -3022,10 +3040,10 @@ export function respondCoachPoachOffer(state: GameState, offerId: string, retain
   const fromTeam = state.teams.find((t) => t.id === offer.fromTeamId);
   userTeam.finances.cash = Math.round((userTeam.finances.cash + offer.buyoutCompensation) * 10) / 10;
   if (fromTeam) {
-    fromTeam.coaches = [...fromTeam.coaches.filter((c) => c.role !== coach.role), { ...coach, salary: offer.offerSalary }];
+    fromTeam.coaches = sortCoachesByRole([...fromTeam.coaches.filter((c) => c.role !== coach.role), { ...coach, salary: offer.offerSalary }]);
   }
   const replacement = generateCoach(coach.role, randInt(54, 61));
-  userTeam.coaches = [...userTeam.coaches.filter((c) => c.id !== coach.id), replacement];
+  userTeam.coaches = sortCoachesByRole([...userTeam.coaches.filter((c) => c.id !== coach.id), replacement]);
   pushMediaArticle(
     state,
     state.day,

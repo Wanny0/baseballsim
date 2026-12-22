@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, checkManagerRequestFulfillment, proposeRetirement, pushMediaArticle, respondCoachPoachOffer, respondPlayerDemand, runDraftLottery, sanitizeGameState, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, checkManagerRequestFulfillment, proposeRetirement, pushMediaArticle, respondCoachPoachOffer, respondPlayerDemand, runDraftLottery, sanitizeGameState, simulateDays, sortCoachesByRole, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
@@ -384,7 +384,7 @@ export default function App() {
               onHireCoach={(coach: Coach) => {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
-                t.coaches = [...t.coaches.filter((c) => c.role !== coach.role), coach];
+                t.coaches = sortCoachesByRole([...t.coaches.filter((c) => c.role !== coach.role), coach]);
                 next.coachPool = next.coachPool.filter((c) => c.id !== coach.id);
                 commit(next, `${coach.name} 선임 완료`);
               }}
@@ -688,6 +688,54 @@ export default function App() {
                 const fulfilled = checkManagerRequestFulfillment(next, aiP);
                 next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
                 commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+              }}
+              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds) => {
+                if (myPlayerIds.length < 1 || myPlayerIds.length > 3 || aiPlayerIds.length < 1 || aiPlayerIds.length > 3) return;
+                const next = structuredClone(state);
+                const myPs = myPlayerIds
+                  .map((id) => next.players.find((x) => x.id === id && x.teamId === next.userTeamId))
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p));
+                const aiPs = aiPlayerIds
+                  .map((id) => next.players.find((x) => x.id === id && x.teamId === aiTeamId))
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p));
+                if (myPs.length !== myPlayerIds.length || aiPs.length !== aiPlayerIds.length) return;
+                const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
+                const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
+                const myIdSet = new Set(myPlayerIds);
+                const aiIdSet = new Set(aiPlayerIds);
+                for (const p of myPs) {
+                  p.teamId = aiTeamId;
+                  p.onTradeBlock = false;
+                }
+                for (const p of aiPs) {
+                  p.teamId = next.userTeamId;
+                  p.onTradeBlock = false;
+                }
+                if (uTeam.forcedStarterIds) uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => !myIdSet.has(id));
+                if (aTeam.forcedStarterIds) aTeam.forcedStarterIds = aTeam.forcedStarterIds.filter((id) => !aiIdSet.has(id));
+                sanitizeGameState(next);
+                autoSetLineupAndRotation(uTeam, next.players);
+                autoSetLineupAndRotation(aTeam, next.players);
+                let rivalHit = false;
+                for (const p of myPs) {
+                  if (applyRivalTransferPenalty(next, p, aiTeamId)) rivalHit = true;
+                }
+                let fulfilled = false;
+                for (const p of aiPs) {
+                  if (checkManagerRequestFulfillment(next, p)) fulfilled = true;
+                }
+                const outStr = myPs.map((p) => p.name).join('·');
+                const inStr = aiPs.map((p) => p.name).join('·');
+                next.notifications.unshift({
+                  id: uid('n'),
+                  day: next.day,
+                  text: `패키지 트레이드 (${myPs.length}:${aiPs.length}): ${outStr} ↔ ${inStr}`,
+                  type: 'good',
+                });
+                commit(
+                  next,
+                  `트레이드(${myPs.length}:${aiPs.length}) 성사: ${inStr} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
+                );
               }}
               onToggleTradeBlock={(playerId) => {
                 const next = structuredClone(state);

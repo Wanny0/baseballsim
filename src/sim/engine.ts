@@ -2533,7 +2533,7 @@ export function getTeamFame(team: Team, players: Player[]): number {
 
 export function getEffectiveDefense(p: Player): { base: number; effective: number; kind: 'primary' | 'secondary' | 'out' } {
   const base = p.batter?.defense ?? 50;
-  if (p.isPitcher || !p.primaryPosition) return { base, effective: base, kind: 'primary' };
+  if (p.isPitcher || !p.primaryPosition || p.position === 'DH') return { base, effective: base, kind: 'primary' };
   if (p.position === p.primaryPosition) return { base, effective: base, kind: 'primary' };
   if (p.secondaryPositions?.includes(p.position as any)) {
     return { base, effective: Math.round(base * 0.88), kind: 'secondary' };
@@ -2838,6 +2838,18 @@ const MIN_POS_RECOMMENDED: Record<Position, number> = {
 
 export function getTeamPositionDepth(state: GameState, teamId: string): PositionDepthInfo[] {
   const teamPlayers = state.players.filter((p) => p.teamId === teamId);
+  const teamBatters = teamPlayers.filter((p) => !p.isPitcher);
+  const getBestDhCandidate = (playersList: Player[]): Player | undefined => {
+    const dedicated = playersList
+      .filter((p) => p.position === 'DH')
+      .sort((a, b) => a.rosterLevel - b.rosterLevel || b.overall - a.overall);
+    if (dedicated.length > 0) return dedicated[0];
+    const sorted = playersList
+      .filter((p) => !p.isPitcher)
+      .sort((a, b) => a.rosterLevel - b.rosterLevel || b.overall - a.overall);
+    return sorted[8] ?? sorted[0];
+  };
+
   return DEPTH_POSITIONS.map((position) => {
     const posPlayers = teamPlayers
       .filter((p) => p.position === position)
@@ -2846,23 +2858,42 @@ export function getTeamPositionDepth(state: GameState, teamId: string): Position
     const secondCount = posPlayers.filter((p) => p.rosterLevel === 2).length;
     const totalCount = posPlayers.length;
     const minRecommended = MIN_POS_RECOMMENDED[position];
-    const best = posPlayers[0];
+    const best = position === 'DH' ? getBestDhCandidate(teamBatters) : posPlayers[0];
     const bestOvr = best?.overall ?? 0;
     const bestPlayerName = best?.name ?? '-';
 
     let sumBest = 0;
     let countedTeams = 0;
     for (const t of state.teams) {
-      const tp = state.players.filter((p) => p.teamId === t.id && p.position === position);
-      if (tp.length > 0) {
-        sumBest += Math.max(...tp.map((p) => p.overall));
-        countedTeams += 1;
+      if (position === 'DH') {
+        const tb = state.players.filter((p) => p.teamId === t.id && !p.isPitcher);
+        const dhBest = getBestDhCandidate(tb);
+        if (dhBest) {
+          sumBest += dhBest.overall;
+          countedTeams += 1;
+        }
+      } else {
+        const tp = state.players.filter((p) => p.teamId === t.id && p.position === position);
+        if (tp.length > 0) {
+          sumBest += Math.max(...tp.map((p) => p.overall));
+          countedTeams += 1;
+        }
       }
     }
     const leagueAvgBestOvr = countedTeams > 0 ? Math.round((sumBest / countedTeams) * 10) / 10 : 58;
 
     let status: PositionDepthInfo['status'];
-    if (totalCount < minRecommended || (firstCount === 0 && position !== 'DH')) {
+    if (position === 'DH') {
+      if (teamBatters.length < 9) {
+        status = 'shortage';
+      } else if (bestOvr < leagueAvgBestOvr - 3) {
+        status = 'weak';
+      } else if (bestOvr >= leagueAvgBestOvr + 3) {
+        status = 'strong';
+      } else {
+        status = 'solid';
+      }
+    } else if (totalCount < minRecommended || firstCount === 0) {
       status = 'shortage';
     } else if (bestOvr < leagueAvgBestOvr - 3) {
       status = 'weak';
@@ -3161,4 +3192,129 @@ export function respondPlayerDemand(
   p.onTradeBlock = true;
   return `${p.name} 선수 설득 실패… 사기가 하락하고 트레이드 블록에 등록되었습니다.`;
 }
+
+export interface ScoutReportSummary {
+  ovrRange: string;
+  potRange: string;
+  accuracyPct: number;
+  archetype: string;
+  toolGrades: { label: string; grade: string; textClass: string }[];
+  statLine: string;
+  isEstimatedStat: boolean;
+}
+
+function gradeLetter(v: number): { g: string; cls: string } {
+  if (v >= 80) return { g: 'S', cls: 'text-amber-300' };
+  if (v >= 70) return { g: 'A', cls: 'text-emerald-300' };
+  if (v >= 60) return { g: 'B', cls: 'text-sky-300' };
+  if (v >= 50) return { g: 'C', cls: 'text-slate-300' };
+  return { g: 'D', cls: 'text-rose-300' };
+}
+
+export function getScoutReport(p: Player, scoutRating: number, scoutStyle?: string): ScoutReportSummary {
+  const effectiveRating = scoutStyle === 'proScout' ? scoutRating + 10 : scoutRating;
+  const accuracy = clamp((effectiveRating - 40) / 55, 0.15, 0.96);
+  const accuracyPct = Math.round(accuracy * 100);
+  const noiseOffset = (p.scoutNoise ?? 0) * 0.45 * (1 - accuracy);
+  const est = (val: number, salt: number) => {
+    const sign = ((p.scoutNoise ?? 0) + salt) % 2 === 0 ? 1 : -1;
+    return clamp(Math.round(val + noiseOffset * sign * 0.75), 25, 95);
+  };
+  const spread = Math.round((1 - accuracy) * 7);
+  const fmtGrade = (val: number, salt: number) => {
+    const center = est(val, salt);
+    const main = gradeLetter(center);
+    if (accuracy < 0.65 && spread >= 3) {
+      const hi = gradeLetter(clamp(center + spread, 25, 95)).g;
+      const lo = gradeLetter(clamp(center - spread, 25, 95)).g;
+      if (hi !== lo) {
+        return { grade: `${hi}~${lo}`, textClass: main.cls };
+      }
+    }
+    return { grade: main.g, textClass: main.cls };
+  };
+
+  let archetype = '밸런스형';
+  let toolGrades: { label: string; grade: string; textClass: string }[] = [];
+  let statLine = '';
+  let isEstimatedStat = false;
+
+  if (p.isPitcher && p.pitcher) {
+    const { stuff, control, breaking, stamina } = p.pitcher;
+    if (stuff >= control + 6 && stuff >= breaking + 4) archetype = '강속구형';
+    else if (control >= stuff + 5 && control >= breaking + 3) archetype = '제구형';
+    else if (breaking >= stuff + 4 && breaking >= control + 3) archetype = '변화구형';
+    else if (stamina >= 72 && p.position === 'SP') archetype = '이닝이터';
+    else archetype = '밸런스형';
+
+    toolGrades = [
+      { label: '구위', ...fmtGrade(stuff, 1) },
+      { label: '제구', ...fmtGrade(control, 2) },
+      { label: '변화', ...fmtGrade(breaking, 3) },
+      { label: '체력', ...fmtGrade(stamina, 4) },
+    ];
+
+    if (p.stats.games > 0 && p.stats.ipOuts > 0) {
+      const m = getPlayerPitchingMetrics(p.stats);
+      statLine = `${p.stats.wins}승 ${p.stats.losses}패${p.stats.saves > 0 ? ` ${p.stats.saves}세` : ''} · ERA ${m.era.toFixed(2)} · WHIP ${m.whip.toFixed(2)}`;
+      isEstimatedStat = false;
+    } else {
+      const estStuff = est(stuff, 1);
+      const estCtrl = est(control, 2);
+      const estBrk = est(breaking, 3);
+      const baseEra = clamp(6.6 - ((estStuff + estCtrl + estBrk) / 3 - 42) * 0.11, 2.2, 6.4);
+      const eraSpread = (1 - accuracy) * 0.65;
+      const loEra = clamp(baseEra - eraSpread, 1.9, 6.2).toFixed(2);
+      const hiEra = clamp(baseEra + eraSpread, 2.4, 7.0).toFixed(2);
+      const estWhip = clamp(1.75 - ((estStuff + estCtrl) / 2 - 42) * 0.02, 0.95, 1.75).toFixed(2);
+      statLine = `추정 ERA ${loEra}~${hiEra} · WHIP ~${estWhip}`;
+      isEstimatedStat = true;
+    }
+  } else if (p.batter) {
+    const { contact, power, eye, speed, defense } = p.batter;
+    if (power >= contact + 6 && power >= 64) archetype = '파워 거포';
+    else if ((contact + eye) / 2 >= power + 6 && eye >= 60) archetype = '교타·출루형';
+    else if (speed >= 72 && speed >= power + 6) archetype = '기동력형';
+    else if (defense >= 70 && defense >= power + 6) archetype = '수비형';
+    else archetype = '밸런스형';
+
+    toolGrades = [
+      { label: '컨택', ...fmtGrade(contact, 1) },
+      { label: '파워', ...fmtGrade(power, 2) },
+      { label: '선구', ...fmtGrade(eye, 3) },
+      { label: '주루', ...fmtGrade(speed, 4) },
+      { label: '수비', ...fmtGrade(defense, 5) },
+    ];
+
+    if (p.stats.games > 0 && p.stats.ab > 0) {
+      const m = getPlayerBattingMetrics(p.stats);
+      statLine = `타율 ${m.avg.toFixed(3)} · ${p.stats.hr}HR · OPS ${m.ops.toFixed(3)}`;
+      isEstimatedStat = false;
+    } else {
+      const estCon = est(contact, 1);
+      const estPow = est(power, 2);
+      const baseAvg = clamp(0.205 + (estCon - 40) * 0.0028, 0.195, 0.345);
+      const avgSpread = (1 - accuracy) * 0.024;
+      const loAvg = clamp(baseAvg - avgSpread, 0.185, 0.335).toFixed(3).replace(/^0/, '');
+      const hiAvg = clamp(baseAvg + avgSpread, 0.21, 0.365).toFixed(3).replace(/^0/, '');
+      const baseHr = clamp(Math.round((estPow - 38) * 0.85), 2, 42);
+      const hrSpread = Math.max(2, Math.round((1 - accuracy) * 7));
+      const loHr = Math.max(1, baseHr - hrSpread);
+      const hiHr = baseHr + hrSpread;
+      statLine = `추정 타율 ${loAvg}~${hiAvg} · ${loHr}~${hiHr}HR`;
+      isEstimatedStat = true;
+    }
+  }
+
+  return {
+    ovrRange: displayScoutOverall(p, scoutRating, scoutStyle),
+    potRange: displayScoutPotential(p, scoutRating, scoutStyle),
+    accuracyPct,
+    archetype,
+    toolGrades,
+    statLine,
+    isEstimatedStat,
+  };
+}
+
 

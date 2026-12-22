@@ -396,9 +396,16 @@ export function generateDraftPool(year: number, userProvince?: string): Player[]
 
 export function generateForeignPool(): Player[] {
   const pool: Player[] = [];
-  // 일반 외국인 14명 (선발 6, 불펜 2, 내야 3, 외야 3)
-  for (let i = 0; i < 14; i++) {
-    const pos: Position = i < 6 ? 'SP' : i < 8 ? 'RP' : i < 11 ? pick(['1B', '3B', 'SS', 'DH']) : pick(['LF', 'RF', 'CF']);
+  // 일반 외국인 16명 (선발 5, 불펜 2, 포수 1, 내야 전포지션 4, 외야 전포지션 3 + 유틸/거포 1)
+  const regPositions: Position[] = [
+    'SP', 'SP', 'SP', 'SP', 'SP',
+    'RP', 'RP',
+    'C',
+    '1B', '2B', '3B', 'SS',
+    'LF', 'CF', 'RF',
+    pick(['LF', 'CF', 'RF', '1B', '3B', 'DH']),
+  ];
+  for (const pos of regPositions) {
     pool.push(
       generatePlayer({
         teamId: null,
@@ -411,9 +418,14 @@ export function generateForeignPool(): Player[] {
       }),
     );
   }
-  // 아시아쿼터 6명 (선발 2, 불펜 2, 야수 2)
-  for (let i = 0; i < 6; i++) {
-    const pos: Position = i < 2 ? 'SP' : i < 4 ? 'RP' : pick(['2B', 'SS', '3B', 'CF', 'RF', 'C']);
+  // 아시아쿼터 7명 (선발 2, 불펜 2, 서로 다른 야수 3포지션)
+  const asiaBatterPool: Position[] = ['C', '2B', 'SS', '3B', 'LF', 'CF', 'RF'];
+  for (let i = asiaBatterPool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [asiaBatterPool[i], asiaBatterPool[j]] = [asiaBatterPool[j], asiaBatterPool[i]];
+  }
+  const asiaPositions: Position[] = ['SP', 'SP', 'RP', 'RP', asiaBatterPool[0], asiaBatterPool[1], asiaBatterPool[2]];
+  for (const pos of asiaPositions) {
     pool.push(
       generatePlayer({
         teamId: null,
@@ -713,11 +725,11 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
   const fallbackBatters = allTeamPlayers.filter((p) => !p.isPitcher);
   const bPool = batterPool.length >= 9 ? batterPool : fallbackBatters;
 
-  // Assign 1 unique batter per position (C, 1B, 2B, 3B, SS, LF, CF, RF, DH) — NO DUPLICATES!
-  const requiredPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+  // Assign 8 defensive positions first in scarcity order, choosing stronger secondary-position batters over weak primaries
+  const defensivePositions: BatterPosition[] = ['C', 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF'];
   const usedIds = new Set<string>();
   const assigned: Player[] = [];
-  for (const reqPos of requiredPositions) {
+  for (const reqPos of defensivePositions) {
     const primaryMatch = bPool
       .filter((p) => !usedIds.has(p.id) && (p.primaryPosition ?? p.position) === reqPos)
       .sort((a, b) => b.overall - a.overall)[0];
@@ -727,11 +739,40 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
     const fallbackMatch = bPool
       .filter((p) => !usedIds.has(p.id))
       .sort((a, b) => b.overall - a.overall)[0];
-    const chosen = primaryMatch ?? secondaryMatch ?? fallbackMatch;
+
+    const primaryScore = primaryMatch ? primaryMatch.overall : -Infinity;
+    const secondaryPenalty = reqPos === 'C' || reqPos === 'SS' ? 3.5 : 2.0;
+    const secondaryScore = secondaryMatch ? secondaryMatch.overall - secondaryPenalty : -Infinity;
+
+    let chosen: Player | undefined;
+    if (primaryMatch && secondaryMatch) {
+      chosen = secondaryScore > primaryScore ? secondaryMatch : primaryMatch;
+    } else {
+      chosen = primaryMatch ?? secondaryMatch ?? fallbackMatch;
+    }
     if (chosen) {
       usedIds.add(chosen.id);
       chosen.position = reqPos;
       assigned.push(chosen);
+    }
+  }
+
+  // Assign DH last from ANY remaining unused batter by highest offensive score
+  const offScore = (p: Player) =>
+    p.batter ? p.batter.contact * 0.35 + p.batter.power * 0.4 + p.batter.eye * 0.25 : p.overall;
+  const dhCandidate = bPool
+    .filter((p) => !usedIds.has(p.id))
+    .sort((a, b) => offScore(b) - offScore(a))[0];
+  if (dhCandidate) {
+    usedIds.add(dhCandidate.id);
+    dhCandidate.position = 'DH';
+    assigned.push(dhCandidate);
+  }
+
+  // Restore unused bench batters to their natural primaryPosition
+  for (const p of allTeamPlayers) {
+    if (!p.isPitcher && !usedIds.has(p.id) && p.primaryPosition) {
+      p.position = p.primaryPosition;
     }
   }
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
+import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 
 interface Props {
@@ -121,6 +121,28 @@ export const PlayerModal: React.FC<Props> = ({
             <b className={player.fatigue > 70 ? 'text-rose-400' : 'text-slate-200'}>{Math.round(player.fatigue)}%</b>
           </div>
         </section>
+
+        {!isUserPlayer && (() => {
+          const sr = getScoutReport(player, scoutRating, scoutStyle);
+          return (
+            <section className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-2.5 text-[11px] space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-sky-300">
+                  스카우트 리포트 · {sr.archetype}
+                </span>
+                <span className="text-[10px] text-sky-200/80">
+                  신뢰도 {sr.accuracyPct}% · OVR {sr.ovrRange}
+                </span>
+              </div>
+              <div className="text-[10px] text-slate-200 flex items-center justify-between gap-2 flex-wrap">
+                <span>{sr.isEstimatedStat ? '📊 ' : '📈 '}{sr.statLine}</span>
+                {!player.isPitcher && player.secondaryPositions && player.secondaryPositions.length > 0 && (
+                  <span className="text-slate-400">부포지션: {player.secondaryPositions.join('/')}</span>
+                )}
+              </div>
+            </section>
+          );
+        })()}
 
         {/* Ratings: Radar + Bars + Grades + Aging Curve */}
         <section className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-3">

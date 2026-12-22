@@ -8,6 +8,7 @@ import {
   getPlayerTeamPreference,
   getRegionName,
   getScoutRecommendationScore,
+  getScoutReport,
   getTeamPositionDepth,
   isSameProvince,
 } from '../sim/engine';
@@ -116,6 +117,31 @@ export const MarketTab: React.FC<Props> = ({
       )}
     </div>
   );
+  const renderScoutBrief = (p: Player) => {
+    const sr = getScoutReport(p, scoutRating, scoutStyle);
+    return (
+      <div className="mt-1 space-y-0.5">
+        <div className="flex items-center gap-1 flex-wrap text-[9px]">
+          <span className="px-1 py-0.2 rounded bg-sky-500/15 border border-sky-500/25 text-sky-300 font-bold">
+            {sr.archetype}
+          </span>
+          {!p.isPitcher && p.secondaryPositions && p.secondaryPositions.length > 0 && (
+            <span className="px-1 py-0.2 rounded bg-slate-800 text-slate-300">
+              부: {p.secondaryPositions.join('/')}
+            </span>
+          )}
+          <span className="text-slate-400">{sr.statLine}</span>
+        </div>
+        <div className="flex items-center gap-1 flex-wrap text-[9px]">
+          {sr.toolGrades.slice(0, 4).map((t) => (
+            <span key={t.label} className="text-slate-400">
+              {t.label} <b className={t.textClass}>{t.grade}</b>
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  };
   const matchPosFilter = (p: Player, pos: 'all' | 'P' | 'C' | 'IF' | 'OF') => {
     if (pos === 'all') return true;
     if (pos === 'P') return p.isPitcher;
@@ -294,6 +320,7 @@ export const MarketTab: React.FC<Props> = ({
                       <div className="text-[10px] text-slate-400">
                         OVR {aiP.overall} · {aiP.salary}억 · 할인가치 <b className={accepted ? 'text-emerald-300' : 'text-rose-300'}>{aiVal}</b>
                       </div>
+                      {renderScoutBrief(aiP)}
                     </button>
                     <div className="flex items-center gap-1 shrink-0">
                       {mySel && (
@@ -656,6 +683,7 @@ export const MarketTab: React.FC<Props> = ({
                       <div className="text-[10px] text-slate-400 mt-1">
                         스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 요구 연봉 <b className="text-emerald-300">{finalSal}억</b>
                       </div>
+                      {renderScoutBrief(p)}
                     </button>
                     <button
                       disabled={slotFull}
@@ -983,6 +1011,7 @@ export const MarketTab: React.FC<Props> = ({
                         <div className="text-[10px] text-slate-400">
                           OVR {aiP.overall} · {aiP.salary}억 · 가치 <b className="text-amber-300">{aiVal}</b>
                         </div>
+                        {renderScoutBrief(aiP)}
                       </button>
                       <div className="flex items-center gap-1 shrink-0">
                         {primaryLeft && (

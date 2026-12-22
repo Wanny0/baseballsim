@@ -24,6 +24,9 @@ interface Props {
   onRetirePlayer: (playerId: string) => void;
   onToggleForcedStarter: (playerId: string) => void;
   onExtendContract: (playerId: string) => void;
+  onBulkExtend: (playerIds: string[]) => void;
+  onBulkRetire: (playerIds: string[]) => void;
+  onBulkRelease: (playerIds: string[]) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -78,6 +81,28 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', sc
   return `OVR ${p.overall}`;
 }
 
+function renderQuickStatus(p: Player) {
+  const cond = Math.round(p.condition ?? 70);
+  const fat = Math.round(p.fatigue);
+  const condLabel = cond >= 80 ? '최상' : cond >= 65 ? '좋음' : cond >= 45 ? '보통' : '저조';
+  const condCls =
+    cond >= 80
+      ? 'bg-emerald-500/20 text-emerald-300'
+      : cond >= 65
+      ? 'bg-sky-500/20 text-sky-300'
+      : cond >= 45
+      ? 'bg-slate-800 text-slate-300'
+      : 'bg-rose-500/20 text-rose-300';
+  const fatCls = fat >= 75 ? 'text-rose-300' : fat >= 50 ? 'text-amber-300' : 'text-slate-400';
+  return (
+    <>
+      <span className="text-[10px] font-normal text-slate-400">({p.age}세)</span>
+      <span className={`text-[9px] px-1 rounded ${condCls}`}>{condLabel}</span>
+      <span className={`text-[9px] font-normal ${fatCls}`}>피로{fat}%</span>
+    </>
+  );
+}
+
 export const RosterTab: React.FC<Props> = ({
   state,
   userTeam,
@@ -98,6 +123,9 @@ export const RosterTab: React.FC<Props> = ({
   onRetirePlayer,
   onToggleForcedStarter,
   onExtendContract,
+  onBulkExtend,
+  onBulkRetire,
+  onBulkRelease,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -110,6 +138,8 @@ export const RosterTab: React.FC<Props> = ({
   const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2>('all');
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age'>('default');
+  const [contractMode, setContractMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   const myPlayers = state.players.filter((p) => p.teamId === userTeam.id);
@@ -342,11 +372,90 @@ export const RosterTab: React.FC<Props> = ({
               <option value="salary">연봉순</option>
               <option value="age">나이순</option>
             </select>
+            <button
+              onClick={() => {
+                setContractMode((v) => !v);
+                setSelectedIds([]);
+              }}
+              className={`px-2 py-1 rounded-lg text-[10px] font-bold border shrink-0 ${
+                contractMode ? 'bg-amber-500 text-slate-950 border-amber-400' : 'bg-slate-900 border-slate-700 text-amber-300'
+              }`}
+            >
+              계약관리
+            </button>
           </div>
 
-          {filteredAll.map((p) => (
-            <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2 space-y-1.5 text-xs">
+          {contractMode && (
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-amber-300">일괄 계약관리 ({selectedIds.length}명 선택)</span>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => setSelectedIds(filteredAll.map((x) => x.id))}
+                    className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px]"
+                  >
+                    전체선택
+                  </button>
+                  <button
+                    onClick={() => setSelectedIds([])}
+                    className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 text-[10px]"
+                  >
+                    해제
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  disabled={selectedIds.length === 0}
+                  onClick={() => {
+                    onBulkExtend(selectedIds);
+                    setSelectedIds([]);
+                  }}
+                  className="py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-bold disabled:opacity-40"
+                >
+                  일괄 연장
+                </button>
+                <button
+                  disabled={selectedIds.length === 0}
+                  onClick={() => {
+                    onBulkRetire(selectedIds);
+                    setSelectedIds([]);
+                  }}
+                  className="py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-300 text-[10px] font-bold disabled:opacity-40"
+                >
+                  일괄 은퇴요청
+                </button>
+                <button
+                  disabled={selectedIds.length === 0}
+                  onClick={() => {
+                    if (window.confirm(`선택한 ${selectedIds.length}명을 일괄 방출할까요? 올해 잔여 연봉이 지급됩니다.`)) {
+                      onBulkRelease(selectedIds);
+                      setSelectedIds([]);
+                    }
+                  }}
+                  className="py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-bold disabled:opacity-40"
+                >
+                  일괄 방출
+                </button>
+              </div>
+            </div>
+          )}
+
+          {filteredAll.map((p) => {
+            const checked = selectedIds.includes(p.id);
+            return (
+            <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 space-y-1.5 text-xs ${checked ? 'border-amber-400/60' : 'border-slate-800'}`}>
               <div className="flex items-center justify-between gap-1.5">
+                {contractMode && (
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setSelectedIds((prev) => (e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)))
+                    }
+                    className="w-4 h-4 accent-amber-400 shrink-0"
+                  />
+                )}
                 <button onClick={() => onToggleFavorite(p.id)} className={`p-1 ${p.favorite ? 'text-amber-300' : 'text-slate-600'}`}>
                   <Star className={`w-3.5 h-3.5 ${p.favorite ? 'fill-current' : ''}`} />
                 </button>
@@ -398,7 +507,8 @@ export const RosterTab: React.FC<Props> = ({
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </section>
       )}
 
@@ -446,15 +556,16 @@ export const RosterTab: React.FC<Props> = ({
                     </span>
                   )}
                   <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
-                    <div className="font-bold truncate flex items-center gap-1">
+                    <div className="font-bold flex items-center gap-1 flex-wrap">
                       {p.favorite && <Star className="w-3 h-3 text-amber-300 fill-current shrink-0" />}
-                      {p.name}
+                      <span>{p.name}</span>
+                      {renderQuickStatus(p)}
                       {dupCount > 1 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">중복</span>}
                       {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                       {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                       {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                     </div>
-                    <div className="text-[10px] text-slate-400 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
+                    <div className="text-[10px] text-slate-400 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                   </button>
                 </div>
               );
@@ -466,12 +577,13 @@ export const RosterTab: React.FC<Props> = ({
             {benchBatters.map((p) => (
               <div key={p.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs">
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
-                  <div className="font-bold truncate flex items-center gap-1">
+                  <div className="font-bold flex items-center gap-1 flex-wrap">
                     <span className="text-[9px] px-1 py-0.5 rounded bg-slate-800">{p.rosterLevel}군</span>
                     <span className="text-[10px] px-1 rounded bg-slate-800">{p.position}</span>
-                    {p.name}
+                    <span>{p.name}</span>
+                    {renderQuickStatus(p)}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 <div className="flex gap-1 shrink-0">
                   {state.options?.allowManualLineup && (
@@ -522,14 +634,15 @@ export const RosterTab: React.FC<Props> = ({
                   <span className="w-5 text-center text-[11px] font-black text-sky-400 shrink-0">{idx + 1}</span>
                 )}
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
-                  <div className="font-bold truncate flex items-center gap-1">
+                  <div className="font-bold flex items-center gap-1 flex-wrap">
                     {p.favorite && <Star className="w-3 h-3 text-amber-300 fill-current shrink-0" />}
                     <span className="text-[10px] px-1 rounded bg-sky-500/20 text-sky-300">선발</span>
-                    {p.name}
+                    <span>{p.name}</span>
+                    {renderQuickStatus(p)}
                     {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                     {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 {state.options?.allowManualLineup && (
                   <select
@@ -550,11 +663,12 @@ export const RosterTab: React.FC<Props> = ({
           {closerPlayer ? (
             <div className="bg-slate-900 border border-rose-500/30 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
               <button className="text-left flex-1 min-w-0" onClick={() => setSelectedPlayerId(closerPlayer.id)}>
-                <div className="font-bold flex items-center gap-1.5">
+                <div className="font-bold flex items-center gap-1.5 flex-wrap">
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">마무리</span>
-                  {closerPlayer.name}
+                  <span>{closerPlayer.name}</span>
+                  {renderQuickStatus(closerPlayer)}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(closerPlayer, viewMode, scoutRating, scoutStyle)}</div>
+                <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(closerPlayer, viewMode, scoutRating, scoutStyle)}</div>
               </button>
               {state.options?.allowManualLineup && (
                 <select
@@ -577,11 +691,12 @@ export const RosterTab: React.FC<Props> = ({
             {bullpenPitchers.map((p) => (
               <div key={p.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs">
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
-                  <div className="font-bold truncate flex items-center gap-1">
+                  <div className="font-bold flex items-center gap-1 flex-wrap">
                     <span className="text-[9px] px-1 py-0.5 rounded bg-slate-800">{p.rosterLevel}군</span>
-                    {p.name}
+                    <span>{p.name}</span>
+                    {renderQuickStatus(p)}
                   </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5 truncate">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
+                  <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
                   {state.options?.allowManualLineup && (

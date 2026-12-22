@@ -1834,6 +1834,41 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
   }
 }
 
+export function getTeamPowerRatings(
+  state: GameState,
+  team: Team,
+): { overall: number; batting: number; pitching: number; defense: number; speed: number; coaching: number } {
+  const tp = state.players.filter((p) => p.teamId === team.id);
+  const firstBats = tp.filter((p) => !p.isPitcher && p.rosterLevel === 1);
+  const bats = firstBats.length >= 9 ? firstBats : tp.filter((p) => !p.isPitcher);
+  const firstPits = tp.filter((p) => p.isPitcher && p.rosterLevel === 1);
+  const pits = firstPits.length >= 5 ? firstPits : tp.filter((p) => p.isPitcher);
+
+  const batting =
+    bats.length > 0
+      ? Math.round(
+          bats.reduce((s, p) => {
+            const b = p.batter!;
+            return s + (b.contact * 0.4 + b.power * 0.35 + b.eye * 0.25);
+          }, 0) / bats.length,
+        )
+      : 50;
+  const defense =
+    bats.length > 0
+      ? Math.round(bats.reduce((s, p) => s + getEffectiveDefense(p).effective, 0) / bats.length)
+      : 50;
+  const speed =
+    bats.length > 0 ? Math.round(bats.reduce((s, p) => s + (p.batter?.speed ?? 50), 0) / bats.length) : 50;
+  const pitching =
+    pits.length > 0 ? Math.round(pits.reduce((s, p) => s + p.overall, 0) / pits.length) : 50;
+  const coaching =
+    team.coaches.length > 0
+      ? Math.round(team.coaches.reduce((s, c) => s + c.rating, 0) / team.coaches.length)
+      : 55;
+  const overall = Math.round(batting * 0.34 + pitching * 0.36 + defense * 0.14 + speed * 0.06 + coaching * 0.1);
+  return { overall, batting, pitching, defense, speed, coaching };
+}
+
 export interface IncomeForecastRow {
   label: string;
   year: number;

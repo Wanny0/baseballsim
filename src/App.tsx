@@ -498,6 +498,47 @@ export default function App() {
                 p.morale = clamp(p.morale + 8, 15, 99);
                 commit(next, `${p.name} 계약 ${addYears}년 연장! (연 ${newSal}억 · 잔여 ${p.contractYears}년)`);
               }}
+              onBulkExtend={(playerIds) => {
+                const next = structuredClone(state);
+                let cnt = 0;
+                for (const id of playerIds) {
+                  const p = next.players.find((x) => x.id === id);
+                  if (!p) continue;
+                  const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
+                  const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
+                  p.salary = Math.round(baseSal * loyalDisc * 10) / 10;
+                  p.contractYears += p.isForeign ? 1 : 2;
+                  p.morale = clamp(p.morale + 8, 15, 99);
+                  cnt += 1;
+                }
+                commit(next, `${cnt}명 일괄 계약 연장 완료!`);
+              }}
+              onBulkRetire={(playerIds) => {
+                const next = structuredClone(state);
+                let accepted = 0;
+                let refused = 0;
+                for (const id of playerIds) {
+                  const res = proposeRetirement(next, id);
+                  if (res.accepted) accepted += 1;
+                  else refused += 1;
+                }
+                commit(next, `일괄 은퇴 요청: 수락 ${accepted}명 · 거절 ${refused}명`);
+              }}
+              onBulkRelease={(playerIds) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const idSet = new Set(playerIds);
+                let deadSum = 0;
+                for (const p of next.players) {
+                  if (idSet.has(p.id)) deadSum += p.salary;
+                }
+                deadSum = Math.round(deadSum * 10) / 10;
+                t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + deadSum) * 10) / 10;
+                t.finances.cash = Math.round((t.finances.cash - deadSum) * 10) / 10;
+                next.players = next.players.filter((p) => !idSet.has(p.id));
+                autoSetLineupAndRotation(t, next.players);
+                commit(next, `${playerIds.length}명 일괄 방출 (연봉 ${deadSum}억 지급)`);
+              }}
             />
           )}
 

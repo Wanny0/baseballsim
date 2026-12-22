@@ -42,9 +42,16 @@ export const MarketTab: React.FC<Props> = ({
     state.phase === 'offseason' && state.draftPool.length > 0 ? 'draft' : 'block',
   );
   const [selectedMyId, setSelectedMyId] = useState<string>('');
-  const [targetTeamId, setTargetTeamId] = useState<string>(state.teams.find((t) => !t.isUser)?.id ?? '');
+  const [targetTeamId, setTargetTeamId] = useState<string>('ALL');
   const [draftFilter, setDraftFilter] = useState<'all' | 'local' | 'P' | 'B'>('all');
   const [foreignFilter, setForeignFilter] = useState<'all' | 'reg' | 'asia' | 'P' | 'B'>('all');
+  const [faSearch, setFaSearch] = useState('');
+  const [faPos, setFaPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
+  const [faMinOvr, setFaMinOvr] = useState<number>(0);
+  const [trSearch, setTrSearch] = useState('');
+  const [trPos, setTrPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
+  const [trMinOvr, setTrMinOvr] = useState<number>(0);
+  const [trMaxAge, setTrMaxAge] = useState<number>(99);
 
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -57,8 +64,20 @@ export const MarketTab: React.FC<Props> = ({
   const leagueBlock = state.players
     .filter((p) => p.teamId && p.teamId !== userTeam.id && p.onTradeBlock)
     .sort((a, b) => b.overall - a.overall);
-  const targetTeam = state.teams.find((t) => t.id === targetTeamId);
-  const targetPlayers = state.players.filter((p) => p.teamId === targetTeamId).sort((a, b) => b.overall - a.overall);
+  const targetTeam = targetTeamId === 'ALL' ? undefined : state.teams.find((t) => t.id === targetTeamId);
+  const matchPosFilter = (p: Player, pos: 'all' | 'P' | 'C' | 'IF' | 'OF') => {
+    if (pos === 'all') return true;
+    if (pos === 'P') return p.isPitcher;
+    if (pos === 'C') return p.position === 'C';
+    if (pos === 'IF') return ['1B', '2B', '3B', 'SS', 'DH'].includes(p.position);
+    return ['LF', 'CF', 'RF'].includes(p.position);
+  };
+  const targetPlayers = state.players
+    .filter((p) => (targetTeamId === 'ALL' ? Boolean(p.teamId && p.teamId !== userTeam.id) : p.teamId === targetTeamId))
+    .filter((p) => matchPosFilter(p, trPos))
+    .filter((p) => p.overall >= trMinOvr && p.age <= trMaxAge)
+    .filter((p) => !trSearch.trim() || p.name.includes(trSearch.trim()))
+    .sort((a, b) => b.overall - a.overall);
   const mySel = myPlayers.find((p) => p.id === selectedMyId) ?? myPlayers[0];
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const incoming = state.incomingOffers ?? [];
@@ -340,7 +359,51 @@ export const MarketTab: React.FC<Props> = ({
               현재 영입 가능한 FA 선수가 없습니다. (오프시즌에 갱신)
             </div>
           ) : (
-            state.faPool.map((p) => {
+            <>
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-2 space-y-1.5">
+                <div className="flex gap-1.5">
+                  <input
+                    value={faSearch}
+                    onChange={(e) => setFaSearch(e.target.value)}
+                    placeholder="FA 선수 이름 검색..."
+                    className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px]"
+                  />
+                  <select
+                    value={faMinOvr}
+                    onChange={(e) => setFaMinOvr(Number(e.target.value))}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[10px]"
+                  >
+                    <option value={0}>OVR 전체</option>
+                    <option value={55}>OVR 55+</option>
+                    <option value={60}>OVR 60+</option>
+                    <option value={65}>OVR 65+</option>
+                  </select>
+                </div>
+                <div className="flex gap-1">
+                  {[
+                    { id: 'all', l: '전체' },
+                    { id: 'P', l: '투수' },
+                    { id: 'C', l: '포수' },
+                    { id: 'IF', l: '내야' },
+                    { id: 'OF', l: '외야' },
+                  ].map((pf) => (
+                    <button
+                      key={pf.id}
+                      onClick={() => setFaPos(pf.id as typeof faPos)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        faPos === pf.id ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {pf.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {state.faPool
+                .filter((p) => matchPosFilter(p, faPos))
+                .filter((p) => p.overall >= faMinOvr)
+                .filter((p) => !faSearch.trim() || p.name.includes(faSearch.trim()))
+                .map((p) => {
               const aiBidder = p.aiBidTeamId ? teamById.get(p.aiBidTeamId) : undefined;
               const minBid = p.aiBidSalary ? Math.round((p.aiBidSalary + 0.4) * 10) / 10 : p.salary;
               const loyalDiscount = p.loyaltyTeamId === userTeam.id && p.personality.loyalty >= 65 ? 0.9 : 1;
@@ -380,7 +443,8 @@ export const MarketTab: React.FC<Props> = ({
                   </div>
                 </div>
               );
-            })
+            })}
+            </>
           )}
         </section>
       )}
@@ -512,12 +576,13 @@ export const MarketTab: React.FC<Props> = ({
                   </div>
                 )}
 
-                <label className="text-[11px] text-slate-400 block pt-2">상대 구단 선택</label>
+                <label className="text-[11px] text-slate-400 block pt-2">상대 구단 · 조건 검색</label>
                 <select
                   value={targetTeamId}
                   onChange={(e) => setTargetTeamId(e.target.value)}
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
                 >
+                  <option value="ALL">전체 타구단 검색 ({targetPlayers.length}명)</option>
                   {state.teams
                     .filter((t) => !t.isUser)
                     .map((t) => (
@@ -526,17 +591,67 @@ export const MarketTab: React.FC<Props> = ({
                       </option>
                     ))}
                 </select>
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  <input
+                    value={trSearch}
+                    onChange={(e) => setTrSearch(e.target.value)}
+                    placeholder="이름 검색..."
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px]"
+                  />
+                  <select
+                    value={trMinOvr}
+                    onChange={(e) => setTrMinOvr(Number(e.target.value))}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px]"
+                  >
+                    <option value={0}>OVR 전체</option>
+                    <option value={50}>OVR 50+</option>
+                    <option value={55}>OVR 55+</option>
+                    <option value={60}>OVR 60+</option>
+                    <option value={65}>OVR 65+</option>
+                  </select>
+                  <select
+                    value={trMaxAge}
+                    onChange={(e) => setTrMaxAge(Number(e.target.value))}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px]"
+                  >
+                    <option value={99}>나이 전체</option>
+                    <option value={25}>25세 이하</option>
+                    <option value={28}>28세 이하</option>
+                    <option value={32}>32세 이하</option>
+                  </select>
+                </div>
+                <div className="flex gap-1">
+                  {[
+                    { id: 'all', l: '전체' },
+                    { id: 'P', l: '투수' },
+                    { id: 'C', l: '포수' },
+                    { id: 'IF', l: '내야' },
+                    { id: 'OF', l: '외야' },
+                  ].map((pf) => (
+                    <button
+                      key={pf.id}
+                      onClick={() => setTrPos(pf.id as typeof trPos)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        trPos === pf.id ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {pf.l}
+                    </button>
+                  ))}
+                </div>
               </section>
 
               <section className="space-y-1.5">
-                {targetPlayers.slice(0, 12).map((aiP) => {
-                  const myVal = mySel ? calcTradeValue(mySel, targetTeam?.aiMode ?? 'balanced') : 0;
-                  const aiVal = calcTradeValue(aiP, targetTeam?.aiMode ?? 'balanced');
+                {targetPlayers.slice(0, 25).map((aiP) => {
+                  const aiOwner = teamById.get(aiP.teamId ?? '');
+                  const myVal = mySel ? calcTradeValue(mySel, aiOwner?.aiMode ?? 'balanced') : 0;
+                  const aiVal = calcTradeValue(aiP, aiOwner?.aiMode ?? 'balanced');
                   const accepted = myVal >= aiVal * 0.94;
                   return (
                     <div key={aiP.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
                       <div>
                         <div className="font-bold">
+                          <span className="text-[10px] text-sky-300 mr-1">{aiOwner?.branding.shortName}</span>
                           [{aiP.position}] {aiP.name} ({aiP.age}세)
                           {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                         </div>
@@ -546,7 +661,7 @@ export const MarketTab: React.FC<Props> = ({
                       </div>
                       <button
                         disabled={!accepted || !mySel}
-                        onClick={() => mySel && onTrade(mySel.id, targetTeamId, aiP.id)}
+                        onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
                         className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
                           accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
                         }`}

@@ -725,39 +725,61 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
   const fallbackBatters = allTeamPlayers.filter((p) => !p.isPitcher);
   const bPool = batterPool.length >= 9 ? batterPool : fallbackBatters;
 
-  // Assign 8 defensive positions first in scarcity order, choosing stronger secondary-position batters over weak primaries
+  // 4-pass defensive assignment: keep primary-position players at their natural positions
+  // (avoiding swaps like 2B ↔ 3B), and only promote unused bench players to upgrade clearly weak slots.
   const defensivePositions: BatterPosition[] = ['C', 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF'];
+  const slotPlayer = new Map<BatterPosition, Player>();
   const usedIds = new Set<string>();
-  const assigned: Player[] = [];
+
+  // Pass 1: Primary positions first
   for (const reqPos of defensivePositions) {
     const primaryMatch = bPool
       .filter((p) => !usedIds.has(p.id) && (p.primaryPosition ?? p.position) === reqPos)
       .sort((a, b) => b.overall - a.overall)[0];
+    if (primaryMatch) {
+      slotPlayer.set(reqPos, primaryMatch);
+      usedIds.add(primaryMatch.id);
+    }
+  }
+
+  // Pass 2: Fill empty defensive positions
+  for (const reqPos of defensivePositions) {
+    if (slotPlayer.has(reqPos)) continue;
     const secondaryMatch = bPool
       .filter((p) => !usedIds.has(p.id) && p.secondaryPositions?.includes(reqPos))
       .sort((a, b) => b.overall - a.overall)[0];
     const fallbackMatch = bPool
       .filter((p) => !usedIds.has(p.id))
       .sort((a, b) => b.overall - a.overall)[0];
-
-    const primaryScore = primaryMatch ? primaryMatch.overall : -Infinity;
-    const secondaryPenalty = reqPos === 'C' || reqPos === 'SS' ? 3.5 : 2.0;
-    const secondaryScore = secondaryMatch ? secondaryMatch.overall - secondaryPenalty : -Infinity;
-
-    let chosen: Player | undefined;
-    if (primaryMatch && secondaryMatch) {
-      chosen = secondaryScore > primaryScore ? secondaryMatch : primaryMatch;
-    } else {
-      chosen = primaryMatch ?? secondaryMatch ?? fallbackMatch;
-    }
+    const chosen = secondaryMatch ?? fallbackMatch;
     if (chosen) {
+      slotPlayer.set(reqPos, chosen);
       usedIds.add(chosen.id);
-      chosen.position = reqPos;
-      assigned.push(chosen);
     }
   }
 
-  // Assign DH last from ANY remaining unused batter by highest offensive score
+  // Pass 3: Upgrade weak primary starters ONLY from unused bench players with secondary position
+  for (const reqPos of defensivePositions) {
+    const cur = slotPlayer.get(reqPos);
+    if (!cur) continue;
+    const cand = bPool
+      .filter((p) => !usedIds.has(p.id) && p.secondaryPositions?.includes(reqPos))
+      .sort((a, b) => b.overall - a.overall)[0];
+    const penalty = reqPos === 'C' || reqPos === 'SS' ? 5 : 3.5;
+    if (cand && cand.overall - penalty > cur.overall) {
+      slotPlayer.set(reqPos, cand);
+      usedIds.add(cand.id);
+      usedIds.delete(cur.id);
+    }
+  }
+
+  // Pass 4: Finalize defensive positions, assign DH from remaining batters, and restore bench positions
+  const assigned: Player[] = [];
+  for (const [reqPos, p] of slotPlayer.entries()) {
+    p.position = reqPos;
+    assigned.push(p);
+  }
+
   const offScore = (p: Player) =>
     p.batter ? p.batter.contact * 0.35 + p.batter.power * 0.4 + p.batter.eye * 0.25 : p.overall;
   const dhCandidate = bPool
@@ -769,7 +791,6 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
     assigned.push(dhCandidate);
   }
 
-  // Restore unused bench batters to their natural primaryPosition
   for (const p of allTeamPlayers) {
     if (!p.isPitcher && !usedIds.has(p.id) && p.primaryPosition) {
       p.position = p.primaryPosition;

@@ -1,4 +1,4 @@
-﻿import {
+import {
   GameLogSummary,
   GameState,
   MediaArticle,
@@ -28,6 +28,82 @@ import {
   randInt,
   uid,
 } from './generator';
+
+export const LUXURY_TAX_RATE = 0.4;
+
+export function sanitizeGameState(state: GameState): GameState {
+  // 1. Deduplicate state.players by id, preferring an entry with teamId !== null
+  const playerMap = new Map<string, Player>();
+  for (const p of state.players) {
+    const existing = playerMap.get(p.id);
+    if (!existing) {
+      playerMap.set(p.id, p);
+    } else if (existing.teamId === null && p.teamId !== null) {
+      playerMap.set(p.id, p);
+    }
+  }
+
+  const rosteredPlayers: Player[] = [];
+  const strayFAs: Player[] = [];
+  for (const p of playerMap.values()) {
+    if (p.teamId === null) {
+      strayFAs.push(p);
+    } else {
+      rosteredPlayers.push(p);
+    }
+  }
+  state.players = rosteredPlayers;
+  const activeIds = new Set(rosteredPlayers.map((p) => p.id));
+
+  // 2. Deduplicate pools and strip any player already rostered in state.players
+  const dedupePool = (pool: Player[]): Player[] => {
+    const seen = new Set<string>();
+    const out: Player[] = [];
+    for (const p of pool) {
+      if (activeIds.has(p.id) || seen.has(p.id)) continue;
+      seen.add(p.id);
+      out.push(p);
+    }
+    return out;
+  };
+  state.faPool = dedupePool([...(state.faPool ?? []), ...strayFAs]);
+  state.draftPool = dedupePool(state.draftPool ?? []);
+  state.foreignPool = dedupePool(state.foreignPool ?? []);
+
+  // 3. Migrate salaryCap floor for existing saves
+  const seasonsPlayed = state.archives?.length ?? 0;
+  const minCap = clamp(165 + seasonsPlayed * 5, 165, 350);
+  if (!state.salaryCap || state.salaryCap < minCap) {
+    state.salaryCap = minCap;
+  }
+
+  // 4. Refresh unmigrated sponsor offers without touching active contracts
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (userTeam) {
+    const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
+    if (state.offers?.namingOffers?.some((o) => o.unlocked === undefined)) {
+      state.offers = generateSponsorOffers(userTeam, userRegion, seasonsPlayed);
+    }
+
+    // 5. Re-run lineup/rotation if missing or duplicate IDs exist
+    const myIds = new Set(state.players.filter((p) => p.teamId === userTeam.id).map((p) => p.id));
+    if (userTeam.forcedStarterIds) {
+      userTeam.forcedStarterIds = userTeam.forcedStarterIds.filter((id) => myIds.has(id));
+    }
+    const lineup = userTeam.lineupIds ?? [];
+    const rotation = userTeam.rotationIds ?? [];
+    const hasInvalidLineup =
+      lineup.some((id) => !myIds.has(id)) || new Set(lineup).size !== lineup.length;
+    const hasInvalidRotation =
+      rotation.some((id) => !myIds.has(id)) || new Set(rotation).size !== rotation.length;
+    const hasInvalidCloser = Boolean(userTeam.closerId && !myIds.has(userTeam.closerId));
+    if (hasInvalidLineup || hasInvalidRotation || hasInvalidCloser) {
+      autoSetLineupAndRotation(userTeam, state.players);
+    }
+  }
+
+  return state;
+}
 
 export function getEffectiveStrategy(team: Team): { strategy: Strategy; synergy: number } {
   const manager = team.coaches.find((c) => c.role === 'manager');
@@ -1269,7 +1345,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           : 0
         : 0;
     const sponsorIncome =
-      t.namingSponsor.annualSupport * 0.65 +
+      t.namingSponsor.annualSupport +
       namingBonus +
       (t.stadiumDeal ? t.stadiumDeal.annualFee : 0) +
       stadiumBonus +
@@ -1288,7 +1364,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       t.facilities.trainingLevel * 4.5 +
       t.facilities.farmLevel * 3.5 +
       bizUpkeep;
-    const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * 0.6 : 0;
+    const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * LUXURY_TAX_RATE : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
     const bizIncome = Math.round((t.finances.businessIncome ?? 0) * 10) / 10;
 
@@ -1310,7 +1386,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       bizIncome +
       postseasonIncome -
       (payroll + coachExp + upkeep + luxuryTax + deadCap);
-    t.finances.cash = Math.round(clamp(t.finances.cash + net, -30, 800) * 10) / 10;
+    // deadCap was already deducted from cash immediately upon release/cancellation
+    const cashDelta = net + deadCap;
+    t.finances.cash = Math.round(clamp(t.finances.cash + cashDelta, -30, 800) * 10) / 10;
 
     // Board annual goal evaluation & trust for user team
     if (t.isUser) {
@@ -1506,7 +1584,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   // Aging, development, retirements & FA transition
   const survivors: Player[] = [];
   const newFAs: Player[] = [];
-  for (const p of state.players) {
+  const combinedMap = new Map<string, Player>();
+  for (const p of [...state.players, ...(state.faPool ?? [])]) {
+    const existing = combinedMap.get(p.id);
+    if (!existing || (existing.teamId === null && p.teamId !== null)) {
+      combinedMap.set(p.id, p);
+    }
+  }
+  for (const p of combinedMap.values()) {
     p.age += 1;
     p.serviceYears += 1;
     p.contractYears -= 1;
@@ -1583,6 +1668,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       continue;
     }
 
+    // Unsigned FA stays in faPool only (never in state.players)
+    if (p.teamId === null) {
+      p.salary = calcSuggestedSalary(p.overall, p.age, p.isForeign);
+      p.teamTenureYears = 0;
+      newFAs.push(p);
+      continue;
+    }
+
     if ((p.contractYears <= 0 || p.retirementRefused) && !p.isForeign) {
       p.salary = calcSuggestedSalary(p.overall, p.age, false);
       const isFaEligible = p.serviceYears >= 7; // KBO 7년차 FA 자격 기준
@@ -1609,6 +1702,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           p.teamId = null;
           p.teamTenureYears = 0;
           newFAs.push(p);
+          continue;
         }
       }
     } else if (p.contractYears <= 0 && p.isForeign) {
@@ -1621,9 +1715,13 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     survivors.push(p);
   }
 
-  // Keep player pool healthy and cap free agents to avoid bloat
+  // Keep player pool healthy and cap free agents to avoid bloat (strictly deduplicated)
   state.players = survivors;
-  state.faPool = [...newFAs].sort((a, b) => b.overall - a.overall).slice(0, 60);
+  const faMap = new Map<string, Player>();
+  for (const fa of newFAs) {
+    if (!faMap.has(fa.id)) faMap.set(fa.id, fa);
+  }
+  state.faPool = [...faMap.values()].sort((a, b) => b.overall - a.overall).slice(0, 60);
   assignAiBidsToFaPool(state);
   state.foreignPool = generateForeignPool();
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
@@ -1636,7 +1734,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.regionalPickUsed = false;
 
   // Prepare offers for user team
-  state.offers = generateSponsorOffers(userTeam, userRegion);
+  state.offers = generateSponsorOffers(userTeam, userRegion, state.archives.length);
 
   state.phase = 'offseason';
   state.offseasonStep = 'summary';
@@ -1679,6 +1777,7 @@ export function repairAiRosters(state: GameState): void {
         signed.teamId = t.id;
         signed.rosterLevel = 1;
         signed.contractYears = 1;
+        state.players = state.players.filter((x) => x.id !== signed.id);
         state.players.push(signed);
         tp.push(signed);
       } else {
@@ -1699,6 +1798,7 @@ export function repairAiRosters(state: GameState): void {
         signed.teamId = t.id;
         signed.rosterLevel = 1;
         signed.contractYears = 3;
+        state.players = state.players.filter((x) => x.id !== signed.id);
         state.players.push(signed);
         tp.push(signed);
         state.notifications.unshift({
@@ -1877,9 +1977,11 @@ export interface IncomeForecastRow {
   business: number;
   tv: number;
   sponsors: number;
+  sponsorBonus: number;
   payroll: number;
   coaches: number;
   upkeep: number;
+  luxuryTax: number;
   deadCap: number;
   net: number;
   projectedCash: number;
@@ -1887,19 +1989,89 @@ export interface IncomeForecastRow {
 
 export function getIncomeForecast(state: GameState, team: Team): IncomeForecastRow[] {
   const tp = state.players.filter((p) => p.teamId === team.id);
-  const gamesPlayed = Math.max(1, team.record.wins + team.record.losses + team.record.draws);
-  const paceFactor = state.phase === 'regular' && gamesPlayed >= 5 ? 144 / gamesPlayed : 1;
-  const estTicketGoods =
-    state.phase === 'regular' && gamesPlayed >= 5
-      ? (team.finances.ticketIncome + team.finances.goodsIncome) * paceFactor
-      : Math.max(38, team.facilities.stadiumLevel * 12 + (team.facilities.dome ? 18 : 0) + team.fanLoyalty * 0.28);
+  const homeGamesPlayed = state.schedule.filter((g) => g.played && g.homeId === team.id).length;
   const biz = team.businessUpgrades;
-  const estBusiness =
-    state.phase === 'regular' && gamesPlayed >= 5
-      ? (team.finances.businessIncome ?? 0) * paceFactor
-      : biz
-      ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 2.8
-      : 0;
+
+  // Estimate 72 home games using playGame's exact formula
+  const homeRegion = REGIONS.find((r) => r.id === team.regionId) ?? REGIONS[0];
+  const capacity = 12000 + (team.facilities.stadiumLevel - 1) * 4500 + (team.facilities.dome ? 5000 : 0);
+  const gamesPlayed = team.record.wins + team.record.losses;
+  const winBoost = state.phase !== 'offseason' && gamesPlayed > 10 ? 0.8 + (team.record.wins / gamesPlayed) * 0.55 : 1.0;
+  const fameAvg = getTeamFame(team, state.players);
+  const fameBoost = 0.86 + (fameAvg / 100) * 0.34;
+  const localCount = tp.filter(
+    (p) => p.rosterLevel === 1 && (p.hometownProvince ? p.hometownProvince === homeRegion.province : p.hometownRegionId === team.regionId),
+  ).length;
+  const localBoost = 1 + Math.min(0.14, localCount * 0.02);
+  const fillRate = clamp(
+    (0.30 + (team.fanLoyalty / 100) * 0.40 + (team.facilities.amenitiesLevel - 1) * 0.05) *
+      homeRegion.marketScore *
+      0.72 *
+      winBoost *
+      fameBoost *
+      localBoost,
+    0.22,
+    1.0,
+  );
+  const estAttPerGame = Math.round(capacity * fillRate);
+  const ticketPrice = 0.000095 + (team.facilities.amenitiesLevel - 1) * 0.000018;
+  const fallbackTicketGoods =
+    estAttPerGame * (ticketPrice + 0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * 72;
+  const fallbackBusiness = biz
+    ? (estAttPerGame * (biz.goodsShop * 0.000011 * (team.fanLoyalty / 100)) +
+        estAttPerGame * (biz.foodCourt * 0.000014) +
+        estAttPerGame * (biz.vipLounge * 0.000016 * winBoost) +
+        biz.ottChannel * 0.035 * (team.fanLoyalty / 70) * (fameAvg / 50)) *
+      72
+    : 0;
+
+  let estTicketGoods: number;
+  let estBusiness: number;
+  if (state.phase === 'postseason') {
+    estTicketGoods = team.finances.ticketIncome + team.finances.goodsIncome;
+    estBusiness = team.finances.businessIncome ?? 0;
+  } else if (state.phase === 'regular' && homeGamesPlayed >= 3) {
+    const paceFactor = 72 / homeGamesPlayed;
+    estTicketGoods = (team.finances.ticketIncome + team.finances.goodsIncome) * paceFactor;
+    estBusiness = (team.finances.businessIncome ?? 0) * paceFactor;
+  } else {
+    estTicketGoods = fallbackTicketGoods;
+    estBusiness = fallbackBusiness;
+  }
+
+  // Currently achieved sponsor bonuses for the ongoing season
+  const isOffseason = state.phase === 'offseason';
+  let currentSponsorBonus = 0;
+  if (!isOffseason) {
+    const standings = getStandings(state.teams);
+    const rank = Math.max(1, standings.findIndex((t) => t.id === team.id) + 1);
+    const subBonus = team.subSponsors.reduce((acc, s) => {
+      if (s.bonusGoalType && s.bonusGoalType !== 'none') {
+        return acc + (getSponsorGoalProgress(state, team, s.bonusGoalType).achieved ? s.bonusAmount : 0);
+      }
+      if (s.bonusCondition === 'postseason' && rank <= 5) return acc + s.bonusAmount;
+      if (s.bonusCondition === 'attendance' && team.finances.totalAttendance > 700000) return acc + s.bonusAmount;
+      return acc;
+    }, 0);
+    const namingBonus =
+      team.namingSponsor.bonusGoalType === 'champion'
+        ? 0
+        : team.namingSponsor.bonusGoalType && team.namingSponsor.bonusGoalType !== 'none'
+        ? getSponsorGoalProgress(state, team, team.namingSponsor.bonusGoalType).achieved
+          ? team.namingSponsor.bonusAmount
+          : 0
+        : (team.namingSponsor.bonusTarget === 'fiveHundred' && team.record.wins >= 72) ||
+          (team.namingSponsor.bonusTarget === 'postseason' && rank <= 5)
+        ? team.namingSponsor.bonusAmount
+        : 0;
+    const stadiumBonus =
+      team.stadiumDeal && team.stadiumDeal.bonusGoalType && team.stadiumDeal.bonusGoalType !== 'none' && team.stadiumDeal.bonusAmount
+        ? getSponsorGoalProgress(state, team, team.stadiumDeal.bonusGoalType).achieved
+          ? team.stadiumDeal.bonusAmount
+          : 0
+        : 0;
+    currentSponsorBonus = Math.round((subBonus + namingBonus + stadiumBonus) * 10) / 10;
+  }
 
   const tv = 24;
   const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
@@ -1914,35 +2086,49 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
 
   const rows: IncomeForecastRow[] = [];
   let runningCash = team.finances.cash;
+  const baseYear = isOffseason ? state.year + 1 : state.year;
 
   for (let offset = 0; offset < 3; offset++) {
     const payroll = tp
       .filter((p) => p.contractYears > offset)
       .reduce((a, p) => a + p.salary, 0);
-    const naming = team.namingSponsor.tier === 1 || team.namingSponsor.yearsLeft > offset ? team.namingSponsor.annualSupport * 0.65 : 0;
+    const naming = team.namingSponsor.tier === 1 || team.namingSponsor.yearsLeft > offset ? team.namingSponsor.annualSupport : 0;
     const stadium = team.stadiumDeal && team.stadiumDeal.yearsLeft > offset ? team.stadiumDeal.annualFee : 0;
     const subs = team.subSponsors
       .filter((s) => s.yearsLeft > offset)
       .reduce((a, s) => a + s.annualFee, 0);
     const sponsors = Math.round((naming + stadium + subs) * 10) / 10;
-    const deadCap = offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
+    const sponsorBonus = !isOffseason && offset === 0 ? currentSponsorBonus : 0;
+    const deadCap = !isOffseason && offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
+    const capForYear = state.salaryCap + offset * 5;
+    const luxuryTax = payroll > capForYear ? Math.round((payroll - capForYear) * LUXURY_TAX_RATE * 10) / 10 : 0;
     const ticketGoods = Math.round(estTicketGoods * 10) / 10;
     const business = Math.round(estBusiness * 10) / 10;
-    const revenue = Math.round((ticketGoods + business + tv + sponsors) * 10) / 10;
-    const expense = Math.round((payroll + coachExp + upkeep + deadCap) * 10) / 10;
+    const revenue = Math.round((ticketGoods + business + tv + sponsors + sponsorBonus) * 10) / 10;
+    const expense = Math.round((payroll + coachExp + upkeep + luxuryTax + deadCap) * 10) / 10;
     const net = Math.round((revenue - expense) * 10) / 10;
-    runningCash = Math.round((runningCash + net) * 10) / 10;
+    // deadCap is already deducted from cash immediately on release/cancellation
+    runningCash = Math.round(clamp(runningCash + (net + deadCap), -30, 800) * 10) / 10;
+    const targetYear = baseYear + offset;
     rows.push({
-      label: offset === 0 ? '올해(예상)' : `+${offset}년(${state.year + offset})`,
-      year: state.year + offset,
+      label: isOffseason
+        ? offset === 0
+          ? '내년(예상)'
+          : `+${offset + 1}년(${targetYear})`
+        : offset === 0
+        ? '올해(예상)'
+        : `+${offset}년(${targetYear})`,
+      year: targetYear,
       revenue,
       ticketGoods,
       business,
       tv,
       sponsors,
+      sponsorBonus,
       payroll: Math.round(payroll * 10) / 10,
       coaches: Math.round(coachExp * 10) / 10,
       upkeep: Math.round(upkeep * 10) / 10,
+      luxuryTax,
       deadCap: Math.round(deadCap * 10) / 10,
       net,
       projectedCash: runningCash,
@@ -2024,6 +2210,7 @@ export function startNextSeason(state: GameState): GameState {
       p.teamId = chosen.id;
       p.rosterLevel = 2;
       p.contractYears = 3;
+      state.players = state.players.filter((x) => x.id !== p.id);
       state.players.push(p);
     }
   }
@@ -2048,6 +2235,14 @@ export function startNextSeason(state: GameState): GameState {
       avgAttendance: 0,
     };
   }
+
+  // Dynamically scale salary cap with league payroll growth
+  const totalLeaguePayroll = state.players
+    .filter((p) => p.teamId !== null)
+    .reduce((acc, p) => acc + p.salary, 0);
+  const avgLeaguePayroll = state.teams.length > 0 ? totalLeaguePayroll / state.teams.length : 0;
+  const prevCap = state.salaryCap;
+  state.salaryCap = clamp(Math.round(Math.max(prevCap + 5, avgLeaguePayroll * 1.25)), 165, 350);
 
   state.year += 1;
   state.day = 1;
@@ -2080,6 +2275,14 @@ export function startNextSeason(state: GameState): GameState {
         p.onTradeBlock = true;
       });
     }
+  }
+  if (state.salaryCap > prevCap) {
+    state.notifications.unshift({
+      id: uid('n'),
+      day: 1,
+      text: `[샐러리캡 인상] ${state.year} 시즌 샐러리캡이 ${prevCap}억 → ${state.salaryCap}억으로 인상되었습니다.`,
+      type: 'good',
+    });
   }
   state.notifications.unshift({
     id: uid('n'),
@@ -2484,7 +2687,8 @@ export function proposeRetirement(state: GameState, playerId: string): { accepte
     }
     p.teamId = null;
     p.retirementRefused = false;
-    state.faPool = [p, ...state.faPool].slice(0, 60);
+    state.players = state.players.filter((x) => x.id !== playerId);
+    state.faPool = [p, ...(state.faPool ?? []).filter((x) => x.id !== playerId)].slice(0, 60);
     autoSetLineupAndRotation(t, state.players);
     pushMediaArticle(state, state.day, 'transfer', `[미계약 방출] ${p.name}, 은퇴 거부 후 FA 시장으로 이동`, 'neg');
     return { accepted: false, message: `${p.name} 선수가 현역 연장을 원해 미계약 FA로 풀렸습니다.` };
@@ -2544,6 +2748,6 @@ export function calcPayrollAndTax(state: GameState, teamId: string, extraSalary 
   const currentPayroll = Math.round(state.players.filter((p) => p.teamId === teamId).reduce((a, p) => a + p.salary, 0) * 10) / 10;
   const projectedPayroll = Math.round((currentPayroll + extraSalary) * 10) / 10;
   const overCap = projectedPayroll > state.salaryCap;
-  const tax = overCap ? Math.round((projectedPayroll - state.salaryCap) * 0.6 * 10) / 10 : 0;
+  const tax = overCap ? Math.round((projectedPayroll - state.salaryCap) * LUXURY_TAX_RATE * 10) / 10 : 0;
   return { currentPayroll, projectedPayroll, cap: state.salaryCap, overCap, tax };
 }

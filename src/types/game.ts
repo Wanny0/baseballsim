@@ -198,7 +198,7 @@ export type SponsorGoalType =
 export interface NamingSponsor {
   id: string;
   name: string;
-  tier: 1 | 2 | 3 | 4;
+  tier: 1 | 2 | 3 | 4 | 5;
   industry: string;
   annualSupport: number; // 억 원 (기본 보장금)
   bonusTarget: 'none' | 'fiveHundred' | 'postseason' | 'champion';
@@ -207,6 +207,8 @@ export interface NamingSponsor {
   yearsLeft: number;
   pressure: number; // 0..100
   description?: string;
+  unlocked?: boolean;
+  unlockConditionText?: string;
 }
 
 export interface StadiumNamingDeal {
@@ -218,6 +220,8 @@ export interface StadiumNamingDeal {
   contractType: 'fixed' | 'performance';
   bonusGoalType?: SponsorGoalType;
   bonusAmount?: number;
+  unlocked?: boolean;
+  unlockConditionText?: string;
 }
 
 export interface SubSponsorDeal {
@@ -230,6 +234,8 @@ export interface SubSponsorDeal {
   bonusAmount: number;
   yearsLeft: number;
   riskProfile?: 'safe' | 'balanced' | 'highBonus';
+  unlocked?: boolean;
+  unlockConditionText?: string;
 }
 
 export interface TradeOffer {

@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
 import { businessUpgradeCost, getIncomeForecast, getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
-import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store } from 'lucide-react';
+import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
 
 interface Props {
@@ -145,15 +145,26 @@ export const ManageTab: React.FC<Props> = ({
             <div className="space-y-2 pt-1">
               {state.offers.namingOffers.map((o) => {
                 const isCurrent = userTeam.namingSponsor.name === o.name;
+                const lockedOffer = o.unlocked === false;
                 const g = getSponsorGoalProgress(state, userTeam, o.bonusGoalType);
                 return (
-                  <div key={o.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+                  <div
+                    key={o.id}
+                    className={`bg-slate-950/70 border rounded-xl p-3 flex items-center justify-between gap-2 ${
+                      lockedOffer ? 'border-slate-800/80 opacity-60' : 'border-slate-800'
+                    }`}
+                  >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-amber-300">
-                          {o.industry}
+                          T{o.tier} · {o.industry}
                         </span>
                         <span className="font-bold text-sm">{o.name}</span>
+                        {lockedOffer && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                            <Lock className="w-2.5 h-2.5" /> 잠김
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-300 mt-1">
                         보장 <b className="text-emerald-300">{o.annualSupport}억</b>
@@ -163,22 +174,28 @@ export const ManageTab: React.FC<Props> = ({
                           ' · 추가 옵션 없음'
                         )}
                       </div>
-                      {o.description && <div className="text-[10px] text-slate-500 mt-0.5">{o.description}</div>}
+                      {lockedOffer && o.unlockConditionText ? (
+                        <div className="text-[10px] text-amber-300/90 mt-0.5 flex items-center gap-1">
+                          <Lock className="w-2.5 h-2.5 shrink-0" /> 해금 조건: {o.unlockConditionText}
+                        </div>
+                      ) : (
+                        o.description && <div className="text-[10px] text-slate-500 mt-0.5">{o.description}</div>
+                      )}
                     </div>
-            <button
-              disabled={isCurrent}
-              onClick={() => {
-                const locked = userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0;
-                const penalty = locked ? Math.round(userTeam.namingSponsor.annualSupport * userTeam.namingSponsor.yearsLeft * 0.35 * 10) / 10 : 0;
-                if (locked && !window.confirm(`기존 스폰서 계약(${userTeam.namingSponsor.yearsLeft}년 남음)을 중도 해지할까요?\n위약금 ${penalty}억 및 팬 충성도 -4 페널티가 발생합니다.`)) return;
-                onAcceptNamingSponsor(o);
-              }}
-              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
-                isCurrent ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 active:scale-95'
-              }`}
-            >
-              {isCurrent ? '계약중' : userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0 ? '위약 교체' : '선택'}
-            </button>
+                    <button
+                      disabled={isCurrent || lockedOffer}
+                      onClick={() => {
+                        const locked = userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0;
+                        const penalty = locked ? Math.round(userTeam.namingSponsor.annualSupport * userTeam.namingSponsor.yearsLeft * 0.35 * 10) / 10 : 0;
+                        if (locked && !window.confirm(`기존 스폰서 계약(${userTeam.namingSponsor.yearsLeft}년 남음)을 중도 해지할까요?\n위약금 ${penalty}억 및 팬 충성도 -4 페널티가 발생합니다.`)) return;
+                        onAcceptNamingSponsor(o);
+                      }}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                        isCurrent || lockedOffer ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 active:scale-95'
+                      }`}
+                    >
+                      {lockedOffer ? '미해금' : isCurrent ? '계약중' : userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0 ? '위약 교체' : '선택'}
+                    </button>
                   </div>
                 );
               })}
@@ -190,11 +207,24 @@ export const ManageTab: React.FC<Props> = ({
             <h3 className="text-xs font-bold text-slate-300">구장 네이밍 라이츠 (고정형 vs 성과형)</h3>
             <div className="space-y-2 pt-1">
               {state.offers.stadiumOffers.map((d) => {
+                const lockedOffer = d.unlocked === false;
                 const g = getSponsorGoalProgress(state, userTeam, d.bonusGoalType);
                 return (
-                  <div key={d.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                  <div
+                    key={d.id}
+                    className={`bg-slate-950/70 border rounded-xl p-2.5 flex items-center justify-between gap-2 ${
+                      lockedOffer ? 'border-slate-800/80 opacity-60' : 'border-slate-800'
+                    }`}
+                  >
                     <div>
-                      <div className="font-bold text-xs">{d.stadiumFullName}</div>
+                      <div className="font-bold text-xs flex items-center gap-1.5 flex-wrap">
+                        <span>{d.stadiumFullName}</span>
+                        {lockedOffer && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                            <Lock className="w-2.5 h-2.5" /> 잠김
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] text-slate-400">
                         보장 <b className="text-emerald-300">{d.annualFee}억</b>
                         {d.bonusAmount ? (
@@ -202,12 +232,20 @@ export const ManageTab: React.FC<Props> = ({
                         ) : ' · 고정형'}
                         {' '}({d.yearsLeft}년)
                       </div>
+                      {lockedOffer && d.unlockConditionText && (
+                        <div className="text-[10px] text-amber-300/90 mt-0.5 flex items-center gap-1">
+                          <Lock className="w-2.5 h-2.5 shrink-0" /> 해금 조건: {d.unlockConditionText}
+                        </div>
+                      )}
                     </div>
                     <button
+                      disabled={lockedOffer}
                       onClick={() => onAcceptStadiumDeal(d)}
-                      className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-500 text-slate-950 active:scale-95"
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
+                        lockedOffer ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950 active:scale-95'
+                      }`}
                     >
-                      계약
+                      {lockedOffer ? '미해금' : '계약'}
                     </button>
                   </div>
                 );
@@ -220,25 +258,48 @@ export const ManageTab: React.FC<Props> = ({
             <h3 className="text-xs font-bold text-slate-300">목적별 서브 스폰서</h3>
             <div className="space-y-2">
               {state.offers.subOffers.map((s) => {
+                const lockedOffer = s.unlocked === false;
                 const active = userTeam.subSponsors.find((x) => x.slot === s.slot);
                 const goalObj = getSponsorGoalProgress(state, userTeam, active?.bonusGoalType ?? s.bonusGoalType);
                 return (
-                  <div key={s.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+                  <div
+                    key={s.id}
+                    className={`bg-slate-950/70 border rounded-xl p-2.5 space-y-1.5 ${
+                      lockedOffer && !active ? 'border-slate-800/80 opacity-60' : 'border-slate-800'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <div className="text-[10px] text-slate-400">{slotLabels[s.slot]}</div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
+                          <span>{slotLabels[s.slot]}</span>
+                          {lockedOffer && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                              <Lock className="w-2.5 h-2.5" /> 잠김
+                            </span>
+                          )}
+                        </div>
                         <div className="font-bold text-xs">
                           {active ? `${active.sponsorName} (계약중)` : `${s.sponsorName} 제안`}
                         </div>
                         <div className="text-[11px] text-slate-400">
                           보장 {s.annualFee}억 · {goalObj.label} <b className="text-amber-300">+{s.bonusAmount}억</b>
                         </div>
+                        {lockedOffer && s.unlockConditionText && (
+                          <div className="text-[10px] text-amber-300/90 mt-0.5 flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5 shrink-0" /> 해금 조건: {s.unlockConditionText}
+                          </div>
+                        )}
                       </div>
                       <button
+                        disabled={lockedOffer}
                         onClick={() => onAcceptSubSponsor(s)}
-                        className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-700 hover:bg-emerald-500 hover:text-slate-950 transition"
+                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                          lockedOffer
+                            ? 'bg-slate-800 text-slate-500'
+                            : 'bg-slate-700 hover:bg-emerald-500 hover:text-slate-950'
+                        }`}
                       >
-                        {active ? '교체' : '체결'}
+                        {lockedOffer ? '미해금' : active ? '교체' : '체결'}
                       </button>
                     </div>
                     {active && goalBar(goalObj.label, goalObj.current, goalObj.target, goalObj.ratio, goalObj.achieved)}
@@ -480,7 +541,12 @@ export const ManageTab: React.FC<Props> = ({
         </section>
       )}
 
-      {section === 'budget' && (
+      {section === 'budget' && (() => {
+        const rows = getIncomeForecast(state, userTeam);
+        const hasBonus = rows.some((r) => r.sponsorBonus > 0);
+        const hasTax = rows.some((r) => r.luxuryTax > 0);
+        const capSpace = Math.round((state.salaryCap - payroll) * 10) / 10;
+        return (
         <div className="space-y-3">
           {/* 3-Year Income Statement Forecast */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
@@ -493,37 +559,39 @@ export const ManageTab: React.FC<Props> = ({
                 <thead className="text-slate-400 border-b border-slate-800">
                   <tr>
                     <th className="text-left py-1">항목(억)</th>
-                    {getIncomeForecast(state, userTeam).map((r) => (
+                    {rows.map((r) => (
                       <th key={r.label} className="py-1">{r.label}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {(() => {
-                    const rows = getIncomeForecast(state, userTeam);
-                    return (
-                      <>
-                        <tr><td className="text-left py-1 text-slate-300">입장·굿즈</td>{rows.map((r) => <td key={r.year}>{r.ticketGoods.toFixed(1)}</td>)}</tr>
-                        <tr><td className="text-left py-1 text-amber-300">수익사업</td>{rows.map((r) => <td key={r.year}>{r.business.toFixed(1)}</td>)}</tr>
-                        <tr><td className="text-left py-1 text-slate-300">중계권</td>{rows.map((r) => <td key={r.year}>{r.tv.toFixed(1)}</td>)}</tr>
-                        <tr><td className="text-left py-1 text-sky-300">스폰서(보장)</td>{rows.map((r) => <td key={r.year}>{r.sponsors.toFixed(1)}</td>)}</tr>
-                        <tr className="text-rose-300/90"><td className="text-left py-1">선수 연봉</td>{rows.map((r) => <td key={r.year}>-{r.payroll.toFixed(1)}</td>)}</tr>
-                        <tr className="text-rose-300/90"><td className="text-left py-1">코치·유지비</td>{rows.map((r) => <td key={r.year}>-{(r.coaches + r.upkeep).toFixed(1)}</td>)}</tr>
-                        <tr className="text-rose-300/90"><td className="text-left py-1">방출 데드머니</td>{rows.map((r) => <td key={r.year}>-{r.deadCap.toFixed(1)}</td>)}</tr>
-                        <tr className="font-bold border-t border-slate-700">
-                          <td className="text-left py-1.5">당기순손익</td>
-                          {rows.map((r) => <td key={r.year} className={r.net >= 0 ? 'text-emerald-300' : 'text-rose-400'}>{r.net >= 0 ? `+${r.net.toFixed(1)}` : r.net.toFixed(1)}</td>)}
-                        </tr>
-                        <tr className="font-bold">
-                          <td className="text-left py-1">예상 현금</td>
-                          {rows.map((r) => <td key={r.year} className={r.projectedCash <= -30 ? 'text-rose-400' : 'text-slate-100'}>{r.projectedCash.toFixed(1)}</td>)}
-                        </tr>
-                      </>
-                    );
-                  })()}
+                  <tr><td className="text-left py-1 text-slate-300">입장·굿즈</td>{rows.map((r) => <td key={r.year}>{r.ticketGoods.toFixed(1)}</td>)}</tr>
+                  <tr><td className="text-left py-1 text-amber-300">수익사업</td>{rows.map((r) => <td key={r.year}>{r.business.toFixed(1)}</td>)}</tr>
+                  <tr><td className="text-left py-1 text-slate-300">중계권</td>{rows.map((r) => <td key={r.year}>{r.tv.toFixed(1)}</td>)}</tr>
+                  <tr><td className="text-left py-1 text-sky-300">스폰서(보장)</td>{rows.map((r) => <td key={r.year}>{r.sponsors.toFixed(1)}</td>)}</tr>
+                  {hasBonus && (
+                    <tr><td className="text-left py-1 text-emerald-300">스폰서 보너스(달성)</td>{rows.map((r) => <td key={r.year}>{r.sponsorBonus > 0 ? `+${r.sponsorBonus.toFixed(1)}` : '0.0'}</td>)}</tr>
+                  )}
+                  <tr className="text-rose-300/90"><td className="text-left py-1">선수 연봉</td>{rows.map((r) => <td key={r.year}>-{r.payroll.toFixed(1)}</td>)}</tr>
+                  <tr className="text-rose-300/90"><td className="text-left py-1">코치·유지비</td>{rows.map((r) => <td key={r.year}>-{(r.coaches + r.upkeep).toFixed(1)}</td>)}</tr>
+                  {hasTax && (
+                    <tr className="text-rose-300/90"><td className="text-left py-1">사치세</td>{rows.map((r) => <td key={r.year}>-{r.luxuryTax.toFixed(1)}</td>)}</tr>
+                  )}
+                  <tr className="text-rose-300/90"><td className="text-left py-1">방출·위약금(기지급)</td>{rows.map((r) => <td key={r.year}>-{r.deadCap.toFixed(1)}</td>)}</tr>
+                  <tr className="font-bold border-t border-slate-700">
+                    <td className="text-left py-1.5">당기순손익</td>
+                    {rows.map((r) => <td key={r.year} className={r.net >= 0 ? 'text-emerald-300' : 'text-rose-400'}>{r.net >= 0 ? `+${r.net.toFixed(1)}` : r.net.toFixed(1)}</td>)}
+                  </tr>
+                  <tr className="font-bold">
+                    <td className="text-left py-1">예상 현금</td>
+                    {rows.map((r) => <td key={r.year} className={r.projectedCash <= -30 ? 'text-rose-400' : 'text-slate-100'}>{r.projectedCash.toFixed(1)}</td>)}
+                  </tr>
                 </tbody>
               </table>
             </div>
+            <p className="text-[10px] text-slate-500">
+              ※ 포스트시즌 배당금(6~22억) 및 이사회 목표 달성 보너스(+12억)는 시즌 종료 시 별도 정산됩니다. 방출·위약금은 발생 즉시 현금에서 차감되어 예상 현금에서 이중 차감하지 않습니다.
+            </p>
           </section>
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2 text-xs">
@@ -537,6 +605,9 @@ export const ManageTab: React.FC<Props> = ({
                 <div className="text-slate-400">연봉 / 샐러리캡</div>
                 <div className={`text-base font-bold ${payroll > state.salaryCap ? 'text-rose-400' : 'text-slate-100'}`}>
                   {payroll.toFixed(1)} / {state.salaryCap}억
+                </div>
+                <div className={`text-[10px] font-semibold ${capSpace >= 0 ? 'text-emerald-400' : 'text-rose-300'}`}>
+                  {capSpace >= 0 ? `잔여 +${capSpace.toFixed(1)}억` : `초과 ${Math.abs(capSpace).toFixed(1)}억`}
                 </div>
               </div>
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
@@ -555,7 +626,7 @@ export const ManageTab: React.FC<Props> = ({
                 <div className="text-slate-400">스폰서 보장 합계</div>
                 <div className="font-bold text-sky-300">
                   {(
-                    userTeam.namingSponsor.annualSupport * 0.65 +
+                    userTeam.namingSponsor.annualSupport +
                     (userTeam.stadiumDeal?.annualFee ?? 0) +
                     userTeam.subSponsors.reduce((a, b) => a + b.annualFee, 0)
                   ).toFixed(1)}억
@@ -599,7 +670,8 @@ export const ManageTab: React.FC<Props> = ({
             </button>
           </section>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, sanitizeGameState, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
@@ -25,7 +25,7 @@ export default function App() {
 
   useEffect(() => {
     loadGameState().then((saved) => {
-      if (saved) setState(saved);
+      if (saved) setState(sanitizeGameState(saved));
       setLoading(false);
     });
   }, []);
@@ -153,6 +153,7 @@ export default function App() {
               state={state}
               userTeam={userTeam}
               onAcceptNamingSponsor={(sponsor: NamingSponsor) => {
+                if (sponsor.unlocked === false) return;
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 const changed = t.namingSponsor.name !== sponsor.name;
@@ -174,12 +175,14 @@ export default function App() {
                 commit(next, `모기업 계약 완료: ${t.branding.fullName}${penaltyMsg}`);
               }}
               onAcceptStadiumDeal={(deal: StadiumNamingDeal) => {
+                if (deal.unlocked === false) return;
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 t.stadiumDeal = deal;
                 commit(next, `구장명 변경: ${deal.stadiumFullName}`);
               }}
               onAcceptSubSponsor={(deal: SubSponsorDeal) => {
+                if (deal.unlocked === false) return;
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 t.subSponsors = [...t.subSponsors.filter((x) => x.slot !== deal.slot), deal];
@@ -306,7 +309,7 @@ export default function App() {
               onImportJson={async (file) => {
                 try {
                   const imported = await importGameJson(file);
-                  commit(imported, '세이브 파일을 복원했습니다!');
+                  commit(sanitizeGameState(imported), '세이브 파일을 복원했습니다!');
                 } catch {
                   setToast('올바른 JSON 파일이 아닙니다.');
                 }
@@ -554,6 +557,7 @@ export default function App() {
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 2;
                 p.contractYears = 3;
+                next.players = next.players.filter((x) => x.id !== p.id);
                 next.players.push(p);
                 next.draftPicksMade += 1;
                 if (next.draftOrder) {
@@ -570,6 +574,7 @@ export default function App() {
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 2;
                 p.contractYears = 3;
+                next.players = next.players.filter((x) => x.id !== p.id);
                 next.players.push(p);
                 next.regionalPickUsed = true;
                 pushMediaArticle(next, next.day, 'transfer', `[1차 지명] ${userTeam.branding.shortName}, 연고지 유망주 ${p.name} 우선 지명!`, 'pos');
@@ -593,6 +598,7 @@ export default function App() {
                 p.aiBidTeamId = undefined;
                 p.aiBidSalary = undefined;
                 p.aiBidYears = undefined;
+                next.players = next.players.filter((x) => x.id !== p.id);
                 next.players.push(p);
                 const isStar = p.overall >= 68;
                 t.fanLoyalty = clamp(t.fanLoyalty + (isStar ? 5 : 1.5), 10, 100);
@@ -618,6 +624,7 @@ export default function App() {
                 p.rosterLevel = 1;
                 p.contractYears = 1;
                 if (finalSalary) p.salary = finalSalary;
+                next.players = next.players.filter((x) => x.id !== p.id);
                 next.players.push(p);
                 if (p.overall >= 68) {
                   t.fanLoyalty = clamp(t.fanLoyalty + 3, 10, 100);
@@ -641,15 +648,22 @@ export default function App() {
               }}
               onTrade={(myPlayerId, aiTeamId, aiPlayerId) => {
                 const next = structuredClone(state);
-                const myP = next.players.find((x) => x.id === myPlayerId);
-                const aiP = next.players.find((x) => x.id === aiPlayerId);
-                if (!myP || !aiP) return;
+                const myP = next.players.find((x) => x.id === myPlayerId && x.teamId === next.userTeamId);
+                const aiP = next.players.find((x) => x.id === aiPlayerId && x.teamId === aiTeamId);
+                if (!myP || !aiP || myP.teamId !== next.userTeamId || aiP.teamId !== aiTeamId) return;
                 myP.teamId = aiTeamId;
                 myP.onTradeBlock = false;
                 aiP.teamId = next.userTeamId;
                 aiP.onTradeBlock = false;
                 const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
                 const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
+                if (uTeam.forcedStarterIds) {
+                  uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => id !== myP.id);
+                }
+                if (aTeam.forcedStarterIds) {
+                  aTeam.forcedStarterIds = aTeam.forcedStarterIds.filter((id) => id !== aiP.id);
+                }
+                sanitizeGameState(next);
                 autoSetLineupAndRotation(uTeam, next.players);
                 autoSetLineupAndRotation(aTeam, next.players);
                 const rivalHit = applyRivalTransferPenalty(next, myP, aiTeamId);
@@ -672,15 +686,22 @@ export default function App() {
                   return;
                 }
                 if (accept) {
-                  const giveP = next.players.find((x) => x.id === offer.givePlayerId);
-                  const wantP = next.players.find((x) => x.id === offer.wantPlayerId);
-                  if (giveP && wantP) {
+                  const giveP = next.players.find((x) => x.id === offer.givePlayerId && x.teamId === offer.fromTeamId);
+                  const wantP = next.players.find((x) => x.id === offer.wantPlayerId && x.teamId === next.userTeamId);
+                  if (giveP && wantP && wantP.teamId === next.userTeamId && giveP.teamId === offer.fromTeamId) {
                     giveP.teamId = next.userTeamId;
                     giveP.onTradeBlock = false;
                     wantP.teamId = offer.fromTeamId;
                     wantP.onTradeBlock = false;
                     const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
                     const aTeam = next.teams.find((x) => x.id === offer.fromTeamId)!;
+                    if (uTeam.forcedStarterIds) {
+                      uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => id !== wantP.id);
+                    }
+                    if (aTeam.forcedStarterIds) {
+                      aTeam.forcedStarterIds = aTeam.forcedStarterIds.filter((id) => id !== giveP.id);
+                    }
+                    sanitizeGameState(next);
                     autoSetLineupAndRotation(uTeam, next.players);
                     autoSetLineupAndRotation(aTeam, next.players);
                     const rivalHit = applyRivalTransferPenalty(next, wantP, offer.fromTeamId);

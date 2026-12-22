@@ -1004,6 +1004,9 @@ export function createNewGame(config: {
     retiredLegends: [],
     tradeDeadlinePassed: false,
     incomingOffers: [],
+    managerRequest: null,
+    coachPoachOffers: [],
+    playerDemands: [],
     starSigningsThisYear: 0,
     starBuzzBoost: 0,
     mediaFeed: [

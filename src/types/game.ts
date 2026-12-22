@@ -425,6 +425,36 @@ export interface OfferPool {
 export type GamePhase = 'founding' | 'regular' | 'postseason' | 'offseason';
 export type OffseasonStep = 'summary' | 'sponsors' | 'draft' | 'fa' | 'ready';
 
+export interface ManagerRequest {
+  id: string;
+  year: number;
+  position: Position;
+  targetOvr: number;
+  deadlineDay: number;
+  message: string;
+  status: 'active' | 'fulfilled' | 'missed';
+}
+
+export interface CoachPoachOffer {
+  id: string;
+  day: number;
+  coachId: string;
+  coachName: string;
+  coachRole: CoachRole;
+  fromTeamId: string;
+  offerSalary: number;
+  buyoutCompensation: number;
+  note: string;
+}
+
+export interface PlayerDemand {
+  id: string;
+  day: number;
+  playerId: string;
+  reasonType: 'playingTime' | 'contender' | 'morale';
+  message: string;
+}
+
 export interface GameState {
   version: number;
   year: number;
@@ -453,6 +483,9 @@ export interface GameState {
   retiredLegends: { name: string; teamName: string; year: number; line: string }[];
   tradeDeadlinePassed: boolean;
   incomingOffers?: TradeOffer[];
+  managerRequest?: ManagerRequest | null;
+  coachPoachOffers?: CoachPoachOffer[];
+  playerDemands?: PlayerDemand[];
   starSigningsThisYear?: number;
   starBuzzBoost?: number; // temporary fan/attendance boost from signing star players
   fired?: boolean; // 자본잠식/실적 부진으로 단장 해고

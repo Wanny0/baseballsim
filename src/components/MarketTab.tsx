@@ -10,6 +10,8 @@ import {
   getScoutRecommendationScore,
   isSameProvince,
 } from '../sim/engine';
+import { PlayerModal } from './PlayerModal';
+import { PlayerCompareCard } from './PlayerCompareCard';
 
 interface Props {
   state: GameState;
@@ -52,6 +54,13 @@ export const MarketTab: React.FC<Props> = ({
   const [trPos, setTrPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [trMinOvr, setTrMinOvr] = useState<number>(0);
   const [trMaxAge, setTrMaxAge] = useState<number>(99);
+  const [inspectPlayer, setInspectPlayer] = useState<Player | null>(null);
+  const [comparePair, setComparePair] = useState<{
+    left: Player;
+    right: Player;
+    rightTeamName: string;
+    aiMode: Team['aiMode'];
+  } | null>(null);
 
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -81,9 +90,20 @@ export const MarketTab: React.FC<Props> = ({
   const mySel = myPlayers.find((p) => p.id === selectedMyId) ?? myPlayers[0];
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const incoming = state.incomingOffers ?? [];
+  const activeReq = state.managerRequest?.status === 'active' ? state.managerRequest : null;
 
   return (
     <div className="space-y-3">
+      {activeReq && (
+        <div className="bg-sky-500/10 border border-sky-500/35 rounded-xl px-3 py-2 text-[11px] text-sky-200 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="font-bold text-sky-300 mr-1">[감독 요청]</span>
+            <span>{activeReq.position} OVR {activeReq.targetOvr}+ 보강</span>
+          </div>
+          <span className="shrink-0 text-[10px] text-sky-300/80">D-{Math.max(0, activeReq.deadlineDay - state.day)}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'block', label: `블록${incoming.length > 0 ? `(${incoming.length})` : ''}` },
@@ -104,6 +124,20 @@ export const MarketTab: React.FC<Props> = ({
         ))}
       </div>
 
+      {comparePair && (
+        <PlayerCompareCard
+          left={comparePair.left}
+          right={comparePair.right}
+          leftTeamName={userTeam.branding.shortName}
+          rightTeamName={comparePair.rightTeamName}
+          aiMode={comparePair.aiMode}
+          scoutRating={scoutRating}
+          scoutStyle={scoutStyle}
+          onInspectPlayer={(p) => setInspectPlayer(p)}
+          onClose={() => setComparePair(null)}
+        />
+      )}
+
       {sub === 'block' && (
         <div className="space-y-3">
           {/* Incoming AI Offers */}
@@ -117,11 +151,31 @@ export const MarketTab: React.FC<Props> = ({
                 if (!giveP || !wantP) return null;
                 return (
                   <div key={o.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-xs space-y-2">
-                    <div className="text-[11px] text-slate-300">
-                      <b>{aiTeam?.branding.fullName}</b> 제안: 내 <b className="text-rose-300">{wantP.name}</b>(OVR {wantP.overall}) ↔ 상대{' '}
-                      <b className="text-emerald-300">{giveP.name}</b>(OVR {giveP.overall})
+                    <div className="text-[11px] text-slate-300 leading-relaxed">
+                      <b>{aiTeam?.branding.fullName}</b> 제안: 내{' '}
+                      <button type="button" onClick={() => setInspectPlayer(wantP)} className="text-rose-300 font-bold underline decoration-rose-400/50">
+                        {wantP.name}
+                      </button>
+                      (OVR {wantP.overall}) ↔ 상대{' '}
+                      <button type="button" onClick={() => setInspectPlayer(giveP)} className="text-emerald-300 font-bold underline decoration-emerald-400/50">
+                        {giveP.name}
+                      </button>
+                      (OVR {giveP.overall})
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        onClick={() =>
+                          setComparePair({
+                            left: wantP,
+                            right: giveP,
+                            rightTeamName: aiTeam?.branding.shortName ?? '상대팀',
+                            aiMode: aiTeam?.aiMode ?? 'balanced',
+                          })
+                        }
+                        className="py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold text-[11px]"
+                      >
+                        비교
+                      </button>
                       <button
                         onClick={() => onRespondOffer(o.id, true)}
                         className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px]"
@@ -152,9 +206,9 @@ export const MarketTab: React.FC<Props> = ({
             ) : (
               myBlock.map((p) => (
                 <div key={p.id} className="bg-slate-950/70 border border-amber-500/30 rounded-xl p-2 flex items-center justify-between text-xs">
-                  <span>
+                  <button type="button" onClick={() => setInspectPlayer(p)} className="text-left hover:text-amber-200 transition">
                     <b className="text-amber-300">[{p.position}]</b> {p.name} · OVR {p.overall} · {p.salary}억
-                  </span>
+                  </button>
                   <button
                     onClick={() => onToggleTradeBlock(p.id)}
                     className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[10px]"
@@ -189,7 +243,7 @@ export const MarketTab: React.FC<Props> = ({
                 const accepted = !state.tradeDeadlinePassed && myVal >= aiVal;
                 return (
                   <div key={aiP.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
-                    <div className="min-w-0">
+                    <button type="button" onClick={() => setInspectPlayer(aiP)} className="min-w-0 text-left flex-1">
                       <div className="font-bold truncate">
                         <span className="text-[10px] text-sky-300 mr-1">{t?.branding.shortName}</span>
                         [{aiP.position}] {aiP.name} ({aiP.age}세)
@@ -197,16 +251,33 @@ export const MarketTab: React.FC<Props> = ({
                       <div className="text-[10px] text-slate-400">
                         OVR {aiP.overall} · {aiP.salary}억 · 할인가치 <b className={accepted ? 'text-emerald-300' : 'text-rose-300'}>{aiVal}</b>
                       </div>
-                    </div>
-                    <button
-                      disabled={!accepted || !mySel}
-                      onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
-                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
-                        accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
-                      }`}
-                    >
-                      {state.tradeDeadlinePassed ? '마감' : accepted ? '영입' : '부족'}
                     </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {mySel && (
+                        <button
+                          onClick={() =>
+                            setComparePair({
+                              left: mySel,
+                              right: aiP,
+                              rightTeamName: t?.branding.shortName ?? '상대팀',
+                              aiMode: t?.aiMode ?? 'balanced',
+                            })
+                          }
+                          className="px-2 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-bold"
+                        >
+                          비교
+                        </button>
+                      )}
+                      <button
+                        disabled={!accepted || !mySel}
+                        onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                          accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {state.tradeDeadlinePassed ? '마감' : accepted ? '영입' : '부족'}
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -228,14 +299,14 @@ export const MarketTab: React.FC<Props> = ({
               <div className="text-xs font-bold text-emerald-300">연고지 1차 우선 지명 (도내 출신)</div>
               <p className="text-[10px] text-slate-300">추첨 전에 우리 도/권역 출신 유망주 1명을 우선 지명할 수 있습니다.</p>
               {state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId)).slice(0, 3).map((p) => (
-                <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between text-xs">
-                  <div>
-                    <div className="font-bold">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</div>
+                <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between text-xs gap-2">
+                  <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
+                    <div className="font-bold truncate">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</div>
                     <div className="text-[10px] text-slate-400">OVR {p.overall} · 잠재 {displayScoutPotential(p, scoutRating)}</div>
-                  </div>
+                  </button>
                   <button
                     onClick={() => onRegionalFirstPick(p.id)}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px] shrink-0"
                   >
                     1차 지명
                   </button>
@@ -315,8 +386,8 @@ export const MarketTab: React.FC<Props> = ({
                   const isLocal = isSameProvince(p, userTeam.regionId);
                   const recScore = getScoutRecommendationScore(p, scoutRating, scoutStyle);
                   return (
-                    <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                      <div>
+                    <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
+                      <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                         <div className="font-bold flex items-center gap-1 flex-wrap">
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
                           <span>{p.name}</span>
@@ -328,7 +399,7 @@ export const MarketTab: React.FC<Props> = ({
                           현재 OVR <b className="text-slate-100">{p.overall}</b> · 예상 잠재력{' '}
                           <b className="text-amber-300">{displayScoutPotential(p, scoutRating, scoutStyle)}</b> · 추천점수 <b className="text-sky-300">{recScore}</b>
                         </div>
-                      </div>
+                      </button>
                       <button
                         onClick={() => onDraftPlayer(p.id)}
                         className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px] shrink-0"
@@ -418,7 +489,7 @@ export const MarketTab: React.FC<Props> = ({
               return (
                 <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <div>
+                    <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                       <div className="font-bold flex items-center gap-1 flex-wrap">
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
                         <span>{p.name} ({p.age}세)</span>
@@ -437,7 +508,7 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-amber-300"> · 영입시 사치세 {capAfter.tax}억</span>
                         )}
                       </div>
-                    </div>
+                    </button>
                     <button
                       onClick={() => onSignFA(p.id, finalAsk, p.aiBidYears ?? 3)}
                       className="shrink-0 px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px]"
@@ -522,7 +593,7 @@ export const MarketTab: React.FC<Props> = ({
                 const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
                 return (
                   <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
-                    <div>
+                    <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                       <div className="font-bold flex items-center gap-1 flex-wrap">
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{p.position}</span>
                         <span>{p.name}</span>
@@ -536,7 +607,7 @@ export const MarketTab: React.FC<Props> = ({
                       <div className="text-[10px] text-slate-400 mt-1">
                         스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 요구 연봉 <b className="text-emerald-300">{finalSal}억</b>
                       </div>
-                    </div>
+                    </button>
                     <button
                       disabled={slotFull}
                       onClick={() => onSignForeign(p.id, finalSal)}
@@ -652,9 +723,9 @@ export const MarketTab: React.FC<Props> = ({
                   const aiVal = calcTradeValue(aiP, aiOwner?.aiMode ?? 'balanced');
                   const accepted = myVal >= aiVal * 0.94;
                   return (
-                    <div key={aiP.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
-                      <div>
-                        <div className="font-bold">
+                    <div key={aiP.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
+                      <button type="button" onClick={() => setInspectPlayer(aiP)} className="text-left flex-1 min-w-0">
+                        <div className="font-bold truncate">
                           <span className="text-[10px] text-sky-300 mr-1">{aiOwner?.branding.shortName}</span>
                           [{aiP.position}] {aiP.name} ({aiP.age}세)
                           {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
@@ -662,16 +733,33 @@ export const MarketTab: React.FC<Props> = ({
                         <div className="text-[10px] text-slate-400">
                           OVR {aiP.overall} · {aiP.salary}억 · 요구가치 <b className={accepted ? 'text-emerald-300' : 'text-rose-300'}>{aiVal}</b>
                         </div>
-                      </div>
-                      <button
-                        disabled={!accepted || !mySel}
-                        onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
-                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
-                          accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
-                        }`}
-                      >
-                        {accepted ? '제안 수락' : '가치 부족'}
                       </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {mySel && (
+                          <button
+                            onClick={() =>
+                              setComparePair({
+                                left: mySel,
+                                right: aiP,
+                                rightTeamName: aiOwner?.branding.shortName ?? '상대팀',
+                                aiMode: aiOwner?.aiMode ?? 'balanced',
+                              })
+                            }
+                            className="px-2 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-bold"
+                          >
+                            비교
+                          </button>
+                        )}
+                        <button
+                          disabled={!accepted || !mySel}
+                          onClick={() => mySel && aiP.teamId && onTrade(mySel.id, aiP.teamId, aiP.id)}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-bold ${
+                            accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
+                          }`}
+                        >
+                          {accepted ? '제안 수락' : '가치 부족'}
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -679,6 +767,29 @@ export const MarketTab: React.FC<Props> = ({
             </>
           )}
         </div>
+      )}
+
+      {inspectPlayer && (
+        <PlayerModal
+          player={inspectPlayer}
+          teamName={
+            inspectPlayer.teamId
+              ? teamById.get(inspectPlayer.teamId)?.branding.fullName ?? '소속 미정'
+              : state.faPool.some((x) => x.id === inspectPlayer.id)
+              ? 'FA 시장'
+              : state.draftPool.some((x) => x.id === inspectPlayer.id)
+              ? '신인 드래프트'
+              : '외국인 후보'
+          }
+          userRegionId={userTeam.regionId}
+          isUserPlayer={inspectPlayer.teamId === userTeam.id}
+          scoutRating={scoutRating}
+          scoutStyle={scoutStyle}
+          isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
+          onClose={() => setInspectPlayer(null)}
+          onToggleTradeBlock={inspectPlayer.teamId === userTeam.id ? onToggleTradeBlock : undefined}
+          onReleasePlayer={inspectPlayer.teamId === userTeam.id ? onReleasePlayer : undefined}
+        />
       )}
     </div>
   );

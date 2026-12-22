@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, proposeRetirement, pushMediaArticle, runDraftLottery, sanitizeGameState, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, checkManagerRequestFulfillment, proposeRetirement, pushMediaArticle, respondCoachPoachOffer, respondPlayerDemand, runDraftLottery, sanitizeGameState, simulateDays, startNextSeason, upgradeFacilityCost } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
@@ -144,6 +144,19 @@ export default function App() {
                 const next = structuredClone(state);
                 const res = applyAiRosterAutoFix(next, next.userTeamId);
                 commit(next, `AI 1군 엔트리 자동 정리 (말소 ${res.demoted}명 · 콜업 ${res.calledUp}명)`);
+              }}
+              onRespondCoachPoach={(offerId, retain) => {
+                const next = structuredClone(state);
+                const msg = respondCoachPoachOffer(next, offerId, retain);
+                commit(next, msg);
+              }}
+              onRespondPlayerDemand={(demandId, action) => {
+                const next = structuredClone(state);
+                const msg = respondPlayerDemand(next, demandId, action);
+                if (action === 'promisePlay') {
+                  checkManagerRequestFulfillment(next);
+                }
+                commit(next, msg);
               }}
             />
           )}
@@ -365,7 +378,8 @@ export default function App() {
                 }
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, `${p.name}: ${p.rosterLevel === 1 ? '1군 콜업' : '2군 말소'}`);
+                const fulfilled = p.rosterLevel === 1 ? checkManagerRequestFulfillment(next, p) : false;
+                commit(next, `${p.name}: ${p.rosterLevel === 1 ? '1군 콜업' : '2군 말소'}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
               onHireCoach={(coach: Coach) => {
                 const next = structuredClone(state);
@@ -564,7 +578,8 @@ export default function App() {
                   next.draftRound = Math.floor(next.draftPicksMade / next.draftOrder.length) + 1;
                   advanceAiDraftPicks(next);
                 }
-                commit(next, `신인 지명 완료: ${p.name}`);
+                const fulfilled = checkManagerRequestFulfillment(next, p);
+                commit(next, `신인 지명 완료: ${p.name}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
               onRegionalFirstPick={(playerId) => {
                 const next = structuredClone(state);
@@ -578,7 +593,8 @@ export default function App() {
                 next.players.push(p);
                 next.regionalPickUsed = true;
                 pushMediaArticle(next, next.day, 'transfer', `[1차 지명] ${userTeam.branding.shortName}, 연고지 유망주 ${p.name} 우선 지명!`, 'pos');
-                commit(next, `연고지 1차 우선 지명 완료: ${p.name}`);
+                const fulfilled = checkManagerRequestFulfillment(next, p);
+                commit(next, `연고지 1차 우선 지명 완료: ${p.name}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
               onRunDraftLottery={() => {
                 const next = structuredClone(state);
@@ -608,7 +624,8 @@ export default function App() {
                   pushMediaArticle(next, next.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 전격 영입!`, 'pos');
                 }
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억${isStar ? ' · 스타 효과!' : ''})`);
+                const fulfilled = checkManagerRequestFulfillment(next, p);
+                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onSignForeign={(playerId, finalSalary) => {
                 const next = structuredClone(state);
@@ -632,7 +649,8 @@ export default function App() {
                   next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.06, 0, 0.25);
                 }
                 autoSetLineupAndRotation(t, next.players);
-                commit(next, `${p.isAsianQuota ? '아시아쿼터' : '외국인'} 영입: ${p.name} (연 ${p.salary}억)`);
+                const fulfilled = checkManagerRequestFulfillment(next, p);
+                commit(next, `${p.isAsianQuota ? '아시아쿼터' : '외국인'} 영입: ${p.name} (연 ${p.salary}억)${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onReleasePlayer={(playerId) => {
                 const next = structuredClone(state);
@@ -667,8 +685,9 @@ export default function App() {
                 autoSetLineupAndRotation(uTeam, next.players);
                 autoSetLineupAndRotation(aTeam, next.players);
                 const rivalHit = applyRivalTransferPenalty(next, myP, aiTeamId);
+                const fulfilled = checkManagerRequestFulfillment(next, aiP);
                 next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
-                commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`);
+                commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onToggleTradeBlock={(playerId) => {
                 const next = structuredClone(state);
@@ -705,7 +724,8 @@ export default function App() {
                     autoSetLineupAndRotation(uTeam, next.players);
                     autoSetLineupAndRotation(aTeam, next.players);
                     const rivalHit = applyRivalTransferPenalty(next, wantP, offer.fromTeamId);
-                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`);
+                    const fulfilled = checkManagerRequestFulfillment(next, giveP);
+                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
                     return;
                   }
                 }
@@ -740,7 +760,12 @@ export default function App() {
         <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-2 pt-1.5 safe-pb">
           <div className="grid grid-cols-5">
             {[
-              { id: 'home', label: '홈', icon: Home, badge: 0 },
+              {
+                id: 'home',
+                label: '홈',
+                icon: Home,
+                badge: (state.coachPoachOffers?.length ?? 0) + (state.playerDemands?.length ?? 0),
+              },
               { id: 'manage', label: '경영·스폰', icon: Briefcase, badge: 0 },
               { id: 'roster', label: '선수·전략', icon: Users, badge: 0 },
               {

@@ -1,8 +1,12 @@
 import {
+  CoachPoachOffer,
+  CoachRole,
   GameLogSummary,
   GameState,
+  ManagerRequest,
   MediaArticle,
   Player,
+  PlayerDemand,
   PlayerSeasonStats,
   Position,
   PostseasonSeries,
@@ -99,6 +103,15 @@ export function sanitizeGameState(state: GameState): GameState {
     const hasInvalidCloser = Boolean(userTeam.closerId && !myIds.has(userTeam.closerId));
     if (hasInvalidLineup || hasInvalidRotation || hasInvalidCloser) {
       autoSetLineupAndRotation(userTeam, state.players);
+    }
+
+    // 6. Prune stale player demands & coach poaching offers
+    if (state.playerDemands) {
+      state.playerDemands = state.playerDemands.filter((d) => myIds.has(d.playerId));
+    }
+    if (state.coachPoachOffers) {
+      const coachIds = new Set(userTeam.coaches.map((c) => c.id));
+      state.coachPoachOffers = state.coachPoachOffers.filter((o) => coachIds.has(o.coachId));
     }
   }
 
@@ -1149,13 +1162,35 @@ export function simulateDays(state: GameState, numDays: number): GameState {
       }
     }
     recoverTeams(state.teams, state.players);
+    if (d === 1 || d === 15) {
+      maybeCreateManagerRequest(state, d);
+    }
     if (d === 90 && !state.tradeDeadlinePassed) {
       state.tradeDeadlinePassed = true;
       state.notifications.unshift({ id: uid('n'), day: d, text: '트레이드 마감시한이 지났습니다.', type: 'info' });
+      if (state.managerRequest && state.managerRequest.status === 'active') {
+        state.managerRequest.status = 'missed';
+        const ut = state.teams.find((t) => t.id === state.userTeamId);
+        const mgr = ut?.coaches.find((c) => c.role === 'manager');
+        if (mgr) mgr.satisfaction = clamp(mgr.satisfaction - 10, 0, 100);
+        if (ut) ut.chemistry = clamp(ut.chemistry - 3, 10, 100);
+        state.notifications.unshift({
+          id: uid('n'),
+          day: d,
+          text: `[감독 불만] ${state.managerRequest.position} 보강 요청 기한이 지났습니다. (감독 만족도 -10, 팀 케미 -3)`,
+          type: 'warn',
+        });
+      }
     }
     // Periodically generate incoming AI trade offers, AI-to-AI trades, & AI fatigue/injury roster management
     if (!state.tradeDeadlinePassed && d % 7 === 0) {
       maybeGenerateTradeOffer(state, d);
+    }
+    if (!state.tradeDeadlinePassed && d % 14 === 0) {
+      maybeGeneratePlayerDemand(state, d);
+    }
+    if (d % 21 === 0) {
+      maybeGenerateCoachPoachOffer(state, d);
     }
     if (d % 3 === 0) {
       simulateFarmDay(state);
@@ -2253,9 +2288,13 @@ export function startNextSeason(state: GameState): GameState {
   state.tradeDeadlinePassed = false;
   state.draftPool = [];
   state.incomingOffers = [];
+  state.managerRequest = null;
+  state.coachPoachOffers = [];
+  state.playerDemands = [];
   state.starSigningsThisYear = 0;
   state.starBuzzBoost = Math.max(0, (state.starBuzzBoost ?? 0) * 0.35);
   state.regionalPickUsed = false;
+  maybeCreateManagerRequest(state, 1);
   for (const p of state.players) {
     p.farmStats = undefined;
   }
@@ -2751,3 +2790,357 @@ export function calcPayrollAndTax(state: GameState, teamId: string, extraSalary 
   const tax = overCap ? Math.round((projectedPayroll - state.salaryCap) * LUXURY_TAX_RATE * 10) / 10 : 0;
   return { currentPayroll, projectedPayroll, cap: state.salaryCap, overCap, tax };
 }
+
+export interface PositionDepthInfo {
+  position: Position;
+  firstCount: number;
+  secondCount: number;
+  totalCount: number;
+  minRecommended: number;
+  bestOvr: number;
+  bestPlayerName: string;
+  leagueAvgBestOvr: number;
+  status: 'shortage' | 'weak' | 'solid' | 'strong';
+}
+
+const DEPTH_POSITIONS: Position[] = ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+const MIN_POS_RECOMMENDED: Record<Position, number> = {
+  SP: 6,
+  RP: 8,
+  C: 2,
+  '1B': 1,
+  '2B': 1,
+  '3B': 1,
+  SS: 2,
+  LF: 1,
+  CF: 2,
+  RF: 1,
+  DH: 1,
+};
+
+export function getTeamPositionDepth(state: GameState, teamId: string): PositionDepthInfo[] {
+  const teamPlayers = state.players.filter((p) => p.teamId === teamId);
+  return DEPTH_POSITIONS.map((position) => {
+    const posPlayers = teamPlayers
+      .filter((p) => p.position === position)
+      .sort((a, b) => a.rosterLevel - b.rosterLevel || b.overall - a.overall);
+    const firstCount = posPlayers.filter((p) => p.rosterLevel === 1).length;
+    const secondCount = posPlayers.filter((p) => p.rosterLevel === 2).length;
+    const totalCount = posPlayers.length;
+    const minRecommended = MIN_POS_RECOMMENDED[position];
+    const best = posPlayers[0];
+    const bestOvr = best?.overall ?? 0;
+    const bestPlayerName = best?.name ?? '-';
+
+    let sumBest = 0;
+    let countedTeams = 0;
+    for (const t of state.teams) {
+      const tp = state.players.filter((p) => p.teamId === t.id && p.position === position);
+      if (tp.length > 0) {
+        sumBest += Math.max(...tp.map((p) => p.overall));
+        countedTeams += 1;
+      }
+    }
+    const leagueAvgBestOvr = countedTeams > 0 ? Math.round((sumBest / countedTeams) * 10) / 10 : 58;
+
+    let status: PositionDepthInfo['status'];
+    if (totalCount < minRecommended || (firstCount === 0 && position !== 'DH')) {
+      status = 'shortage';
+    } else if (bestOvr < leagueAvgBestOvr - 3) {
+      status = 'weak';
+    } else if (bestOvr >= leagueAvgBestOvr + 3) {
+      status = 'strong';
+    } else {
+      status = 'solid';
+    }
+
+    return {
+      position,
+      firstCount,
+      secondCount,
+      totalCount,
+      minRecommended,
+      bestOvr,
+      bestPlayerName,
+      leagueAvgBestOvr,
+      status,
+    };
+  });
+}
+
+const ROLE_LABELS_KO: Record<CoachRole, string> = {
+  manager: '감독',
+  hitting: '타격코치',
+  pitching: '투수코치',
+  development: '육성코치',
+  scout: '스카우트',
+  medical: '트레이너',
+};
+
+export function maybeCreateManagerRequest(state: GameState, day: number): void {
+  if (state.managerRequest || state.phase !== 'regular' || day > 60) return;
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return;
+  const depth = getTeamPositionDepth(state, userTeam.id).filter((d) => d.position !== 'DH');
+  if (depth.length === 0) return;
+
+  const sorted = [...depth].sort((a, b) => {
+    const aShort = a.status === 'shortage' ? 1 : 0;
+    const bShort = b.status === 'shortage' ? 1 : 0;
+    if (aShort !== bShort) return bShort - aShort;
+    return a.bestOvr - a.leagueAvgBestOvr - (b.bestOvr - b.leagueAvgBestOvr);
+  });
+  const target = sorted[0];
+  const targetOvr = clamp(Math.round(target.leagueAvgBestOvr), 56, 66);
+  const mgr = userTeam.coaches.find((c) => c.role === 'manager');
+  const mgrName = mgr?.name ?? '감독';
+  const req: ManagerRequest = {
+    id: uid('mr'),
+    year: state.year,
+    position: target.position,
+    targetOvr,
+    deadlineDay: 90,
+    message:
+      target.status === 'shortage'
+        ? `${mgrName} 감독: ${target.position} 자원이 부족합니다. 트레이드 마감 전까지 OVR ${targetOvr}+ 보강을 요청합니다.`
+        : `${mgrName} 감독: 우승권 도약을 위해 ${target.position} 전력 강화(OVR ${targetOvr}+)가 필요합니다.`,
+    status: 'active',
+  };
+  state.managerRequest = req;
+  state.notifications.unshift({
+    id: uid('n'),
+    day,
+    text: `[감독 요청] ${req.message}`,
+    type: 'info',
+  });
+}
+
+export function checkManagerRequestFulfillment(state: GameState, acquiredPlayer?: Player): boolean {
+  const req = state.managerRequest;
+  if (!req || req.status !== 'active') return false;
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return false;
+
+  const depth = getTeamPositionDepth(state, userTeam.id).find((d) => d.position === req.position);
+  const meetsDepth = !depth || depth.totalCount >= depth.minRecommended;
+  const directMatch = Boolean(
+    acquiredPlayer &&
+      acquiredPlayer.teamId === userTeam.id &&
+      acquiredPlayer.position === req.position &&
+      acquiredPlayer.overall >= req.targetOvr,
+  );
+  const rosterMatch = state.players.some(
+    (p) =>
+      p.teamId === userTeam.id &&
+      p.rosterLevel === 1 &&
+      p.position === req.position &&
+      p.overall >= req.targetOvr &&
+      meetsDepth,
+  );
+
+  if (!directMatch && !rosterMatch) return false;
+
+  req.status = 'fulfilled';
+  const mgr = userTeam.coaches.find((c) => c.role === 'manager');
+  if (mgr) mgr.satisfaction = clamp(mgr.satisfaction + 12, 0, 100);
+  userTeam.chemistry = clamp(userTeam.chemistry + 5, 10, 100);
+  userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 2, 10, 100);
+  pushMediaArticle(
+    state,
+    state.day,
+    'board',
+    `[보강 완료] ${userTeam.branding.shortName}, ${req.position} 보강 성공! 감독 만족도·팀 케미 상승`,
+    'pos',
+  );
+  state.notifications.unshift({
+    id: uid('n'),
+    day: state.day,
+    text: `[감독 만족] ${req.position} 보강 요청 달성! (감독 만족도 +12, 케미 +5, 팬심 +2)`,
+    type: 'good',
+  });
+  return true;
+}
+
+export function maybeGenerateCoachPoachOffer(state: GameState, day: number): void {
+  if (state.phase !== 'regular') return;
+  if ((state.coachPoachOffers?.length ?? 0) >= 1) return;
+  if (Math.random() >= 0.35) return;
+
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return;
+  const eligible = userTeam.coaches.filter((c) => (c.role === 'manager' ? c.rating >= 68 : c.rating >= 64));
+  if (eligible.length === 0) return;
+  const nonMgr = eligible.filter((c) => c.role !== 'manager');
+  const pool = nonMgr.length > 0 ? nonMgr : eligible;
+  const coach = pool[randInt(0, pool.length - 1)];
+
+  const aiTeams = state.teams.filter((t) => !t.isUser && t.finances.cash >= 30);
+  if (aiTeams.length === 0) return;
+  const fromTeam = aiTeams[randInt(0, aiTeams.length - 1)];
+
+  const offerSalary = Math.round((coach.salary + rand(1.2, 2.8)) * 10) / 10;
+  const buyoutCompensation = Math.round(clamp((coach.rating - 50) * 0.25, 3, 10) * 10) / 10;
+  const roleLabel = ROLE_LABELS_KO[coach.role];
+  const offer: CoachPoachOffer = {
+    id: uid('cp'),
+    day,
+    coachId: coach.id,
+    coachName: coach.name,
+    coachRole: coach.role,
+    fromTeamId: fromTeam.id,
+    offerSalary,
+    buyoutCompensation,
+    note: `${fromTeam.branding.shortName} 구단이 ${coach.name} ${roleLabel}에게 연 ${offerSalary}억 영입을 제안했습니다.`,
+  };
+  state.coachPoachOffers = [...(state.coachPoachOffers ?? []), offer];
+  state.notifications.unshift({
+    id: uid('n'),
+    day,
+    text: `[코치 영입 제안] ${offer.note}`,
+    type: 'warn',
+  });
+  pushMediaArticle(state, day, 'board', `[루머] ${fromTeam.branding.shortName}, ${userTeam.branding.shortName} ${coach.name} ${roleLabel} 영입 추진`, 'neutral');
+}
+
+export function respondCoachPoachOffer(state: GameState, offerId: string, retain: boolean): string {
+  const offer = (state.coachPoachOffers ?? []).find((o) => o.id === offerId);
+  state.coachPoachOffers = (state.coachPoachOffers ?? []).filter((o) => o.id !== offerId);
+  if (!offer) return '해당 제안을 찾을 수 없습니다.';
+
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return '구단 정보를 찾을 수 없습니다.';
+  const coach = userTeam.coaches.find((c) => c.id === offer.coachId);
+  const roleLabel = ROLE_LABELS_KO[offer.coachRole];
+  if (!coach) return `${offer.coachName} ${roleLabel}가 이미 팀에 없습니다.`;
+
+  if (retain) {
+    coach.salary = offer.offerSalary;
+    coach.satisfaction = clamp(coach.satisfaction + 12, 0, 100);
+    return `${coach.name} ${roleLabel} 잔류 성공! (연 ${offer.offerSalary}억, 만족도 +12)`;
+  }
+
+  const fromTeam = state.teams.find((t) => t.id === offer.fromTeamId);
+  userTeam.finances.cash = Math.round((userTeam.finances.cash + offer.buyoutCompensation) * 10) / 10;
+  if (fromTeam) {
+    fromTeam.coaches = [...fromTeam.coaches.filter((c) => c.role !== coach.role), { ...coach, salary: offer.offerSalary }];
+  }
+  const replacement = generateCoach(coach.role, randInt(54, 61));
+  userTeam.coaches = [...userTeam.coaches.filter((c) => c.id !== coach.id), replacement];
+  pushMediaArticle(
+    state,
+    state.day,
+    'board',
+    `[코치 이적] ${coach.name} ${roleLabel}, ${fromTeam?.branding.shortName ?? '타 구단'}으로 이적 (보상금 +${offer.buyoutCompensation}억)`,
+    'neutral',
+  );
+  return `${coach.name} ${roleLabel} 이적 허용 (보상금 +${offer.buyoutCompensation}억 · 후임 ${replacement.name})`;
+}
+
+export function maybeGeneratePlayerDemand(state: GameState, day: number): void {
+  if (state.phase !== 'regular' || state.tradeDeadlinePassed) return;
+  if ((state.playerDemands?.length ?? 0) >= 2) return;
+
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return;
+  const existingIds = new Set((state.playerDemands ?? []).map((d) => d.playerId));
+  const rank = Math.max(1, getStandings(state.teams).findIndex((t) => t.id === userTeam.id) + 1);
+  const myPlayers = state.players.filter((p) => p.teamId === userTeam.id && !existingIds.has(p.id) && !p.tradeRequested);
+
+  let chosen: { player: Player; reasonType: PlayerDemand['reasonType']; message: string } | null = null;
+  for (const p of myPlayers) {
+    if (p.rosterLevel === 2 && p.overall >= 58 && p.age >= 23 && Math.random() < 0.35) {
+      chosen = {
+        player: p,
+        reasonType: 'playingTime',
+        message: `2군에 머무는 시간이 길어져 1군 출전 기회 또는 타팀 트레이드를 요청했습니다.`,
+      };
+      break;
+    }
+    if (p.age >= 31 && p.overall >= 63 && rank >= 7 && !p.isFranchiseStar && Math.random() < 0.3) {
+      chosen = {
+        player: p,
+        reasonType: 'contender',
+        message: `커리어 황혼기에 우승 도전 팀으로의 트레이드를 원하고 있습니다.`,
+      };
+      break;
+    }
+    if (p.morale < 46 && p.personality.loyalty < 55 && Math.random() < 0.4) {
+      chosen = {
+        player: p,
+        reasonType: 'morale',
+        message: `낮은 팀 사기와 불만으로 타 구단 이적을 공식 요청했습니다.`,
+      };
+      break;
+    }
+  }
+  if (!chosen) return;
+
+  chosen.player.tradeRequested = true;
+  const demand: PlayerDemand = {
+    id: uid('pd'),
+    day,
+    playerId: chosen.player.id,
+    reasonType: chosen.reasonType,
+    message: chosen.message,
+  };
+  state.playerDemands = [...(state.playerDemands ?? []), demand];
+  state.notifications.unshift({
+    id: uid('n'),
+    day,
+    text: `[이적 요청] ${chosen.player.name}(${chosen.player.position}): ${chosen.message}`,
+    type: 'warn',
+  });
+  pushMediaArticle(state, day, 'transfer', `[트레이드 요청] ${userTeam.branding.shortName} ${chosen.player.name}, 이적 요청 논란`, 'neg');
+}
+
+export function respondPlayerDemand(
+  state: GameState,
+  demandId: string,
+  action: 'tradeBlock' | 'promisePlay' | 'persuade',
+): string {
+  const demand = (state.playerDemands ?? []).find((d) => d.id === demandId);
+  state.playerDemands = (state.playerDemands ?? []).filter((d) => d.id !== demandId);
+  if (!demand) return '해당 요청을 찾을 수 없습니다.';
+
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const p = state.players.find((x) => x.id === demand.playerId && x.teamId === state.userTeamId);
+  if (!userTeam || !p) return '해당 선수를 찾을 수 없습니다.';
+
+  if (action === 'tradeBlock') {
+    p.onTradeBlock = true;
+    maybeGenerateTradeOffer(state, state.day);
+    return `${p.name} 선수를 트레이드 블록에 등록했습니다.`;
+  }
+
+  if (action === 'promisePlay') {
+    if (p.rosterLevel === 2) {
+      const firstCount = state.players.filter((x) => x.teamId === userTeam.id && x.rosterLevel === 1).length;
+      if (firstCount >= 28) {
+        const demoteCand = state.players
+          .filter((x) => x.teamId === userTeam.id && x.rosterLevel === 1 && !x.isForeign && x.isPitcher === p.isPitcher && x.id !== p.id)
+          .sort((a, b) => a.overall - b.overall)[0];
+        if (demoteCand) demoteCand.rosterLevel = 2;
+      }
+      p.rosterLevel = 1;
+    }
+    const existingForced = (userTeam.forcedStarterIds ?? []).filter((id) => id !== p.id);
+    userTeam.forcedStarterIds = [p.id, ...existingForced].slice(0, 2);
+    p.morale = clamp(p.morale + 12, 0, 100);
+    p.tradeRequested = false;
+    autoSetLineupAndRotation(userTeam, state.players);
+    return `${p.name} 선수에게 1군 기용을 약속했습니다. (사기 +12, 고정 주전 반영)`;
+  }
+
+  // persuade
+  const mgrRating = userTeam.coaches.find((c) => c.role === 'manager')?.rating ?? 60;
+  const prob = clamp(0.35 + (p.personality.loyalty - 50) * 0.008 + (mgrRating - 60) * 0.01 + (userTeam.chemistry - 60) * 0.005, 0.25, 0.85);
+  if (Math.random() < prob) {
+    p.tradeRequested = false;
+    p.morale = clamp(p.morale + 10, 0, 100);
+    return `${p.name} 선수 면담 설득 성공! 이적 요청을 철회했습니다. (사기 +10)`;
+  }
+  p.morale = clamp(p.morale - 12, 0, 100);
+  p.onTradeBlock = true;
+  return `${p.name} 선수 설득 실패… 사기가 하락하고 트레이드 블록에 등록되었습니다.`;
+}
+

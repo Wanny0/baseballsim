@@ -3,6 +3,7 @@ import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../typ
 import { calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince } from '../sim/engine';
 import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
+import { DepthChartCard } from './DepthChartCard';
 
 interface Props {
   state: GameState;
@@ -302,6 +303,13 @@ export const RosterTab: React.FC<Props> = ({
               </div>
             );
           })()}
+
+          {/* Position Depth Chart */}
+          <DepthChartCard
+            state={state}
+            userTeam={userTeam}
+            onSelectPosition={(pf) => setPosFilter(pf)}
+          />
 
           {/* Salary Cap & Luxury Tax Banner */}
           {(() => {

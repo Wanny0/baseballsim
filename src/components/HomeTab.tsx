@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { GameLogSummary, GameState, Team } from '../types/game';
+import { GameLogSummary, GameState, Player, Team } from '../types/game';
 import { getStandings } from '../sim/engine';
-import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck } from 'lucide-react';
+import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
+import { PlayerModal } from './PlayerModal';
 import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
 
 interface Props {
@@ -13,6 +14,8 @@ interface Props {
   onStartNextSeason: () => void;
   onGoTab: (tab: 'home' | 'manage' | 'roster' | 'market' | 'records') => void;
   onAutoFixRoster: () => void;
+  onRespondCoachPoach: (offerId: string, retain: boolean) => void;
+  onRespondPlayerDemand: (demandId: string, action: 'tradeBlock' | 'promisePlay' | 'persuade') => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -23,6 +26,8 @@ export const HomeTab: React.FC<Props> = ({
   onStartNextSeason,
   onGoTab,
   onAutoFixRoster,
+  onRespondCoachPoach,
+  onRespondPlayerDemand,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -34,10 +39,15 @@ export const HomeTab: React.FC<Props> = ({
   const stadiumName = userTeam.stadiumDeal ? userTeam.stadiumDeal.stadiumFullName : userTeam.stadiumBaseName;
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const [selectedLog, setSelectedLog] = useState<GameLogSummary | null>(null);
+  const [inspectPlayer, setInspectPlayer] = useState<Player | null>(null);
   const [jerseyVariant, setJerseyVariant] = useState<'home' | 'away'>('home');
   const firstCount = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
   const injuredCount = state.players.filter((p) => p.teamId === userTeam.id && p.injuryDays > 0).length;
   const offerCount = state.incomingOffers?.length ?? 0;
+  const activeReq = state.managerRequest?.status === 'active' ? state.managerRequest : null;
+  const poachOffers = state.coachPoachOffers ?? [];
+  const demands = state.playerDemands ?? [];
+  const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const goalLabels: Record<Team['ownerGoal'], string> = {
     profit: '시즌 흑자 달성',
     fiveHundred: '5할 승률 (72승+)',
@@ -144,6 +154,113 @@ export const HomeTab: React.FC<Props> = ({
           </button>
         </div>
       </section>
+
+      {(activeReq || poachOffers.length > 0 || demands.length > 0) && (
+        <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" /> 구단 현안 · 요청
+            </h3>
+            <span className="text-[10px] text-slate-400">
+              {(activeReq ? 1 : 0) + poachOffers.length + demands.length}건
+            </span>
+          </div>
+
+          {activeReq && (
+            <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-sky-300 flex items-center gap-1">
+                  <ClipboardList className="w-3.5 h-3.5" /> 감독 보강 요청 ({activeReq.position} · OVR {activeReq.targetOvr}+)
+                </span>
+                <span className="text-[10px] text-sky-200/80">D-{Math.max(0, activeReq.deadlineDay - state.day)}</span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">{activeReq.message}</p>
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => onGoTab('market')}
+                  className="px-2.5 py-1 rounded-lg bg-sky-500 text-slate-950 font-bold text-[10px]"
+                >
+                  이적시장 이동
+                </button>
+                <button
+                  onClick={() => onGoTab('roster')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                >
+                  뎁스 차트 확인
+                </button>
+              </div>
+            </div>
+          )}
+
+          {poachOffers.map((o) => {
+            const fromTeam = teamById.get(o.fromTeamId);
+            return (
+              <div key={o.id} className="bg-violet-500/10 border border-violet-500/30 rounded-xl p-2.5 space-y-2">
+                <div className="text-[11px] font-bold text-violet-300 flex items-center gap-1">
+                  <UserMinus className="w-3.5 h-3.5" /> 코치 타팀 이적 오퍼 ({fromTeam?.branding.shortName ?? '타 구단'})
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">{o.note}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    onClick={() => onRespondCoachPoach(o.id, true)}
+                    className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                  >
+                    연봉 {o.offerSalary}억 잔류 설득
+                  </button>
+                  <button
+                    onClick={() => onRespondCoachPoach(o.id, false)}
+                    className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                  >
+                    이적 허용 (+{o.buyoutCompensation}억)
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {demands.map((d) => {
+            const p = state.players.find((x) => x.id === d.playerId);
+            if (!p) return null;
+            return (
+              <div key={d.id} className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setInspectPlayer(p)}
+                    className="font-bold text-rose-300 underline decoration-rose-400/50 text-left"
+                  >
+                    [{p.position}] {p.name} (OVR {p.overall}) 이적 요청
+                  </button>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200">
+                    {d.reasonType === 'playingTime' ? '출전불만' : d.reasonType === 'contender' ? '우승열망' : '사기저하'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-snug">{d.message}</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    onClick={() => onRespondPlayerDemand(d.id, 'tradeBlock')}
+                    className="py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold text-[10px]"
+                  >
+                    블록 등록
+                  </button>
+                  <button
+                    onClick={() => onRespondPlayerDemand(d.id, 'promisePlay')}
+                    className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                  >
+                    1군 기용약속
+                  </button>
+                  <button
+                    onClick={() => onRespondPlayerDemand(d.id, 'persuade')}
+                    className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                  >
+                    면담 설득
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
 
       {/* Season Calendar & Milestones */}
       <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
@@ -477,6 +594,19 @@ export const HomeTab: React.FC<Props> = ({
           home={teamById.get(selectedLog.homeId)}
           away={teamById.get(selectedLog.awayId)}
           onClose={() => setSelectedLog(null)}
+        />
+      )}
+
+      {inspectPlayer && (
+        <PlayerModal
+          player={inspectPlayer}
+          teamName={userTeam.branding.fullName}
+          userRegionId={userTeam.regionId}
+          isUserPlayer
+          scoutRating={scoutCoach?.rating ?? 55}
+          scoutStyle={scoutCoach?.style}
+          isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
+          onClose={() => setInspectPlayer(null)}
         />
       )}
     </div>

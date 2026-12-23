@@ -137,10 +137,11 @@ export const RosterTab: React.FC<Props> = ({
   const [sub, setSub] = useState<'all' | 'batters' | 'pitchers' | 'strategy' | 'coaches'>('all');
   const [viewMode, setViewMode] = useState<'ratings' | 'traits' | 'stats'>('ratings');
   const [favOnly, setFavOnly] = useState(false);
+  const [expiringOnly, setExpiringOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2>('all');
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
-  const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age'>('default');
+  const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age' | 'contract'>('default');
   const [contractMode, setContractMode] = useState(false);
   const [compactView, setCompactView] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -152,10 +153,12 @@ export const RosterTab: React.FC<Props> = ({
   const firstBatCount = myPlayers.filter((p) => p.rosterLevel === 1 && !p.isPitcher).length;
   const firstPitCount = myPlayers.filter((p) => p.rosterLevel === 1 && p.isPitcher).length;
   const secondTeamCount = myPlayers.filter((p) => p.rosterLevel === 2).length;
+  const expiringCount = myPlayers.filter((p) => p.contractYears <= 1).length;
 
   const posOrder: Record<string, number> = { SP: 1, RP: 2, C: 3, '1B': 4, '2B': 5, '3B': 6, SS: 7, LF: 8, CF: 9, RF: 10, DH: 11 };
   const filteredAll = [...myPlayers]
     .filter((p) => !favOnly || p.favorite)
+    .filter((p) => !expiringOnly || p.contractYears <= 1)
     .filter((p) => levelFilter === 'all' || p.rosterLevel === levelFilter)
     .filter((p) => !searchText.trim() || p.name.includes(searchText.trim()))
     .filter((p) => {
@@ -173,6 +176,7 @@ export const RosterTab: React.FC<Props> = ({
       if (sortBy === 'ethic') return b.personality.workEthic - a.personality.workEthic;
       if (sortBy === 'salary') return b.salary - a.salary;
       if (sortBy === 'age') return a.age - b.age;
+      if (sortBy === 'contract') return a.contractYears - b.contractYears || b.overall - a.overall;
       return a.rosterLevel - b.rosterLevel || Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || b.overall - a.overall;
     });
 
@@ -380,6 +384,7 @@ export const RosterTab: React.FC<Props> = ({
               <option value="ovr">OVR순</option>
               <option value="pot">잠재력순</option>
               <option value="pos">포지션순</option>
+              <option value="contract">계약잔여순</option>
               <option value="ethic">성격(성실)순</option>
               <option value="salary">연봉순</option>
               <option value="age">나이순</option>
@@ -405,11 +410,37 @@ export const RosterTab: React.FC<Props> = ({
             </button>
           </div>
 
+          {/* 1-Year Expiring Contract Quick Filter Pill */}
+          <div className="flex items-center gap-1.5 px-0.5">
+            <button
+              type="button"
+              onClick={() => setExpiringOnly((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition ${
+                expiringOnly
+                  ? 'bg-amber-500 text-slate-950 border-amber-300'
+                  : expiringCount > 0
+                  ? 'bg-amber-500/15 border-amber-400/50 text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-slate-900 border-slate-800 text-slate-500'
+              }`}
+            >
+              계약 1년 남음 ({expiringCount})
+            </button>
+            {expiringOnly && (
+              <span className="text-[10px] text-amber-300/80">만료 임박 선수만 표시 중</span>
+            )}
+          </div>
+
           {contractMode && (
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-bold text-amber-300">일괄 계약관리 ({selectedIds.length}명 선택)</span>
                 <div className="flex gap-1.5">
+                  <button
+                    onClick={() => setSelectedIds(filteredAll.filter((x) => x.contractYears <= 1).map((x) => x.id))}
+                    className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/40 text-amber-200 text-[10px] font-bold"
+                  >
+                    1년 만료 선택
+                  </button>
                   <button
                     onClick={() => setSelectedIds(filteredAll.map((x) => x.id))}
                     className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px]"
@@ -463,6 +494,7 @@ export const RosterTab: React.FC<Props> = ({
 
           {filteredAll.map((p) => {
             const checked = selectedIds.includes(p.id);
+            const isExpiring = p.contractYears <= 1;
             const cond = p.condition ?? 70;
             const statusIcons = [
               cond >= 82 ? '🔥' : cond <= 45 ? '❄️' : '',
@@ -476,7 +508,7 @@ export const RosterTab: React.FC<Props> = ({
                 <div
                   key={p.id}
                   className={`bg-slate-900 border rounded-lg px-2 py-1.5 flex items-center gap-1.5 text-[11px] ${
-                    checked ? 'border-amber-400/60' : 'border-slate-800'
+                    checked ? 'border-amber-400/60' : isExpiring ? 'border-amber-500/40' : 'border-slate-800'
                   }`}
                 >
                   {contractMode && (
@@ -506,6 +538,7 @@ export const RosterTab: React.FC<Props> = ({
                   >
                     {p.name}
                     {statusIcons && <span className="ml-1 text-[10px]">{statusIcons}</span>}
+                    {isExpiring && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300 font-bold">1년</span>}
                     {p.injuryDays > 0 && <span className="ml-1 text-[9px] text-rose-400">부상</span>}
                     {p.tradeRequested && <span className="ml-1 text-[9px] text-rose-300">요청</span>}
                   </button>
@@ -524,7 +557,7 @@ export const RosterTab: React.FC<Props> = ({
               );
             }
             return (
-            <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 space-y-1.5 text-xs ${checked ? 'border-amber-400/60' : 'border-slate-800'}`}>
+            <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 space-y-1.5 text-xs ${checked ? 'border-amber-400/60' : isExpiring ? 'border-amber-500/40' : 'border-slate-800'}`}>
               <div className="flex items-center justify-between gap-1.5">
                 {contractMode && (
                   <input
@@ -550,6 +583,11 @@ export const RosterTab: React.FC<Props> = ({
                     <span className="text-[10px] font-normal text-slate-400">
                       ({p.age}세·{p.isForeign ? p.nationality : getRegionName(p.hometownRegionId)})
                     </span>
+                    {isExpiring && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
+                        계약 1년 남음
+                      </span>
+                    )}
                     {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아</span>}
                     {p.isForeign && !p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외인</span>}
                     {p.naturalizedDomestic && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">국내전환</span>}

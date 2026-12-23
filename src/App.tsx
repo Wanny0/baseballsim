@@ -116,13 +116,46 @@ export default function App() {
     );
   }
 
+  const isChampion =
+    state.phase === 'offseason' && state.archives[0]?.championName === userTeam.branding.fullName;
+  const teamMood: 'champion' | 'postseason' | 'hot' | 'slump' | 'steady' = isChampion
+    ? 'champion'
+    : state.phase === 'postseason'
+    ? 'postseason'
+    : userTeam.record.streak >= 3
+    ? 'hot'
+    : userTeam.record.streak <= -3
+    ? 'slump'
+    : 'steady';
+  const primary = userTeam.branding.primaryColor;
+  const secondary = userTeam.branding.secondaryColor;
+  const ambientBg =
+    teamMood === 'champion'
+      ? `radial-gradient(ellipse 90% 48% at 15% 0%, ${primary}66 0%, transparent 65%), radial-gradient(ellipse 75% 42% at 88% 8%, rgba(251,191,36,0.34) 0%, transparent 62%), radial-gradient(ellipse 70% 45% at 50% 100%, rgba(245,158,11,0.2) 0%, transparent 68%), #060b16`
+      : teamMood === 'postseason'
+      ? `radial-gradient(ellipse 85% 45% at 12% 0%, ${primary}59 0%, transparent 65%), radial-gradient(ellipse 70% 42% at 90% 10%, rgba(245,158,11,0.26) 0%, transparent 60%), radial-gradient(ellipse 70% 40% at 50% 100%, ${secondary}1f 0%, transparent 68%), #060b16`
+      : teamMood === 'hot'
+      ? `radial-gradient(ellipse 85% 48% at 12% 0%, ${primary}61 0%, transparent 65%), radial-gradient(ellipse 70% 40% at 92% 10%, rgba(16,185,129,0.24) 0%, transparent 62%), radial-gradient(ellipse 65% 42% at 50% 100%, ${secondary}24 0%, transparent 70%), #060b16`
+      : teamMood === 'slump'
+      ? `radial-gradient(ellipse 85% 48% at 12% 0%, ${primary}33 0%, transparent 68%), radial-gradient(ellipse 75% 42% at 90% 10%, rgba(71,85,105,0.32) 0%, transparent 65%), radial-gradient(ellipse 70% 45% at 50% 100%, rgba(30,41,59,0.4) 0%, transparent 70%), #050911`
+      : `radial-gradient(ellipse 85% 48% at 12% 0%, ${primary}52 0%, transparent 66%), radial-gradient(ellipse 65% 38% at 90% 8%, ${secondary}24 0%, transparent 62%), radial-gradient(ellipse 60% 38% at 50% 100%, ${primary}24 0%, transparent 70%), #060b16`;
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div
+      className="min-h-screen text-slate-100 stadium-bg-grid transition-all duration-700"
+      style={{ backgroundColor: '#060b16', backgroundImage: ambientBg, backgroundAttachment: 'fixed' }}
+    >
       <div className="max-w-lg mx-auto min-h-screen flex flex-col">
         {/* Top Slim Header */}
-        <header className="sticky top-0 z-20 bg-slate-950/90 backdrop-blur border-b border-slate-800/80 px-4 py-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-2 min-w-0">
-            <TeamLogo branding={userTeam.branding} size={28} />
+        <header
+          className="sticky top-0 z-20 bg-slate-950/75 backdrop-blur-md border-b px-4 py-2 flex items-center justify-between transition-colors duration-500"
+          style={{
+            borderBottomColor: `${primary}66`,
+            boxShadow: `inset 0 2px 0 ${primary}`,
+          }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <TeamLogo branding={userTeam.branding} size={38} />
             <span className="font-bold text-sm truncate">{userTeam.branding.fullName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -1022,7 +1055,10 @@ export default function App() {
         )}
 
         {/* Bottom 5-Tab Navigation */}
-        <nav className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/95 backdrop-blur border-t border-slate-800 px-2 pt-1.5 safe-pb">
+        <nav
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/80 backdrop-blur-md border-t px-2 pt-1.5 safe-pb transition-colors duration-500"
+          style={{ borderTopColor: `${primary}55` }}
+        >
           <div className="grid grid-cols-5">
             {[
               {

@@ -209,92 +209,91 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
   const medGlowId = `mg-${uid}`;
 
   return (
-    <svg width={size} height={size} viewBox="0 0 120 120" className="shrink-0 drop-shadow-[0_6px_12px_rgba(2,6,23,0.65)]">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 120 120"
+      className="shrink-0"
+      style={{ filter: `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 8px ${branding.primaryColor}55)` }}
+    >
       <defs>
-        <linearGradient id={shieldGrad} x1="12%" y1="0%" x2="88%" y2="100%">
+        <linearGradient id={shieldGrad} x1="15%" y1="0%" x2="85%" y2="100%">
           <stop offset="0%" stopColor={branding.primaryColor} />
-          <stop offset="52%" stopColor="#0f172a" />
-          <stop offset="100%" stopColor="#020617" />
+          <stop offset="68%" stopColor={branding.primaryColor} stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#0f172a" />
         </linearGradient>
         <linearGradient id={rimGrad} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-          <stop offset="32%" stopColor={branding.secondaryColor} />
-          <stop offset="68%" stopColor="#e2e8f0" stopOpacity="0.82" />
-          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.96" />
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
+          <stop offset="38%" stopColor={branding.secondaryColor} />
+          <stop offset="72%" stopColor="#f8fafc" stopOpacity="0.88" />
+          <stop offset="100%" stopColor="#64748b" />
         </linearGradient>
-        <linearGradient id={glossGrad} x1="0%" y1="0%" x2="68%" y2="75%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.42" />
-          <stop offset="48%" stopColor="#ffffff" stopOpacity="0.08" />
+        <linearGradient id={glossGrad} x1="0%" y1="0%" x2="65%" y2="70%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
+          <stop offset="45%" stopColor="#ffffff" stopOpacity="0.08" />
           <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
-        <linearGradient id={ribbonGrad} x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor="#0f172a" stopOpacity="0.7" />
-          <stop offset="15%" stopColor={branding.secondaryColor} />
-          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.95" />
-          <stop offset="85%" stopColor={branding.secondaryColor} />
-          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.7" />
+        <linearGradient id={ribbonGrad} x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.35" />
+          <stop offset="22%" stopColor={branding.secondaryColor} />
+          <stop offset="100%" stopColor={branding.secondaryColor} />
         </linearGradient>
-        <radialGradient id={medGlowId} cx="50%" cy="42%" r="55%">
-          <stop offset="0%" stopColor={branding.secondaryColor} stopOpacity="0.4" />
-          <stop offset="65%" stopColor={branding.primaryColor} stopOpacity="0.16" />
-          <stop offset="100%" stopColor="#020617" stopOpacity="0.85" />
+        <radialGradient id={medGlowId} cx="50%" cy="38%" r="58%">
+          <stop offset="0%" stopColor="#1e293b" />
+          <stop offset="78%" stopColor="#0f172a" />
+          <stop offset="100%" stopColor="#020617" />
         </radialGradient>
         <clipPath id={clipId}>
-          <path d="M60 8 L106 23 V57 C106 87 83 103 60 113 C37 103 14 87 14 57 V23 Z" />
+          <path d="M60 7 L109 21 V58 C109 89 85 106 60 115 C35 106 11 89 11 58 V21 Z" />
         </clipPath>
       </defs>
 
-      {/* Outer Beveled Metallic Shield */}
-      <path d="M60 5 L109 21.5 V57 C109 90 84.5 106 60 116 C35.5 106 11 90 11 57 V21.5 Z" fill="#020617" fillOpacity="0.55" />
-      <path d="M60 6 L108 22 V57 C108 89 84 105 60 115 C36 105 12 89 12 57 V22 Z" fill={`url(#${rimGrad})`} />
-      {/* Main Shield Body */}
+      {/* Outer Shadow + Double-Beveled Metallic Sports Crest */}
+      <path d="M60 4 L112 19.5 V58 C112 91.5 86 108 60 118 C34 108 8 91.5 8 58 V19.5 Z" fill="#020617" fillOpacity="0.72" />
+      <path d="M60 5.5 L110.5 20.5 V58 C110.5 90 85 106.5 60 116 C35 106.5 9.5 90 9.5 58 V20.5 Z" fill={`url(#${rimGrad})`} />
+
+      {/* Vibrant Team-Color Shield Body */}
       <path
-        d="M60 10.5 L103.5 24.5 V57 C103.5 85.8 81.2 100.6 60 110 C38.8 100.6 16.5 85.8 16.5 57 V24.5 Z"
+        d="M60 10 L106 24 V58 C106 87 82.5 102 60 111 C37.5 102 14 87 14 58 V24 Z"
         fill={`url(#${shieldGrad})`}
         stroke={branding.secondaryColor}
-        strokeWidth="2.1"
+        strokeWidth="2.4"
       />
 
-      {/* Clipped Interior Details */}
+      {/* Clipped Interior Highlights */}
       <g clipPath={`url(#${clipId})`}>
-        {/* Subtle sunburst rays behind emblem */}
+        {/* Crisp dynamic sunburst behind medallion */}
         {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
           <path
             key={deg}
-            d="M60 49 L56 2 L64 2 Z"
+            d="M60 46 L54 -2 L66 -2 Z"
             fill="#ffffff"
-            fillOpacity="0.06"
-            transform={`rotate(${deg} 60 49)`}
+            fillOpacity="0.12"
+            transform={`rotate(${deg} 60 46)`}
           />
         ))}
-        {/* Lower chevron accent */}
-        <path d="M14 48 L60 72 L106 48 V116 H14 Z" fill={branding.primaryColor} fillOpacity="0.28" />
-        <path d="M14 53 L60 77 L106 53" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.25" strokeWidth="1.4" />
-        {/* Baseball seam stitch curves */}
-        <path d="M24 21 Q44 54 24 88" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.34" strokeWidth="1.9" strokeDasharray="3.2 3.2" />
-        <path d="M96 21 Q76 54 96 88" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.34" strokeWidth="1.9" strokeDasharray="3.2 3.2" />
-        {/* Inner bevel line */}
-        <path d="M60 15.5 L98.5 28 V56 C98.5 82 78.8 95.8 60 104.2 C41.2 95.8 21.5 82 21.5 56 V28 Z" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.4" />
-        {/* Glass sheen sweep */}
-        <path d="M12 6 H96 L30 92 H12 Z" fill={`url(#${glossGrad})`} />
+        {/* Subtle dark lower band for depth */}
+        <path d="M8 62 L60 80 L112 62 V118 H8 Z" fill="#020617" fillOpacity="0.34" />
+        {/* Inner silver bevel line */}
+        <path d="M60 15 L101 27.5 V57 C101 83 80 97 60 105.5 C40 97 19 83 19 57 V27.5 Z" fill="none" stroke="rgba(255,255,255,0.42)" strokeWidth="1.6" />
+        {/* Glossy studio sweep */}
+        <path d="M8 4 H102 L26 92 H8 Z" fill={`url(#${glossGrad})`} />
       </g>
 
-      {/* Center Emblem Medallion with radial glow */}
-      <circle cx="60" cy="49" r="25.5" fill="rgba(2,6,23,0.45)" />
-      <circle cx="60" cy="49" r="23.5" fill={`url(#${medGlowId})`} stroke={branding.secondaryColor} strokeOpacity="0.88" strokeWidth="2" />
-      <circle cx="60" cy="49" r="20.5" fill="none" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="1" />
-      <g transform="translate(39, 28) scale(1.16)">
+      {/* Large High-Contrast Center Emblem Medallion */}
+      <circle cx="60" cy="46" r="32.5" fill="rgba(2,6,23,0.55)" />
+      <circle cx="60" cy="46" r="30.5" fill={`url(#${medGlowId})`} stroke={branding.secondaryColor} strokeWidth="2.8" />
+      <circle cx="60" cy="46" r="27" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="1.2" />
+      <g transform="translate(33.4, 19.4) scale(1.48)">
         <EmblemVector emblem={branding.emblem} accentColor={branding.secondaryColor} size={36} />
       </g>
 
-      {/* Sculpted 3D Bottom Ribbon Banner */}
-      <path d="M18 81 L26 75 H94 L102 81 L94 97 H26 Z" fill="#020617" fillOpacity="0.78" />
-      <path d="M19 79 L26 74 H28 V93 H26 L19 88 L22 83.5 Z" fill={branding.primaryColor} stroke="#0f172a" strokeWidth="1.2" />
-      <path d="M101 79 L94 74 H92 V93 H94 L101 88 L98 83.5 Z" fill={branding.primaryColor} stroke="#0f172a" strokeWidth="1.2" />
-      <rect x="24" y="74.5" width="72" height="19.5" rx="5" fill={`url(#${ribbonGrad})`} stroke="#0f172a" strokeWidth="1.6" />
-      <rect x="26.5" y="76.8" width="67" height="14.9" rx="3.4" fill={branding.secondaryColor} />
-      <line x1="29" y1="78.2" x2="91" y2="78.2" stroke="#ffffff" strokeOpacity="0.58" strokeWidth="1" />
-      <text x="60" y="88.5" textAnchor="middle" fontSize="12" fontWeight="900" letterSpacing="0.8" fill="#0f172a">
+      {/* Bold Modern Nameplate Banner */}
+      <path d="M12 81 L18 77 H102 L108 81 L104 103 H16 Z" fill="#020617" fillOpacity="0.72" />
+      <rect x="14" y="79" width="92" height="23" rx="5.5" fill="#0f172a" stroke="#f8fafc" strokeOpacity="0.75" strokeWidth="1.6" />
+      <rect x="16.5" y="81.3" width="87" height="18.4" rx="4" fill={branding.secondaryColor} />
+      <rect x="16.5" y="81.3" width="87" height="7" rx="3.5" fill={`url(#${ribbonGrad})`} fillOpacity="0.65" />
+      <text x="60" y="96.2" textAnchor="middle" fontSize="15" fontWeight="900" letterSpacing="1" fill="#0f172a">
         {branding.shortName.slice(0, 3)}
       </text>
     </svg>

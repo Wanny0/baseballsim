@@ -862,14 +862,14 @@ export const ManageTab: React.FC<Props> = ({
       {section === 'brand' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-4">
           <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}33, #0f172a)` }}>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <TeamLogo branding={userTeam.branding} size={48} />
+            <div className="flex items-center gap-3 min-w-0">
+              <TeamLogo branding={userTeam.branding} size={72} />
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-400">현재 구단명</div>
                 <div className="text-base font-bold truncate">{userTeam.branding.fullName}</div>
               </div>
             </div>
-            <TeamUniform branding={userTeam.branding} size={50} />
+            <TeamUniform branding={userTeam.branding} size={64} />
           </div>
           <div className="space-y-1.5">
             <label className="text-xs text-slate-400">구단 애칭 변경</label>

@@ -200,14 +200,14 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
         {/* Team Branding, HD Logo, Uniform & Start Tier */}
         <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-4">
           <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${color.primary}33, #0f172a)` }}>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <TeamLogo branding={{ primaryColor: color.primary, secondaryColor: color.secondary, emblem: mascot.emblem, shortName: region.shortName }} size={52} />
+            <div className="flex items-center gap-3 min-w-0">
+              <TeamLogo branding={{ primaryColor: color.primary, secondaryColor: color.secondary, emblem: mascot.emblem, shortName: region.shortName }} size={68} />
               <div className="min-w-0">
                 <div className="text-[10px] text-slate-400">창단 예정 구단명 (지역 · 스폰서 · 이름)</div>
                 <div className="text-base font-bold truncate">{previewFullName}</div>
               </div>
             </div>
-            <TeamUniform branding={{ primaryColor: color.primary, secondaryColor: color.secondary, shortName: region.shortName, jerseyStyle }} size={54} />
+            <TeamUniform branding={{ primaryColor: color.primary, secondaryColor: color.secondary, shortName: region.shortName, jerseyStyle }} size={62} />
           </div>
 
           <div className="space-y-1.5">

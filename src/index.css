@@ -69,3 +69,9 @@ body {
   }
 }
 
+.stadium-bg-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+

@@ -106,10 +106,42 @@ export const HomeTab: React.FC<Props> = ({
       )}
 
       {/* Hero Team Card */}
+      {(() => {
+        const mood: 'champion' | 'postseason' | 'hot' | 'slump' | 'steady' = isChampCelebration
+          ? 'champion'
+          : state.phase === 'postseason'
+          ? 'postseason'
+          : userTeam.record.streak >= 3
+          ? 'hot'
+          : userTeam.record.streak <= -3
+          ? 'slump'
+          : 'steady';
+        const heroBg =
+          mood === 'champion'
+            ? `linear-gradient(135deg, ${userTeam.branding.primaryColor}70, rgba(245,158,11,0.28) 52%, #0f172a 95%)`
+            : mood === 'postseason'
+            ? `linear-gradient(135deg, ${userTeam.branding.primaryColor}62, rgba(217,119,6,0.24) 55%, #0f172a 96%)`
+            : mood === 'hot'
+            ? `linear-gradient(135deg, ${userTeam.branding.primaryColor}68, rgba(16,185,129,0.2) 55%, #0f172a 95%)`
+            : mood === 'slump'
+            ? `linear-gradient(135deg, ${userTeam.branding.primaryColor}30, rgba(51,65,85,0.45) 55%, #090e1a 96%)`
+            : `linear-gradient(135deg, ${userTeam.branding.primaryColor}58, #0f172a 80%)`;
+        const moodBadge =
+          mood === 'champion'
+            ? { text: '🏆 우승 분위기', cls: 'bg-amber-400/20 border-amber-300/60 text-amber-200' }
+            : mood === 'postseason'
+            ? { text: '⚾ 가을야구', cls: 'bg-amber-500/20 border-amber-400/50 text-amber-200' }
+            : mood === 'hot'
+            ? { text: `🔥 ${userTeam.record.streak}연승 상승세`, cls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200' }
+            : mood === 'slump'
+            ? { text: `🌧️ ${Math.abs(userTeam.record.streak)}연패 반전 필요`, cls: 'bg-slate-700/50 border-slate-500/50 text-slate-200' }
+            : null;
+        return (
       <section
-        className={`relative overflow-hidden rounded-2xl p-4 border border-slate-700/70 shadow-xl ${isHotStreak ? 'streak-glow' : ''}`}
+        className={`relative overflow-hidden rounded-2xl p-4 border shadow-xl transition-all duration-500 ${isHotStreak ? 'streak-glow' : ''}`}
         style={{
-          background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}45, #0f172a 76%)`,
+          background: heroBg,
+          borderColor: mood === 'champion' || mood === 'postseason' ? 'rgba(251,191,36,0.5)' : `${userTeam.branding.primaryColor}66`,
         }}
       >
         {/* Subtle SVG Stadium Floodlight Beams */}
@@ -117,62 +149,62 @@ export const HomeTab: React.FC<Props> = ({
           aria-hidden="true"
           viewBox="0 0 400 180"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-0 w-full h-full opacity-35"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-40"
         >
           <defs>
             <radialGradient id="fl-left" cx="8%" cy="0%" r="75%">
-              <stop offset="0%" stopColor="#fef08a" stopOpacity="0.45" />
-              <stop offset="55%" stopColor={userTeam.branding.secondaryColor} stopOpacity="0.08" />
+              <stop offset="0%" stopColor={mood === 'slump' ? '#94a3b8' : '#fef08a'} stopOpacity={mood === 'slump' ? '0.28' : '0.45'} />
+              <stop offset="55%" stopColor={userTeam.branding.secondaryColor} stopOpacity="0.1" />
               <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
             </radialGradient>
             <radialGradient id="fl-right" cx="92%" cy="0%" r="70%">
-              <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.38" />
-              <stop offset="55%" stopColor={userTeam.branding.primaryColor} stopOpacity="0.1" />
+              <stop offset="0%" stopColor={mood === 'hot' ? '#6ee7b7' : '#e0f2fe'} stopOpacity="0.35" />
+              <stop offset="55%" stopColor={userTeam.branding.primaryColor} stopOpacity="0.12" />
               <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
             </radialGradient>
           </defs>
           <rect x="0" y="0" width="400" height="180" fill="url(#fl-left)" />
           <rect x="0" y="0" width="400" height="180" fill="url(#fl-right)" />
-          <path d="M10 0 L170 180 L90 180 Z" fill="#fef9c3" fillOpacity="0.06" />
-          <path d="M390 0 L230 180 L310 180 Z" fill="#e0f2fe" fillOpacity="0.06" />
+          <path d="M10 0 L170 180 L90 180 Z" fill="#fef9c3" fillOpacity={mood === 'slump' ? '0.03' : '0.07'} />
+          <path d="M390 0 L230 180 L310 180 Z" fill="#e0f2fe" fillOpacity={mood === 'slump' ? '0.03' : '0.07'} />
         </svg>
 
         <div className="relative z-10">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <TeamLogo branding={userTeam.branding} size={52} />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <TeamLogo branding={userTeam.branding} size={76} />
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1">
-                <Calendar className="w-3 h-3" /> {state.year} 시즌 ·{' '}
+              <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1 flex-wrap">
+                <Calendar className="w-3 h-3 shrink-0" /> {state.year} 시즌 ·{' '}
                 {state.phase === 'regular' ? `${gamesPlayed} / 144경기` : state.phase === 'postseason' ? '포스트시즌' : '오프시즌'}
-                {isHotStreak && (
-                  <span className="ml-1 px-1.5 py-0.2 rounded-full bg-amber-400/20 border border-amber-300/60 text-amber-200 text-[9px] font-black">
-                    {userTeam.record.streak}연승
-                  </span>
-                )}
               </div>
-              <h2 className="text-lg font-bold leading-tight truncate">{userTeam.branding.fullName}</h2>
-              <div className="text-xs text-slate-300 mt-0.5 flex items-center gap-1 truncate">
+              <h2 className="text-lg font-black leading-tight truncate mt-0.5">{userTeam.branding.fullName}</h2>
+              <div className="text-[11px] text-slate-300 mt-0.5 flex items-center gap-1 truncate">
                 <Building2 className="w-3 h-3 shrink-0" /> {stadiumName}
-                {userTeam.facilities.dome && <span className="text-[10px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300">돔</span>}
+                {userTeam.facilities.dome && <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 shrink-0">돔</span>}
               </div>
+              {moodBadge && (
+                <div className={`inline-flex items-center mt-1 px-2 py-0.5 rounded-full border text-[9px] font-bold ${moodBadge.cls}`}>
+                  {moodBadge.text}
+                </div>
+              )}
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setJerseyVariant((v) => (v === 'home' ? 'away' : 'home'))}
               title="홈/원정 유니폼 전환"
               className="flex flex-col items-center active:scale-95 transition"
             >
-              <TeamUniform branding={userTeam.branding} size={48} variant={jerseyVariant} />
-              <span className="text-[9px] text-slate-300 bg-slate-950/70 px-1.5 rounded -mt-1 border border-slate-700/70">
+              <TeamUniform branding={userTeam.branding} size={58} variant={jerseyVariant} />
+              <span className="text-[9px] text-slate-300 bg-slate-950/75 px-1.5 rounded -mt-1 border border-slate-700/70">
                 {jerseyVariant === 'home' ? '홈' : '원정'}
               </span>
             </button>
-            <div className="text-right">
-              <div className="text-[11px] text-slate-400">순위</div>
-              <div className="text-2xl font-black text-amber-300">{rank}위</div>
+            <div className="text-right pl-0.5">
+              <div className="text-[10px] text-slate-400">순위</div>
+              <div className="text-2xl font-black text-amber-300 leading-none mt-0.5">{rank}위</div>
             </div>
           </div>
         </div>
@@ -233,6 +265,8 @@ export const HomeTab: React.FC<Props> = ({
         </div>
         </div>
       </section>
+        );
+      })()}
 
       {(activeReq || poachOffers.length > 0 || demands.length > 0) && (
         <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2.5">

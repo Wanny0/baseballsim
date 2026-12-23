@@ -54,7 +54,7 @@ export const BoxScoreModal: React.FC<Props> = ({ log, home, away, onClose }) => 
             </div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <div className="flex items-center gap-1.5">
-                {away && <TeamLogo branding={away.branding} size={26} />}
+                {away && <TeamLogo branding={away.branding} size={38} />}
                 <span className="font-bold text-sm">{away?.branding.shortName ?? '원정'}</span>
                 <span className="text-xl font-black text-amber-300">{log.awayScore}</span>
               </div>
@@ -62,7 +62,7 @@ export const BoxScoreModal: React.FC<Props> = ({ log, home, away, onClose }) => 
               <div className="flex items-center gap-1.5">
                 <span className="text-xl font-black text-emerald-300">{log.homeScore}</span>
                 <span className="font-bold text-sm">{home?.branding.shortName ?? '홈'}</span>
-                {home && <TeamLogo branding={home.branding} size={26} />}
+                {home && <TeamLogo branding={home.branding} size={38} />}
               </div>
             </div>
           </div>

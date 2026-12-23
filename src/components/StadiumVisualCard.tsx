@@ -7,8 +7,8 @@ interface Props {
 }
 
 export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
-  const { stadiumLevel, dome, amenitiesLevel, trainingLevel, farmLevel } = team.facilities;
-  const capacity = 12000 + (stadiumLevel - 1) * 4500 + (dome ? 5000 : 0);
+  const { stadiumLevel, dome, amenitiesLevel, trainingLevel, farmLevel, superDome, parkFactor, youthAcademy, travelLevel = 0 } = team.facilities;
+  const capacity = 12000 + (stadiumLevel - 1) * 4500 + (dome ? 5000 : 0) + (superDome ? 9000 : 0);
   const avgAtt = team.finances.avgAttendance ?? 0;
   const estOccupancy =
     avgAtt > 0 ? clamp(avgAtt / capacity, 0.15, 1) : clamp(0.35 + team.fanLoyalty * 0.0045, 0.3, 0.98);
@@ -16,6 +16,8 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
   const stadiumName = team.stadiumDeal ? team.stadiumDeal.stadiumFullName : team.stadiumBaseName;
   const primary = team.branding.primaryColor;
   const secondary = team.branding.secondaryColor;
+  const pfLabel = parkFactor === 'hitter' ? '타자친화' : parkFactor === 'pitcher' ? '투수친화' : '밸런스';
+  const travelLabel = travelLevel >= 2 ? '구단 전용기' : travelLevel === 1 ? '리무진 버스' : '일반 버스';
 
   // Grandstand height grows visibly with stadiumLevel (1..5)
   const standHeight = 14 + stadiumLevel * 6.5;
@@ -24,15 +26,18 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
   const scoreboardW = 36 + amenitiesLevel * 8;
   const scoreboardH = 12 + amenitiesLevel * 2;
   const scoreboardX = 160 - scoreboardW / 2;
-  const scoreboardY = standTopY - scoreboardH - (dome ? 2 : 5);
+  const scoreboardY = standTopY - scoreboardH - (dome || superDome ? 2 : 5);
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+    <div className={`bg-slate-950/80 border rounded-2xl p-3 space-y-2.5 ${superDome ? 'border-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.12)]' : 'border-slate-800'}`}>
       <div className="flex items-center justify-between text-xs gap-2">
         <div className="min-w-0">
-          <div className="font-bold text-slate-100 truncate">{stadiumName}</div>
+          <div className="font-bold text-slate-100 truncate flex items-center gap-1.5">
+            <span>{stadiumName}</span>
+            {superDome && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0">슈퍼돔</span>}
+          </div>
           <div className="text-[10px] text-slate-400">
-            수용 {capacity.toLocaleString()}석 · {dome ? '돔구장 (전천후)' : '야외구장'}
+            수용 {capacity.toLocaleString()}석 · {superDome ? 'MLB급 복합 돔구장' : dome ? '돔구장 (전천후)' : '야외구장'}
           </div>
         </div>
         <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
@@ -44,12 +49,12 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
       <svg viewBox="0 0 320 140" className="w-full h-auto rounded-xl border border-slate-800/80 overflow-hidden">
         <defs>
           <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={dome ? '#0f172a' : '#0b1530'} />
-            <stop offset="100%" stopColor={dome ? '#1e293b' : '#172554'} />
+            <stop offset="0%" stopColor={superDome ? '#171128' : dome ? '#0f172a' : '#0b1530'} />
+            <stop offset="100%" stopColor={superDome ? '#1e293b' : dome ? '#1e293b' : '#172554'} />
           </linearGradient>
           <linearGradient id="domeGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.26" />
-            <stop offset="65%" stopColor="#94a3b8" stopOpacity="0.12" />
+            <stop offset="0%" stopColor={superDome ? '#fbbf24' : '#38bdf8'} stopOpacity={superDome ? '0.28' : '0.26'} />
+            <stop offset="65%" stopColor={superDome ? '#38bdf8' : '#94a3b8'} stopOpacity="0.14" />
             <stop offset="100%" stopColor="#0f172a" stopOpacity="0.05" />
           </linearGradient>
           <linearGradient id="grassGrad" x1="0" y1="0" x2="0" y2="1">
@@ -62,7 +67,7 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         <rect x="0" y="0" width="320" height="140" fill="url(#skyGrad)" />
 
         {/* Stars (outdoor) */}
-        {!dome && (
+        {!dome && !superDome && (
           <g fill="#e2e8f0" opacity="0.55">
             <circle cx="38" cy="18" r="1" />
             <circle cx="82" cy="12" r="1.2" />
@@ -73,23 +78,33 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
           </g>
         )}
 
-        {/* Dome Roof */}
-        {dome && (
+        {/* Dome / Super Dome Roof */}
+        {(dome || superDome) && (
           <g>
             <path
               d="M 16 102 Q 160 -20 304 102 Z"
               fill="url(#domeGrad)"
-              stroke="#7dd3fc"
-              strokeOpacity="0.5"
-              strokeWidth="2"
+              stroke={superDome ? '#fbbf24' : '#7dd3fc'}
+              strokeOpacity={superDome ? '0.78' : '0.5'}
+              strokeWidth={superDome ? '2.4' : '2'}
             />
+            {superDome && (
+              <path
+                d="M 6 102 Q 160 -34 314 102"
+                fill="none"
+                stroke="#fde68a"
+                strokeOpacity="0.45"
+                strokeWidth="1.4"
+                strokeDasharray="6 4"
+              />
+            )}
             {[75, 118, 160, 202, 245].map((rx) => (
               <path
                 key={rx}
                 d={`M ${rx} 98 Q 160 ${Math.max(12, 58 - Math.abs(rx - 160) * 0.45)} ${320 - rx} 98`}
                 fill="none"
-                stroke="#bae6fd"
-                strokeOpacity="0.22"
+                stroke={superDome ? '#fde68a' : '#bae6fd'}
+                strokeOpacity={superDome ? '0.32' : '0.22'}
                 strokeWidth="1"
               />
             ))}
@@ -97,7 +112,7 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         )}
 
         {/* Floodlight Towers (outdoor & scales with amenities) */}
-        {!dome && (
+        {!dome && !superDome && (
           <g>
             <line x1={sideMargin + 8} y1="92" x2={sideMargin + 8} y2={standTopY - 18} stroke="#64748b" strokeWidth="2.5" />
             <rect x={sideMargin + 1} y={standTopY - 23} width="14" height="7" rx="1.5" fill="#fef08a" opacity={0.45 + amenitiesLevel * 0.11} />
@@ -127,7 +142,7 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
             width={scoreboardW - 6}
             height={Math.max(4, scoreboardH - 6)}
             rx="1"
-            fill={amenitiesLevel >= 4 ? '#0ea5e9' : '#10b981'}
+            fill={superDome ? '#f59e0b' : amenitiesLevel >= 4 ? '#0ea5e9' : '#10b981'}
             fillOpacity={0.3 + amenitiesLevel * 0.08}
           />
         </g>
@@ -159,7 +174,7 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
 
         {/* Outfield Wall */}
         <rect x="0" y="96" width="320" height="6" fill="#0f172a" />
-        <rect x="18" y="96.5" width="284" height="3" fill={secondary} fillOpacity="0.7" />
+        <rect x="18" y="96.5" width="284" height="3" fill={superDome ? '#fbbf24' : secondary} fillOpacity="0.75" />
 
         {/* Foreground Field & Infield Diamond */}
         <rect x="0" y="102" width="320" height="38" fill="url(#grassGrad)" />
@@ -192,8 +207,25 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">편의 Lv.{amenitiesLevel}</span>
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">트레이닝 Lv.{trainingLevel}</span>
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">2군 Lv.{farmLevel}</span>
-        {dome && (
+        {dome && !superDome && (
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold">돔구장</span>
+        )}
+        {superDome && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-bold">
+            슈퍼돔 · {pfLabel}
+          </span>
+        )}
+        <span className={`text-[10px] px-2 py-0.5 rounded-full border font-semibold ${
+          travelLevel >= 2
+            ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+            : travelLevel === 1
+            ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+            : 'bg-slate-900 border-slate-700 text-slate-400'
+        }`}>
+          {travelLabel}
+        </span>
+        {youthAcademy && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">유소년 아카데미</span>
         )}
       </div>
     </div>

@@ -25,9 +25,10 @@ interface Props {
   onSignForeign: (playerId: string, finalSalary?: number) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
-  onMultiTrade: (myPlayerIds: string[], aiTeamId: string, aiPlayerIds: string[]) => void;
+  onMultiTrade: (myPlayerIds: string[], aiTeamId: string, aiPlayerIds: string[], cashOffer?: number) => void;
   onToggleTradeBlock: (playerId: string) => void;
   onRespondOffer: (offerId: string, accept: boolean) => void;
+  onEmergencyRehab?: (playerId: string) => void;
 }
 
 export const MarketTab: React.FC<Props> = ({
@@ -43,6 +44,7 @@ export const MarketTab: React.FC<Props> = ({
   onMultiTrade,
   onToggleTradeBlock,
   onRespondOffer,
+  onEmergencyRehab,
 }) => {
   const [sub, setSub] = useState<'draft' | 'fa' | 'foreign' | 'block' | 'trade'>(
     state.phase === 'offseason' && state.draftPool.length > 0 ? 'draft' : 'block',
@@ -62,6 +64,7 @@ export const MarketTab: React.FC<Props> = ({
   const [pkgMyIds, setPkgMyIds] = useState<string[]>([]);
   const [pkgAiTeamId, setPkgAiTeamId] = useState<string | null>(null);
   const [pkgAiIds, setPkgAiIds] = useState<string[]>([]);
+  const [pkgCashOffer, setPkgCashOffer] = useState<number>(0);
   const [addMyId, setAddMyId] = useState<string>('');
   const [inspectPlayer, setInspectPlayer] = useState<Player | null>(null);
   const [comparePair, setComparePair] = useState<{
@@ -714,21 +717,25 @@ export const MarketTab: React.FC<Props> = ({
         const pkgAiPlayers = pkgAiIds
           .map((id) => state.players.find((p) => p.id === id && p.teamId === pkgAiTeamId))
           .filter((p): p is Player => Boolean(p));
+        const maxCashOffer = Math.min(80, Math.floor(Math.max(0, userTeam.finances.cash)));
+        const clampedCash = Math.min(pkgCashOffer, maxCashOffer);
+        const cashValBonus = Math.round(clampedCash * 0.9);
         const myPkgVal = pkgMyPlayers.reduce((sum, p) => sum + calcTradeValue(p, aiModeForPkg), 0);
+        const totalMyPkgVal = myPkgVal + cashValBonus;
         const aiPkgVal = pkgAiPlayers.reduce((sum, p) => sum + calcTradeValue(p, aiModeForPkg), 0);
         const aiReqVal = Math.round(aiPkgVal * 0.94);
-        const ratio = aiReqVal > 0 ? Math.min(100, Math.round((myPkgVal / aiReqVal) * 100)) : 0;
+        const ratio = aiReqVal > 0 ? Math.min(100, Math.round((totalMyPkgVal / aiReqVal) * 100)) : 0;
         const pkgAccepted =
-          pkgMyPlayers.length >= 1 &&
+          (pkgMyPlayers.length >= 1 || clampedCash > 0) &&
           pkgAiPlayers.length >= 1 &&
           Boolean(pkgAiTeamId) &&
-          myPkgVal >= aiReqVal;
+          totalMyPkgVal >= aiReqVal;
 
         const handleAutoFill = () => {
           if (pkgAiPlayers.length === 0 || !pkgAiTeamId) return;
           const remainingSlots = 3 - pkgMyPlayers.length;
           if (remainingSlots <= 0) return;
-          const deficit = Math.max(0, aiReqVal - myPkgVal);
+          const deficit = Math.max(0, aiReqVal - totalMyPkgVal);
           if (deficit <= 0) return;
           const cands = myPlayers
             .filter((p) => !p.favorite && !pkgMyIds.includes(p.id))
@@ -783,14 +790,15 @@ export const MarketTab: React.FC<Props> = ({
               {/* 3:3 Package Builder */}
               <section className="bg-slate-900 border border-slate-700/80 rounded-2xl p-3 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3)</span>
-                  {(pkgMyIds.length > 0 || pkgAiIds.length > 0) && (
+                  <span className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3 · 현금 포함)</span>
+                  {(pkgMyIds.length > 0 || pkgAiIds.length > 0 || pkgCashOffer > 0) && (
                     <button
                       type="button"
                       onClick={() => {
                         setPkgMyIds([]);
                         setPkgAiIds([]);
                         setPkgAiTeamId(null);
+                        setPkgCashOffer(0);
                       }}
                       className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300"
                     >
@@ -803,7 +811,10 @@ export const MarketTab: React.FC<Props> = ({
                 <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1.5">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-semibold text-rose-300">내 패키지 ({pkgMyPlayers.length}/3)</span>
-                    <span className="text-slate-400">가치 <b className="text-emerald-300">{myPkgVal}</b></span>
+                    <span className="text-slate-400">
+                      총 가치 <b className="text-emerald-300">{totalMyPkgVal}</b>
+                      {clampedCash > 0 && <span className="text-amber-300"> (현금 +{cashValBonus})</span>}
+                    </span>
                   </div>
                   {pkgMyPlayers.length > 0 && (
                     <div className="flex flex-wrap gap-1">
@@ -845,6 +856,36 @@ export const MarketTab: React.FC<Props> = ({
                       </button>
                     </div>
                   )}
+                  {/* Cash sweetener presets */}
+                  <div className="pt-1 border-t border-slate-800/80 space-y-1">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-amber-300 font-semibold">현금 추가 (보유 {userTeam.finances.cash.toFixed(1)}억)</span>
+                      <span className="text-slate-400">{clampedCash > 0 ? `+${clampedCash}억 (가치 +${cashValBonus})` : '미포함'}</span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[0, 10, 25, 50, 80].map((amt) => {
+                        const affordable = amt <= maxCashOffer;
+                        const active = clampedCash === amt;
+                        return (
+                          <button
+                            key={amt}
+                            type="button"
+                            disabled={!affordable}
+                            onClick={() => setPkgCashOffer(amt)}
+                            className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                              active
+                                ? 'bg-amber-400 border-amber-300 text-slate-950'
+                                : affordable
+                                ? 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-400/50'
+                                : 'bg-slate-900/50 border-slate-800 text-slate-600 cursor-not-allowed'
+                            }`}
+                          >
+                            {amt === 0 ? '0억' : `+${amt}억`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 {/* Opponent package */}
@@ -878,7 +919,7 @@ export const MarketTab: React.FC<Props> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[10px]">
                       <span className={pkgAccepted ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
-                        {pkgAccepted ? '성사 가능 (가치 충족!)' : `가치 부족 (${Math.max(0, aiReqVal - myPkgVal)} 더 필요)`}
+                        {pkgAccepted ? '성사 가능 (가치 충족!)' : `가치 부족 (${Math.max(0, aiReqVal - totalMyPkgVal)} 더 필요)`}
                       </span>
                       <span className="text-slate-400">{ratio}%</span>
                     </div>
@@ -902,17 +943,18 @@ export const MarketTab: React.FC<Props> = ({
                         disabled={!pkgAccepted}
                         onClick={() => {
                           if (pkgAiTeamId && pkgAccepted) {
-                            onMultiTrade(pkgMyIds, pkgAiTeamId, pkgAiIds);
+                            onMultiTrade(pkgMyIds, pkgAiTeamId, pkgAiIds, clampedCash > 0 ? clampedCash : undefined);
                             setPkgMyIds([]);
                             setPkgAiIds([]);
                             setPkgAiTeamId(null);
+                            setPkgCashOffer(0);
                           }
                         }}
                         className={`py-2 rounded-xl font-bold text-[11px] ${
                           pkgAccepted ? 'bg-emerald-500 text-slate-950 active:scale-[0.99]' : 'bg-slate-800 text-slate-500'
                         }`}
                       >
-                        패키지 트레이드 제안
+                        {clampedCash > 0 ? `트레이드 (+${clampedCash}억)` : '패키지 트레이드 제안'}
                       </button>
                     </div>
                   </div>
@@ -1076,9 +1118,11 @@ export const MarketTab: React.FC<Props> = ({
           scoutRating={scoutRating}
           scoutStyle={scoutStyle}
           isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
+          teamCash={userTeam.finances.cash}
           onClose={() => setInspectPlayer(null)}
           onToggleTradeBlock={inspectPlayer.teamId === userTeam.id ? onToggleTradeBlock : undefined}
           onReleasePlayer={inspectPlayer.teamId === userTeam.id ? onReleasePlayer : undefined}
+          onEmergencyRehab={inspectPlayer.teamId === userTeam.id ? onEmergencyRehab : undefined}
         />
       )}
     </div>

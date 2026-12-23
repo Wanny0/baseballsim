@@ -1,7 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
-import { advanceAiDraftPicks, advancePostseason, applyAiRosterAutoFix, applyRivalTransferPenalty, businessUpgradeCost, checkManagerRequestFulfillment, proposeRetirement, pushMediaArticle, respondCoachPoachOffer, respondPlayerDemand, runDraftLottery, sanitizeGameState, simulateDays, sortCoachesByRole, startNextSeason, upgradeFacilityCost } from './sim/engine';
+import {
+  TRAVEL_UPGRADE_COSTS,
+  advanceAiDraftPicks,
+  advancePostseason,
+  applyAiRosterAutoFix,
+  applyEmergencyRehab,
+  applyRivalTransferPenalty,
+  applySpecialTraining,
+  businessUpgradeCost,
+  checkManagerRequestFulfillment,
+  proposeRetirement,
+  pushMediaArticle,
+  respondCoachPoachOffer,
+  respondPlayerDemand,
+  runDraftLottery,
+  runSpringCamp,
+  sanitizeGameState,
+  simulateDays,
+  sortCoachesByRole,
+  startNextSeason,
+  upgradeFacilityCost,
+} from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
 import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
@@ -212,6 +233,12 @@ export default function App() {
                 }
                 commit(next, msg);
               }}
+              onEmergencyRehab={(playerId) => {
+                const next = structuredClone(state);
+                const res = applyEmergencyRehab(next, playerId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
             />
           )}
 
@@ -258,7 +285,7 @@ export default function App() {
                 playSound('deal');
                 commit(next, `${deal.sponsorName} 서브 스폰서 체결`);
               }}
-              onUpgradeFacility={(kind) => {
+              onUpgradeFacility={(kind, parkFactor) => {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 if (kind === 'dome') {
@@ -268,6 +295,42 @@ export default function App() {
                   t.fanLoyalty = clamp(t.fanLoyalty + 8, 10, 100);
                   playSound('deal');
                   commit(next, '돔구장이 완공되었습니다!');
+                  return;
+                }
+                if (kind === 'travel') {
+                  const cur = t.facilities.travelLevel ?? 0;
+                  if (cur >= 2) return;
+                  const cost = TRAVEL_UPGRADE_COSTS[cur];
+                  if (t.finances.cash < cost) return;
+                  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                  t.facilities.travelLevel = cur + 1;
+                  t.fanLoyalty = clamp(t.fanLoyalty + (cur === 1 ? 4 : 1), 10, 100);
+                  const label = cur === 1 ? '구단 전용기' : '리무진 구단 버스';
+                  pushMediaArticle(next, next.day, 'business', `[구단 투자] ${t.branding.shortName}, ${label} 도입 완료!`, 'pos');
+                  playSound('deal');
+                  commit(next, `${label} 도입 완료! (-${cost}억, 원정 피로 대폭 감소)`);
+                  return;
+                }
+                if (kind === 'superDome') {
+                  if (t.facilities.superDome || !t.facilities.dome || t.facilities.stadiumLevel < 5 || t.finances.cash < 350) return;
+                  t.finances.cash = Math.round((t.finances.cash - 350) * 10) / 10;
+                  t.facilities.superDome = true;
+                  t.facilities.parkFactor = parkFactor ?? 'balanced';
+                  t.fanLoyalty = clamp(t.fanLoyalty + 10, 10, 100);
+                  const pfName = t.facilities.parkFactor === 'hitter' ? '타자친화' : t.facilities.parkFactor === 'pitcher' ? '투수친화' : '밸런스';
+                  pushMediaArticle(next, next.day, 'business', `[대형 프로젝트] ${t.branding.shortName}, MLB급 슈퍼 복합 돔구장 완공! (${pfName})`, 'pos');
+                  playSound('champion');
+                  commit(next, `MLB급 슈퍼 복합 돔구장 완공! (-350억 · ${pfName})`);
+                  return;
+                }
+                if (kind === 'youthAcademy') {
+                  if (t.facilities.youthAcademy || t.finances.cash < 180) return;
+                  t.finances.cash = Math.round((t.finances.cash - 180) * 10) / 10;
+                  t.facilities.youthAcademy = true;
+                  t.fanLoyalty = clamp(t.fanLoyalty + 4, 10, 100);
+                  pushMediaArticle(next, next.day, 'business', `[미래 투자] ${t.branding.shortName}, 자체 유소년 아카데미 건립!`, 'pos');
+                  playSound('deal');
+                  commit(next, '구단 유소년 아카데미 완공! (-180억 · 매년 유망주 1~2명 자체 배출)');
                   return;
                 }
                 const key =
@@ -285,6 +348,34 @@ export default function App() {
                 t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
                 playSound('deal');
                 commit(next, `시설 업그레이드 완료 (Lv.${t.facilities[key]})`);
+              }}
+              onChangeParkFactor={(parkFactor) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (!t.facilities.superDome || t.facilities.parkFactor === parkFactor || t.finances.cash < 50) return;
+                t.finances.cash = Math.round((t.finances.cash - 50) * 10) / 10;
+                t.facilities.parkFactor = parkFactor;
+                const pfName = parkFactor === 'hitter' ? '타자친화' : parkFactor === 'pitcher' ? '투수친화' : '밸런스';
+                playSound('deal');
+                commit(next, `구장 파크팩터 리모델링 완료: ${pfName} (-50억)`);
+              }}
+              onRunSpringCamp={(tier) => {
+                const next = structuredClone(state);
+                const res = runSpringCamp(next, tier);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onSpecialTraining={(playerId, mode, target) => {
+                const next = structuredClone(state);
+                const res = applySpecialTraining(next, playerId, mode, target);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onEmergencyRehab={(playerId) => {
+                const next = structuredClone(state);
+                const res = applyEmergencyRehab(next, playerId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
               }}
               onUpgradeBusiness={(kind) => {
                 const next = structuredClone(state);
@@ -628,6 +719,12 @@ export default function App() {
                 playSound('alert');
                 commit(next, `${playerIds.length}명 일괄 방출 (연봉 ${deadSum}억 지급)`);
               }}
+              onEmergencyRehab={(playerId) => {
+                const next = structuredClone(state);
+                const res = applyEmergencyRehab(next, playerId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
             />
           )}
 
@@ -768,8 +865,16 @@ export default function App() {
                 playSound('deal');
                 commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
-              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds) => {
-                if (myPlayerIds.length < 1 || myPlayerIds.length > 3 || aiPlayerIds.length < 1 || aiPlayerIds.length > 3) return;
+              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds, cashOffer = 0) => {
+                const safeCash = Math.max(0, Math.round(cashOffer));
+                if (
+                  (myPlayerIds.length < 1 && safeCash <= 0) ||
+                  myPlayerIds.length > 3 ||
+                  aiPlayerIds.length < 1 ||
+                  aiPlayerIds.length > 3
+                ) {
+                  return;
+                }
                 const next = structuredClone(state);
                 const myPs = myPlayerIds
                   .map((id) => next.players.find((x) => x.id === id && x.teamId === next.userTeamId))
@@ -780,6 +885,15 @@ export default function App() {
                 if (myPs.length !== myPlayerIds.length || aiPs.length !== aiPlayerIds.length) return;
                 const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
                 const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
+                if (safeCash > 0 && uTeam.finances.cash < safeCash) {
+                  playSound('alert');
+                  setToast(`보유 자금이 부족합니다. (필요 ${safeCash}억)`);
+                  return;
+                }
+                if (safeCash > 0) {
+                  uTeam.finances.cash = Math.round((uTeam.finances.cash - safeCash) * 10) / 10;
+                  aTeam.finances.cash = Math.round((aTeam.finances.cash + safeCash) * 10) / 10;
+                }
                 const myIdSet = new Set(myPlayerIds);
                 const aiIdSet = new Set(aiPlayerIds);
                 for (const p of myPs) {
@@ -803,18 +917,19 @@ export default function App() {
                 for (const p of aiPs) {
                   if (checkManagerRequestFulfillment(next, p)) fulfilled = true;
                 }
-                const outStr = myPs.map((p) => p.name).join('·');
+                const cashTag = safeCash > 0 ? ` + 현금 ${safeCash}억` : '';
+                const outStr = myPs.length > 0 ? `${myPs.map((p) => p.name).join('·')}${cashTag}` : `현금 ${safeCash}억`;
                 const inStr = aiPs.map((p) => p.name).join('·');
                 next.notifications.unshift({
                   id: uid('n'),
                   day: next.day,
-                  text: `패키지 트레이드 (${myPs.length}:${aiPs.length}): ${outStr} ↔ ${inStr}`,
+                  text: `패키지 트레이드 (${myPs.length}:${aiPs.length}${safeCash > 0 ? `, +${safeCash}억` : ''}): ${outStr} ↔ ${inStr}`,
                   type: 'good',
                 });
                 playSound('deal');
                 commit(
                   next,
-                  `트레이드(${myPs.length}:${aiPs.length}) 성사: ${inStr} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
+                  `트레이드(${myPs.length}:${aiPs.length}${safeCash > 0 ? ` + ${safeCash}억` : ''}) 성사: ${inStr} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
                 );
               }}
               onToggleTradeBlock={(playerId) => {
@@ -860,6 +975,12 @@ export default function App() {
                 }
                 playSound('click');
                 commit(next, '트레이드 오퍼를 거절했습니다.');
+              }}
+              onEmergencyRehab={(playerId) => {
+                const next = structuredClone(state);
+                const res = applyEmergencyRehab(next, playerId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
               }}
             />
           )}

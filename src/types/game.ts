@@ -130,6 +130,8 @@ export interface Player {
   retirementRefused?: boolean; // 은퇴 제안 거절 → 시즌 후 미계약 FA 방출
   farmStats?: FarmStats; // 2군(퓨처스리그) 성적
   isAsianQuota?: boolean; // 아시아쿼터 선수 여부
+  specialTrainedYear?: number; // 해당 시즌 개인 특훈 완료 연도
+  emergencyRehabUsed?: boolean; // 현재 부상에서 긴급 재활 사용 여부
 }
 
 export interface FarmStats {
@@ -255,6 +257,10 @@ export interface Facilities {
   amenitiesLevel: number; // 1..5 (전광판/푸드/굿즈존)
   trainingLevel: number; // 1..5 (트레이닝/재활)
   farmLevel: number; // 1..5 (2군 육성)
+  superDome?: boolean; // MLB급 슈퍼 복합 돔구장
+  parkFactor?: 'balanced' | 'hitter' | 'pitcher';
+  youthAcademy?: boolean; // 구단 유소년 아카데미
+  travelLevel?: number; // 0: 일반 버스, 1: 리무진 버스, 2: 구단 전용기
 }
 
 export interface TeamFinances {
@@ -343,6 +349,10 @@ export interface Team {
     fanEventDay: number;
     farmClinicDay?: number;
   };
+  springCampTier?: 'domestic' | 'okinawa' | 'arizona';
+  springCampYear?: number;
+  specialTrainingsUsedYear?: number;
+  specialTrainingsCount?: number;
 }
 
 export interface ScheduledGame {

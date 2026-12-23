@@ -16,6 +16,7 @@ interface Props {
   onAutoFixRoster: () => void;
   onRespondCoachPoach: (offerId: string, retain: boolean) => void;
   onRespondPlayerDemand: (demandId: string, action: 'tradeBlock' | 'promisePlay' | 'persuade') => void;
+  onEmergencyRehab?: (playerId: string) => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -28,6 +29,7 @@ export const HomeTab: React.FC<Props> = ({
   onAutoFixRoster,
   onRespondCoachPoach,
   onRespondPlayerDemand,
+  onEmergencyRehab,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -685,6 +687,8 @@ export const HomeTab: React.FC<Props> = ({
           scoutRating={scoutCoach?.rating ?? 55}
           scoutStyle={scoutCoach?.style}
           isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
+          teamCash={userTeam.finances.cash}
+          onEmergencyRehab={onEmergencyRehab}
           onClose={() => setInspectPlayer(null)}
         />
       )}

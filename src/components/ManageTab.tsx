@@ -1,6 +1,13 @@
 import React, { useRef, useState } from 'react';
-import { GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
-import { businessUpgradeCost, getIncomeForecast, getSponsorGoalProgress, upgradeFacilityCost } from '../sim/engine';
+import { BatterPosition, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
+import {
+  TRAVEL_UPGRADE_COSTS,
+  businessUpgradeCost,
+  getEmergencyRehabCost,
+  getIncomeForecast,
+  getSponsorGoalProgress,
+  upgradeFacilityCost,
+} from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
 import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
@@ -12,7 +19,14 @@ interface Props {
   onAcceptNamingSponsor: (sponsor: NamingSponsor) => void;
   onAcceptStadiumDeal: (deal: StadiumNamingDeal) => void;
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
-  onUpgradeFacility: (kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm') => void;
+  onUpgradeFacility: (
+    kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm' | 'travel' | 'superDome' | 'youthAcademy',
+    parkFactor?: 'balanced' | 'hitter' | 'pitcher',
+  ) => void;
+  onChangeParkFactor: (parkFactor: 'balanced' | 'hitter' | 'pitcher') => void;
+  onRunSpringCamp: (tier: 'domestic' | 'okinawa' | 'arizona') => void;
+  onSpecialTraining: (playerId: string, mode: 'stat' | 'position', target: string) => void;
+  onEmergencyRehab: (playerId: string) => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
   onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent' | 'farmClinic') => void;
   onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string; jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan' }) => void;
@@ -50,6 +64,10 @@ export const ManageTab: React.FC<Props> = ({
   onAcceptStadiumDeal,
   onAcceptSubSponsor,
   onUpgradeFacility,
+  onChangeParkFactor,
+  onRunSpringCamp,
+  onSpecialTraining,
+  onEmergencyRehab,
   onUpgradeBusiness,
   onRunMediaCampaign,
   onUpdateBranding,
@@ -58,11 +76,22 @@ export const ManageTab: React.FC<Props> = ({
   onResetGame,
 }) => {
   const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
+  const [selectedParkFactor, setSelectedParkFactor] = useState<'balanced' | 'hitter' | 'pitcher'>(
+    userTeam.facilities.parkFactor ?? 'balanced',
+  );
+  const [trainPlayerId, setTrainPlayerId] = useState<string>('');
+  const [trainMode, setTrainMode] = useState<'stat' | 'position'>('stat');
+  const [trainTarget, setTrainTarget] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const payroll = state.players.filter((p) => p.teamId === userTeam.id).reduce((acc, p) => acc + p.salary, 0);
+  const userPlayers = state.players
+    .filter((p) => p.teamId === userTeam.id)
+    .sort((a, b) => b.overall - a.overall);
+  const payroll = userPlayers.reduce((acc, p) => acc + p.salary, 0);
   const biz = userTeam.businessUpgrades ?? { goodsShop: 0, foodCourt: 0, vipLounge: 0, ottChannel: 0 };
   const cd = userTeam.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
-  const famousCount = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1 && (p.fame ?? 30) >= 60).length;
+  const famousCount = userPlayers.filter((p) => p.rosterLevel === 1 && (p.fame ?? 30) >= 60).length;
+  const injuredForRehab = userPlayers.filter((p) => p.injuryDays >= 4 && !p.emergencyRehabUsed);
+  const specialUsed = userTeam.specialTrainingsUsedYear === state.year ? (userTeam.specialTrainingsCount ?? 0) : 0;
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -74,7 +103,7 @@ export const ManageTab: React.FC<Props> = ({
       <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'sponsor', label: '스폰서', icon: Briefcase },
-          { id: 'business', label: '수익사업', icon: Store },
+          { id: 'business', label: '육성·사업', icon: Store },
           { id: 'facility', label: '시설', icon: Building2 },
           { id: 'brand', label: '네이밍', icon: Palette },
           { id: 'budget', label: '예산', icon: Wallet },
@@ -314,6 +343,226 @@ export const ManageTab: React.FC<Props> = ({
 
       {section === 'business' && (
         <div className="space-y-4">
+          {/* Spring Camp */}
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-sky-300">해외 스프링캠프 (시즌당 1회)</h3>
+              <span className="text-[10px] font-bold text-slate-400">
+                {userTeam.springCampYear === state.year
+                  ? `완료 (${userTeam.springCampTier === 'arizona' ? '애리조나' : userTeam.springCampTier === 'okinawa' ? '오키나와' : '국내'})`
+                  : state.phase === 'offseason' || state.day <= 15
+                  ? '진행 가능'
+                  : '시즌 초/오프시즌 가능'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              오프시즌 또는 개막 15일 이내에 전지훈련지를 선택해 컨디션·사기·유망주 성장·부상 저항 보너스를 받습니다.
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { tier: 'domestic' as const, label: '국내 캠프', cost: 0, desc: '컨디션+3 · 사기+2' },
+                { tier: 'okinawa' as const, label: '오키나와', cost: 25, desc: '유망주+1~2 · 부상-10%' },
+                { tier: 'arizona' as const, label: '애리조나', cost: 60, desc: '유망주+2~3 · 부상-20%' },
+              ].map((camp) => {
+                const canRun =
+                  userTeam.springCampYear !== state.year &&
+                  (state.phase === 'offseason' || state.day <= 15) &&
+                  userTeam.finances.cash >= camp.cost;
+                return (
+                  <button
+                    key={camp.tier}
+                    type="button"
+                    disabled={!canRun}
+                    onClick={() => onRunSpringCamp(camp.tier)}
+                    className={`rounded-xl p-2 border text-left transition ${
+                      canRun
+                        ? 'bg-slate-950 border-sky-500/40 hover:border-sky-400 active:scale-[0.98]'
+                        : 'bg-slate-950/50 border-slate-800 opacity-55 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold text-slate-100">{camp.label}</div>
+                    <div className="text-[10px] font-bold text-amber-300 mt-0.5">{camp.cost === 0 ? '무료' : `${camp.cost}억`}</div>
+                    <div className="text-[9px] text-slate-400 mt-0.5 leading-tight">{camp.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 1:1 Special Training / Secondary Position */}
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-emerald-300">선수 1:1 개인 특훈 · 부포지션 습득</h3>
+              <span className="text-[10px] font-bold text-amber-300">이번 시즌 {specialUsed}/2회</span>
+            </div>
+            {(() => {
+              const chosenPlayer = userPlayers.find((p) => p.id === trainPlayerId) ?? userPlayers[0];
+              const isPitcher = chosenPlayer?.isPitcher ?? false;
+              const statOpts = isPitcher
+                ? [
+                    { id: 'stuff', label: '구위' },
+                    { id: 'control', label: '제구' },
+                    { id: 'breaking', label: '변화' },
+                    { id: 'stamina', label: '체력' },
+                  ]
+                : [
+                    { id: 'contact', label: '컨택' },
+                    { id: 'power', label: '파워' },
+                    { id: 'eye', label: '선구' },
+                    { id: 'speed', label: '주력' },
+                    { id: 'defense', label: '수비' },
+                  ];
+              const allPos: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+              const posOpts = chosenPlayer && !isPitcher
+                ? allPos.filter(
+                    (pos) =>
+                      pos !== (chosenPlayer.primaryPosition ?? chosenPlayer.position) &&
+                      !(chosenPlayer.secondaryPositions ?? []).includes(pos),
+                  )
+                : [];
+              const effMode: 'stat' | 'position' = !isPitcher && trainMode === 'position' && posOpts.length > 0 ? 'position' : 'stat';
+              const effTarget =
+                effMode === 'stat'
+                  ? statOpts.some((s) => s.id === trainTarget)
+                    ? trainTarget
+                    : statOpts[0].id
+                  : posOpts.includes(trainTarget as BatterPosition)
+                  ? trainTarget
+                  : posOpts[0] ?? '';
+              const cost = effMode === 'stat' ? 35 : 40;
+              const alreadyTrained = chosenPlayer?.specialTrainedYear === state.year;
+              const canTrain =
+                Boolean(chosenPlayer) &&
+                !alreadyTrained &&
+                specialUsed < 2 &&
+                userTeam.finances.cash >= cost &&
+                Boolean(effTarget);
+
+              return (
+                <div className="space-y-2 text-xs">
+                  <select
+                    value={chosenPlayer?.id ?? ''}
+                    onChange={(e) => {
+                      setTrainPlayerId(e.target.value);
+                      setTrainTarget('');
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-[11px]"
+                  >
+                    {userPlayers.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        [{p.position}] {p.name} ({p.age}세 · OVR {p.overall}){p.specialTrainedYear === state.year ? ' · 완료' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrainMode('stat');
+                        setTrainTarget('');
+                      }}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold border ${
+                        effMode === 'stat' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      능력치 특훈 (+3~5 · 35억)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isPitcher || posOpts.length === 0}
+                      onClick={() => {
+                        setTrainMode('position');
+                        setTrainTarget('');
+                      }}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold border disabled:opacity-40 ${
+                        effMode === 'position' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      부포지션 습득 (40억)
+                    </button>
+                  </div>
+                  <div className="flex gap-1 flex-wrap">
+                    {effMode === 'stat'
+                      ? statOpts.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => setTrainTarget(s.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                              effTarget === s.id ? 'bg-emerald-400 border-emerald-300 text-slate-950' : 'bg-slate-950 border-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {s.label}
+                          </button>
+                        ))
+                      : posOpts.map((pos) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() => setTrainTarget(pos)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                              effTarget === pos ? 'bg-sky-400 border-sky-300 text-slate-950' : 'bg-slate-950 border-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {pos}
+                          </button>
+                        ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canTrain}
+                    onClick={() => chosenPlayer && onSpecialTraining(chosenPlayer.id, effMode, effTarget)}
+                    className={`w-full py-2 rounded-xl text-[11px] font-bold transition ${
+                      canTrain ? 'bg-emerald-500 text-slate-950 active:scale-[0.99]' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {alreadyTrained
+                      ? '해당 선수는 올해 특훈 완료'
+                      : specialUsed >= 2
+                      ? '올해 팀 특훈 한도(2회) 도달'
+                      : `특훈 진행 (${cost}억)`}
+                  </button>
+                </div>
+              );
+            })()}
+          </section>
+
+          {/* Emergency Overseas Rehab */}
+          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
+            <h3 className="text-xs font-bold text-rose-300">부상 선수 긴급 해외 재활</h3>
+            {injuredForRehab.length === 0 ? (
+              <div className="text-[11px] text-slate-500">현재 긴급 재활 대상(잔여 4일+ 미사용) 부상 선수가 없습니다.</div>
+            ) : (
+              <div className="space-y-1.5">
+                {injuredForRehab.map((p) => {
+                  const cost = getEmergencyRehabCost(p.injuryDays);
+                  const afterDays = Math.max(1, Math.floor(p.injuryDays * 0.5));
+                  const ok = userTeam.finances.cash >= cost;
+                  return (
+                    <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <div className="font-bold">[{p.position}] {p.name}</div>
+                        <div className="text-[10px] text-rose-300">
+                          {p.injuryType ?? '부상'} · {p.injuryDays}일 → {afterDays}일 단축
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!ok}
+                        onClick={() => onEmergencyRehab(p.id)}
+                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                          ok ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        재활 {cost}억
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-emerald-400">구단 수익 사업 확장 (초기 투자)</h3>
@@ -472,6 +721,141 @@ export const ManageTab: React.FC<Props> = ({
               {userTeam.facilities.dome ? '완료' : '180억'}
             </button>
           </div>
+
+          {/* Travel Level: Bus -> Limousine Bus -> Team Charter Jet */}
+          {(() => {
+            const travelLv = userTeam.facilities.travelLevel ?? 0;
+            const travelMax = travelLv >= 2;
+            const nextCost = travelMax ? 0 : TRAVEL_UPGRADE_COSTS[travelLv];
+            const canAfford = !travelMax && userTeam.finances.cash >= nextCost;
+            const curName = travelLv >= 2 ? '구단 전용기' : travelLv === 1 ? '리무진 구단 버스' : '일반 버스';
+            const nextDesc =
+              travelLv === 0
+                ? '리무진 버스 도입: 원정 피로 -18% · 일일 회복 +0.8 (유지비 +2억/년)'
+                : travelLv === 1
+                ? '구단 전용기 도입: 원정 피로 -35% · 일일 회복 +1.8 (유지비 +9억/년)'
+                : '최고 등급 이동 수단 운영 중 (원정 피로 -35%, 회복 +1.8)';
+            return (
+              <div className="bg-gradient-to-r from-indigo-500/15 to-slate-950 border border-indigo-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-indigo-300">
+                    구단 이동 수단 <span className="text-xs text-slate-300">({curName})</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{nextDesc}</div>
+                </div>
+                <button
+                  disabled={!canAfford}
+                  onClick={() => onUpgradeFacility('travel')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                    travelMax
+                      ? 'bg-indigo-500/20 text-indigo-300'
+                      : canAfford
+                      ? 'bg-indigo-400 text-slate-950 active:scale-95'
+                      : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  {travelMax ? 'MAX' : `${nextCost}억`}
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* MLB-grade Super Complex Dome */}
+          {(() => {
+            const prereqMet = userTeam.facilities.stadiumLevel >= 5 && userTeam.facilities.dome;
+            const hasSuper = Boolean(userTeam.facilities.superDome);
+            const canBuild = prereqMet && !hasSuper && userTeam.finances.cash >= 350;
+            const pfOptions: Array<{ id: 'balanced' | 'hitter' | 'pitcher'; label: string; desc: string }> = [
+              { id: 'balanced', label: '밸런스', desc: '중립' },
+              { id: 'hitter', label: '타자친화', desc: 'HR↑/안타↑' },
+              { id: 'pitcher', label: '투수친화', desc: 'HR↓/안타↓' },
+            ];
+            return (
+              <div className="bg-gradient-to-r from-amber-500/15 to-slate-950 border border-amber-400/35 rounded-xl p-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-amber-300">
+                      MLB급 슈퍼 복합 돔구장 {hasSuper ? '(완공됨)' : ''}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      좌석 +9,000, 티켓가 상승, 파크팩터 선택 가능 (유지비 +14억/년 · 좌석 Lv.5 + 돔 필요)
+                    </div>
+                  </div>
+                  {!hasSuper && (
+                    <button
+                      disabled={!canBuild}
+                      onClick={() => onUpgradeFacility('superDome', selectedParkFactor)}
+                      className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                        canBuild ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      350억
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {pfOptions.map((pf) => {
+                    const active = (hasSuper ? userTeam.facilities.parkFactor ?? 'balanced' : selectedParkFactor) === pf.id;
+                    return (
+                      <button
+                        key={pf.id}
+                        type="button"
+                        onClick={() => setSelectedParkFactor(pf.id)}
+                        className={`py-1.5 rounded-lg border text-[10px] font-bold ${
+                          active ? 'bg-amber-400/20 border-amber-300 text-amber-200' : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {pf.label} ({pf.desc})
+                      </button>
+                    );
+                  })}
+                </div>
+                {hasSuper && selectedParkFactor !== (userTeam.facilities.parkFactor ?? 'balanced') && (
+                  <button
+                    type="button"
+                    disabled={userTeam.finances.cash < 50}
+                    onClick={() => onChangeParkFactor(selectedParkFactor)}
+                    className={`w-full py-1.5 rounded-lg text-[11px] font-bold ${
+                      userTeam.finances.cash >= 50 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    파크팩터 리모델링 변경 (50억)
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Youth Academy */}
+          {(() => {
+            const hasAcademy = Boolean(userTeam.facilities.youthAcademy);
+            const canBuild = !hasAcademy && userTeam.finances.cash >= 180;
+            return (
+              <div className="bg-gradient-to-r from-emerald-500/15 to-slate-950 border border-emerald-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-emerald-300">
+                    구단 유소년 아카데미 {hasAcademy ? '(운영중)' : ''}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    매 시즌 개막 시 연고지 유망주 1~2명 자체 배출 · 2군 성장 가속 (유지비 +6억/년)
+                  </div>
+                </div>
+                <button
+                  disabled={!canBuild}
+                  onClick={() => onUpgradeFacility('youthAcademy')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                    hasAcademy
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : canBuild
+                      ? 'bg-emerald-400 text-slate-950 active:scale-95'
+                      : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  {hasAcademy ? '완료' : '180억'}
+                </button>
+              </div>
+            );
+          })()}
         </section>
       )}
 

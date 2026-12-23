@@ -28,6 +28,7 @@ interface Props {
   onBulkExtend: (playerIds: string[]) => void;
   onBulkRetire: (playerIds: string[]) => void;
   onBulkRelease: (playerIds: string[]) => void;
+  onEmergencyRehab?: (playerId: string) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -127,6 +128,7 @@ export const RosterTab: React.FC<Props> = ({
   onBulkExtend,
   onBulkRetire,
   onBulkRelease,
+  onEmergencyRehab,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -972,12 +974,14 @@ export const RosterTab: React.FC<Props> = ({
           scoutRating={scoutRating}
           scoutStyle={scoutStyle}
           isForcedStarter={forcedIds.includes(modalPlayer.id)}
+          teamCash={userTeam.finances.cash}
           onClose={() => setSelectedPlayerId(null)}
           onToggleTradeBlock={onToggleTradeBlock}
           onToggleFavorite={onToggleFavorite}
           onReleasePlayer={onReleasePlayer}
           onRetirePlayer={onRetirePlayer}
           onToggleForcedStarter={onToggleForcedStarter}
+          onEmergencyRehab={onEmergencyRehab}
         />
       )}
     </div>

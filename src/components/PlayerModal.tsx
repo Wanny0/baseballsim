@@ -1,6 +1,6 @@
 import React from 'react';
 import { Player } from '../types/game';
-import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
+import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEmergencyRehabCost, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -14,12 +14,14 @@ interface Props {
   scoutRating?: number;
   scoutStyle?: string;
   isForcedStarter?: boolean;
+  teamCash?: number;
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
   onToggleFavorite?: (playerId: string) => void;
   onReleasePlayer?: (playerId: string) => void;
   onRetirePlayer?: (playerId: string) => void;
   onToggleForcedStarter?: (playerId: string) => void;
+  onEmergencyRehab?: (playerId: string) => void;
 }
 
 export const PlayerModal: React.FC<Props> = ({
@@ -32,12 +34,14 @@ export const PlayerModal: React.FC<Props> = ({
   scoutRating = 60,
   scoutStyle,
   isForcedStarter,
+  teamCash,
   onClose,
   onToggleTradeBlock,
   onToggleFavorite,
   onReleasePlayer,
   onRetirePlayer,
   onToggleForcedStarter,
+  onEmergencyRehab,
 }) => {
   const grades = formatPersonalityGrade(player);
   const isLocal = Boolean(userRegionId && isSameProvince(player, userRegionId));
@@ -447,6 +451,29 @@ export const PlayerModal: React.FC<Props> = ({
 
         {isUserPlayer && (
           <div className="space-y-2">
+            {onEmergencyRehab && player.injuryDays >= 4 && !player.emergencyRehabUsed && (() => {
+              const rehabCost = getEmergencyRehabCost(player.injuryDays);
+              const canRehab = (teamCash ?? 0) >= rehabCost;
+              const afterDays = Math.max(1, Math.floor(player.injuryDays * 0.5));
+              return (
+                <button
+                  disabled={!canRehab}
+                  onClick={() => {
+                    if (window.confirm(`${player.name} 선수에게 긴급 해외 재활을 지원할까요?\n비용: ${rehabCost}억 · 복귀일 ${player.injuryDays}일 → ${afterDays}일`)) {
+                      onEmergencyRehab(player.id);
+                      onClose();
+                    }
+                  }}
+                  className={`w-full py-2.5 rounded-xl text-xs font-bold border transition ${
+                    canRehab
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-200 hover:bg-sky-500/30'
+                      : 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  긴급 해외 재활 ({rehabCost}억 · {player.injuryDays}일 → {afterDays}일)
+                </button>
+              );
+            })()}
             {onToggleForcedStarter && (
               <button
                 onClick={() => onToggleForcedStarter(player.id)}

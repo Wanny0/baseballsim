@@ -1,4 +1,5 @@
 import {
+  BatterPosition,
   Coach,
   CoachPoachOffer,
   CoachRole,
@@ -288,6 +289,7 @@ function resolvePlateAppearance(
   isPostseason: boolean,
   defAvg: number,
   inGamePitchWear: number,
+  parkFactor: 'balanced' | 'hitter' | 'pitcher' = 'balanced',
 ): PAOutcome {
   const b = batter.batter!;
   const pt = pitcher.pitcher!;
@@ -312,11 +314,13 @@ function resolvePlateAppearance(
 
   const smallBallOff = offStrat.offense === 'smallball' ? 1 : offStrat.offense === 'bigball' ? -1 : 0;
   const defFactor = (defAvg - 58) * 0.0011;
+  const pfHr = parkFactor === 'hitter' ? 0.0045 : parkFactor === 'pitcher' ? -0.0045 : 0;
+  const pfHit = parkFactor === 'hitter' ? 0.008 : parkFactor === 'pitcher' ? -0.008 : 0;
 
   const pSO = clamp(0.195 - contactDiff * 0.0022 - smallBallOff * 0.02 + pStu * 0.0005 - 0.029, 0.08, 0.36);
   const pBB = clamp(0.082 + eyeDiff * 0.0018 + smallBallOff * 0.006, 0.03, 0.18);
-  const pHR = clamp(0.024 + powerDiff * 0.00075 - smallBallOff * 0.0055, 0.005, 0.068);
-  const pHitTotal = clamp(0.244 + contactDiff * 0.0022 + smallBallOff * 0.012 - defFactor, 0.15, 0.35);
+  const pHR = clamp(0.024 + powerDiff * 0.00075 - smallBallOff * 0.0055 + pfHr, 0.005, 0.075);
+  const pHitTotal = clamp(0.244 + contactDiff * 0.0022 + smallBallOff * 0.012 - defFactor + pfHit, 0.15, 0.36);
   const p3B = clamp(0.0035 + (b.speed - 55) * 0.00009, 0.001, 0.01);
   const p2B = clamp(0.044 + (powerDiff + (b.speed - 55) * 0.4) * 0.0005, 0.02, 0.08);
   const p1B = Math.max(0.08, pHitTotal - pHR - p2B - p3B);
@@ -651,7 +655,7 @@ export function simulateMatch(
       aIdx += 1;
       if (!batter || !hCurrentP) break;
       const wear = getPitchWear(hCurrentP, hPitchCount, hCurrentP === hStarter);
-      const out = resolvePlateAppearance(batter, hCurrentP, aStrat.strategy, hStrat.strategy, aHitB, hPitB, aStrat.synergy, hStrat.synergy, Boolean(opts.isPostseason), hDefAvg, wear);
+      const out = resolvePlateAppearance(batter, hCurrentP, aStrat.strategy, hStrat.strategy, aHitB, hPitB, aStrat.synergy, hStrat.synergy, Boolean(opts.isPostseason), hDefAvg, wear, home.facilities.parkFactor ?? 'balanced');
       hPitchCount += out.pitches;
       if (recordStats) {
         batter.stats.pa += 1;
@@ -801,7 +805,7 @@ export function simulateMatch(
       hIdx += 1;
       if (!batter || !aCurrentP) break;
       const wear = getPitchWear(aCurrentP, aPitchCount, aCurrentP === aStarter);
-      const out = resolvePlateAppearance(batter, aCurrentP, hStrat.strategy, aStrat.strategy, hHitB, aPitB, hStrat.synergy, aStrat.synergy, Boolean(opts.isPostseason), aDefAvg, wear);
+      const out = resolvePlateAppearance(batter, aCurrentP, hStrat.strategy, aStrat.strategy, hHitB, aPitB, hStrat.synergy, aStrat.synergy, Boolean(opts.isPostseason), aDefAvg, wear, home.facilities.parkFactor ?? 'balanced');
       aPitchCount += out.pitches;
       if (recordStats) {
         batter.stats.pa += 1;
@@ -962,39 +966,44 @@ export function simulateMatch(
     // Apply fatigue & injury risk (including bullpen appearance fatigue!)
     const BATTER_INJURIES = ['햄스트링 염좌', '발목 염좌', '허리 근육통', '손목 타박상', '내복사근 통증', '어깨 결림'];
     const PITCHER_INJURIES = ['어깨 피로', '팔꿈치 통증', '손가락 물집', '허리 근육통', '전완근 염좌', '무릎 통증'];
-    const applyWear = (team: Team, line: Player[], sp: Player | null, apps: Map<string, PitchApp>) => {
+    const applyWear = (team: Team, line: Player[], sp: Player | null, apps: Map<string, PitchApp>, isAway: boolean) => {
       const medCoach = team.coaches.find((c) => c.role === 'medical');
       const medRating = medCoach?.rating ?? 55;
       const preventiveMult = medCoach?.style === 'preventive' ? 0.8 : 1.0;
       const medFactor = clamp(1 - (medRating - 50) * 0.008, 0.68, 1.15) * preventiveMult;
       const trainingReduction = (1 - (team.facilities.trainingLevel - 1) * 0.1) * medFactor;
+      const travelLv = team.facilities.travelLevel ?? 0;
+      const travelMult = travelLv >= 2 ? (isAway ? 0.65 : 0.88) : travelLv === 1 ? (isAway ? 0.82 : 0.94) : 1.0;
+      const campInjuryMult = team.springCampTier === 'arizona' ? 0.8 : team.springCampTier === 'okinawa' ? 0.9 : 1.0;
+      const fatigueFactor = trainingReduction * travelMult;
+      const injuryFactor = trainingReduction * travelMult * campInjuryMult;
       for (const b of line) {
-        b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * trainingReduction, 0, 100);
-        if (b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * trainingReduction) {
-          b.injuryDays = Math.max(3, Math.round(randInt(4, 16) * trainingReduction));
+        b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * fatigueFactor, 0, 100);
+        if (b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * injuryFactor) {
+          b.injuryDays = Math.max(3, Math.round(randInt(4, 16) * injuryFactor));
           b.injuryType = BATTER_INJURIES[randInt(0, BATTER_INJURIES.length - 1)];
         }
       }
       if (sp) {
-        sp.fatigue = clamp(sp.fatigue + 18 * trainingReduction, 0, 100);
-        if (sp.injuryDays === 0 && Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * trainingReduction) {
-          sp.injuryDays = Math.max(5, Math.round(randInt(7, 24) * trainingReduction));
+        sp.fatigue = clamp(sp.fatigue + 18 * fatigueFactor, 0, 100);
+        if (sp.injuryDays === 0 && Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * injuryFactor) {
+          sp.injuryDays = Math.max(5, Math.round(randInt(7, 24) * injuryFactor));
           sp.injuryType = PITCHER_INJURIES[randInt(0, PITCHER_INJURIES.length - 1)];
         }
       }
       for (const app of apps.values()) {
         if (!app.isStarter && app.outs > 0) {
-          app.player.fatigue = clamp(app.player.fatigue + Math.max(6, app.outs * 2.5) * trainingReduction, 0, 100);
+          app.player.fatigue = clamp(app.player.fatigue + Math.max(6, app.outs * 2.5) * fatigueFactor, 0, 100);
         }
       }
     };
-    applyWear(home, hLineup, hStarter, hApps);
-    applyWear(away, aLineup, aStarter, aApps);
+    applyWear(home, hLineup, hStarter, hApps, false);
+    applyWear(away, aLineup, aStarter, aApps, true);
   }
 
   // Calculate attendance & ticket/goods revenue for home team (includes Team Fame + Local Hometown Bonus!)
   const homeRegion = REGIONS.find((r) => r.id === home.regionId) ?? REGIONS[0];
-  const capacity = 12000 + (home.facilities.stadiumLevel - 1) * 4500 + (home.facilities.dome ? 5000 : 0);
+  const capacity = 12000 + (home.facilities.stadiumLevel - 1) * 4500 + (home.facilities.dome ? 5000 : 0) + (home.facilities.superDome ? 9000 : 0);
   const derbyBoost = opts.isDerby ? 1.2 : 1.0;
   const winBoost = home.record.wins + home.record.losses > 10 ? 0.8 + (home.record.wins / (home.record.wins + home.record.losses)) * 0.55 : 1.0;
   const fameAvg = getTeamFame(home, players);
@@ -1010,7 +1019,7 @@ export function simulateMatch(
   );
   const attendance = Math.round(capacity * fillRate);
   if (!opts.isPostseason) {
-    const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018;
+    const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018 + (home.facilities.superDome ? 0.000025 : 0);
     home.finances.totalAttendance += attendance;
     home.finances.ticketIncome += attendance * ticketPrice;
     home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018);
@@ -1135,14 +1144,19 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
   for (const p of players) {
     if (!p.teamId) continue;
     const t = byTeam.get(p.teamId);
-    const recBoost = t ? (t.facilities.trainingLevel - 1) * 1.4 : 0;
+    const travelLv = t?.facilities.travelLevel ?? 0;
+    const travelRec = travelLv >= 2 ? 1.8 : travelLv === 1 ? 0.8 : 0;
+    const recBoost = (t ? (t.facilities.trainingLevel - 1) * 1.4 : 0) + travelRec;
     const medCoach = t?.coaches.find((c) => c.role === 'medical');
     const medRating = medCoach?.rating ?? 55;
     if (p.injuryDays > 0) {
       const rehabChance = medCoach?.style === 'rehab' ? 0.65 : medRating >= 70 ? 0.35 : 0;
       const extraHeal = Math.random() < rehabChance ? 1 : 0;
       p.injuryDays = Math.max(0, p.injuryDays - 1 - extraHeal);
-      if (p.injuryDays === 0) p.injuryType = undefined;
+      if (p.injuryDays === 0) {
+        p.injuryType = undefined;
+        p.emergencyRehabUsed = false;
+      }
     }
     if (p.fatigue > 0) {
       p.fatigue = Math.max(0, p.fatigue - (p.isPitcher ? 7.5 : 2.8) - recBoost);
@@ -1410,9 +1424,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const coachExp = t.coaches.reduce((acc, c) => acc + c.salary, 0);
     const biz = t.businessUpgrades;
     const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
+    const travelLv = t.facilities.travelLevel ?? 0;
+    const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
     const upkeep =
       t.facilities.stadiumLevel * 9 +
       (t.facilities.dome ? 16 : 0) +
+      (t.facilities.superDome ? 14 : 0) +
+      (t.facilities.youthAcademy ? 6 : 0) +
+      travelUpkeep +
       t.facilities.amenitiesLevel * 4.5 +
       t.facilities.trainingLevel * 4.5 +
       t.facilities.farmLevel * 3.5 +
@@ -1667,7 +1686,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const mgrStyle = team?.coaches.find((c) => c.role === 'manager')?.style;
     const youthStyleBonus = p.age <= 23 ? (devCoach?.style === 'youthFocus' ? 0.45 : 0) + (mgrStyle === 'developer' ? 0.35 : 0) : 0;
     const longevityBonus = p.age >= 30 && devCoach?.style === 'longevity' ? 0.65 : 0;
-    const devBoost = (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) + youthStyleBonus;
+    const academyBonus = team?.facilities.youthAcademy ? 0.35 : 0;
+    const campBonus =
+      p.age <= 24 && team?.springCampTier === 'arizona'
+        ? 0.45
+        : p.age <= 24 && team?.springCampTier === 'okinawa'
+        ? 0.2
+        : 0;
+    const devBoost = (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) + youthStyleBonus + academyBonus + campBonus;
     const ethicBoost = (p.personality.workEthic - 55) * 0.02;
     const capGap = p.potential - p.overall;
 
@@ -1693,6 +1719,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     p.overall = calcOverall(p);
     p.fatigue = 0;
     p.injuryDays = 0;
+    p.emergencyRehabUsed = false;
     p.stats = emptyStats();
 
     // Retirement rule (includes GM-accepted mid-season retirements)
@@ -1788,6 +1815,10 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
   // Prepare offers for user team
   state.offers = generateSponsorOffers(userTeam, userRegion, state.archives.length);
+
+  for (const t of state.teams) {
+    t.springCampTier = undefined;
+  }
 
   state.phase = 'offseason';
   state.offseasonStep = 'summary';
@@ -2047,7 +2078,11 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
 
   // Estimate 72 home games using playGame's exact formula
   const homeRegion = REGIONS.find((r) => r.id === team.regionId) ?? REGIONS[0];
-  const capacity = 12000 + (team.facilities.stadiumLevel - 1) * 4500 + (team.facilities.dome ? 5000 : 0);
+  const capacity =
+    12000 +
+    (team.facilities.stadiumLevel - 1) * 4500 +
+    (team.facilities.dome ? 5000 : 0) +
+    (team.facilities.superDome ? 9000 : 0);
   const gamesPlayed = team.record.wins + team.record.losses;
   const winBoost = state.phase !== 'offseason' && gamesPlayed > 10 ? 0.8 + (team.record.wins / gamesPlayed) * 0.55 : 1.0;
   const fameAvg = getTeamFame(team, state.players);
@@ -2067,7 +2102,10 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     1.0,
   );
   const estAttPerGame = Math.round(capacity * fillRate);
-  const ticketPrice = 0.000095 + (team.facilities.amenitiesLevel - 1) * 0.000018;
+  const ticketPrice =
+    0.000095 +
+    (team.facilities.amenitiesLevel - 1) * 0.000018 +
+    (team.facilities.superDome ? 0.000025 : 0);
   const fallbackTicketGoods =
     estAttPerGame * (ticketPrice + 0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * 72;
   const fallbackBusiness = biz
@@ -2129,9 +2167,14 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
   const tv = 24;
   const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
   const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
+  const travelLv = team.facilities.travelLevel ?? 0;
+  const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
   const upkeep =
     team.facilities.stadiumLevel * 9 +
     (team.facilities.dome ? 16 : 0) +
+    (team.facilities.superDome ? 14 : 0) +
+    (team.facilities.youthAcademy ? 6 : 0) +
+    travelUpkeep +
     team.facilities.amenitiesLevel * 4.5 +
     team.facilities.trainingLevel * 4.5 +
     team.facilities.farmLevel * 3.5 +
@@ -2312,6 +2355,43 @@ export function startNextSeason(state: GameState): GameState {
   state.starSigningsThisYear = 0;
   state.starBuzzBoost = Math.max(0, (state.starBuzzBoost ?? 0) * 0.35);
   state.regionalPickUsed = false;
+
+  // Youth Academy annual local prospect graduates
+  const academyPositions: Position[] = ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+  for (const t of state.teams) {
+    if (!t.facilities.youthAcademy) continue;
+    const reg = REGIONS.find((r) => r.id === t.regionId) ?? REGIONS[0];
+    const gradCount = randInt(1, 2);
+    const names: string[] = [];
+    for (let i = 0; i < gradCount; i += 1) {
+      const pos = academyPositions[randInt(0, academyPositions.length - 1)];
+      const grad = generatePlayer({
+        teamId: t.id,
+        position: pos,
+        age: randInt(18, 19),
+        meanOvr: 49,
+        stdOvr: 5,
+        rosterLevel: 2,
+        salary: 0.4,
+      });
+      grad.hometownRegionId = t.regionId;
+      grad.hometownProvince = reg.province;
+      grad.potential = clamp(randInt(72, 88), grad.overall + 8, 92);
+      grad.contractYears = 3;
+      state.players.push(grad);
+      names.push(`${grad.name}(${pos})`);
+    }
+    if (t.isUser) {
+      state.notifications.unshift({
+        id: uid('n'),
+        day: 1,
+        text: `[유소년 아카데미] 자체 육성 유망주 ${names.join(', ')} 2군 합류!`,
+        type: 'good',
+      });
+      pushMediaArticle(state, 1, 'board', `[아카데미 배출] ${t.branding.shortName}, 유망주 ${names.join('·')} 1호 콜업 대기!`, 'pos');
+    }
+  }
+
   maybeCreateManagerRequest(state, 1);
   for (const p of state.players) {
     p.farmStats = undefined;
@@ -2405,6 +2485,173 @@ export function displayScoutPotential(p: Player, scoutRating: number, scoutStyle
 export function upgradeFacilityCost(kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm', level: number): number {
   if (kind === 'dome') return 180;
   return Math.round(22 + level * level * 14);
+}
+
+export const TRAVEL_UPGRADE_COSTS = [35, 140]; // Lv.0->1 리무진 버스 35억, Lv.1->2 구단 전용기 140억
+
+export function getEmergencyRehabCost(injuryDays: number): number {
+  return clamp(Math.round(injuryDays * 0.9), 12, 35);
+}
+
+export function runSpringCamp(
+  state: GameState,
+  tier: 'domestic' | 'okinawa' | 'arizona',
+): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  if (state.phase !== 'offseason' && state.day > 15) {
+    return { ok: false, message: '스프링캠프는 오프시즌 또는 개막 15일 이내에만 가능합니다.' };
+  }
+  if (userTeam.springCampYear === state.year) {
+    return { ok: false, message: '올해 스프링캠프는 이미 완료했습니다.' };
+  }
+  const cost = tier === 'arizona' ? 60 : tier === 'okinawa' ? 25 : 0;
+  if (userTeam.finances.cash < cost) {
+    return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
+  }
+
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
+  userTeam.springCampTier = tier;
+  userTeam.springCampYear = state.year;
+
+  const teamPlayers = state.players.filter((p) => p.teamId === userTeam.id);
+  const condDelta = tier === 'arizona' ? 15 : tier === 'okinawa' ? 8 : 3;
+  const moraleDelta = tier === 'arizona' ? 10 : tier === 'okinawa' ? 5 : 2;
+  const youthBoostCount = tier === 'arizona' ? 2 : tier === 'okinawa' ? 1 : 0;
+
+  let grownYouth = 0;
+  for (const p of teamPlayers) {
+    p.condition = clamp(Math.round((p.condition ?? 70) + condDelta), 30, 99);
+    p.morale = clamp(p.morale + moraleDelta, 15, 99);
+    if (youthBoostCount > 0 && p.age <= 24) {
+      const incMin = tier === 'arizona' ? 2 : 1;
+      const incMax = tier === 'arizona' ? 3 : 2;
+      if (p.isPitcher && p.pitcher) {
+        const keys: Array<'stuff' | 'control' | 'breaking' | 'stamina'> = ['stuff', 'control', 'breaking', 'stamina'];
+        for (let i = 0; i < youthBoostCount; i += 1) {
+          const k = keys[randInt(0, keys.length - 1)];
+          p.pitcher[k] = clamp(p.pitcher[k] + randInt(incMin, incMax), 25, 92);
+        }
+      } else if (p.batter) {
+        const keys: Array<'contact' | 'power' | 'eye' | 'speed' | 'defense'> = ['contact', 'power', 'eye', 'speed', 'defense'];
+        for (let i = 0; i < youthBoostCount; i += 1) {
+          const k = keys[randInt(0, keys.length - 1)];
+          p.batter[k] = clamp(p.batter[k] + randInt(incMin, incMax), 25, 92);
+        }
+      }
+      p.overall = calcOverall(p);
+      p.potential = Math.max(p.potential, p.overall);
+      grownYouth += 1;
+    }
+  }
+
+  if (tier === 'arizona') {
+    userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 2, 10, 100);
+    pushMediaArticle(state, state.day, 'board', `[해외 전지훈련] ${userTeam.branding.shortName}, 애리조나 스프링캠프 대성공! (유망주 ${grownYouth}명 급성장)`, 'pos');
+    return { ok: true, message: `애리조나 캠프 완료! (-60억 · 유망주 ${grownYouth}명 성장, 컨디션+15, 부상-20%)` };
+  }
+  if (tier === 'okinawa') {
+    userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 1, 10, 100);
+    pushMediaArticle(state, state.day, 'board', `[해외 전지훈련] ${userTeam.branding.shortName}, 오키나와 캠프 마무리! (유망주 ${grownYouth}명 성장)`, 'pos');
+    return { ok: true, message: `오키나와 캠프 완료! (-25억 · 유망주 ${grownYouth}명 성장, 컨디션+8, 부상-10%)` };
+  }
+  return { ok: true, message: '국내 스프링캠프 완료! (컨디션+3, 사기+2)' };
+}
+
+export function applySpecialTraining(
+  state: GameState,
+  playerId: string,
+  mode: 'stat' | 'position',
+  target: string,
+): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  const usedCount = userTeam.specialTrainingsUsedYear === state.year ? (userTeam.specialTrainingsCount ?? 0) : 0;
+  if (usedCount >= 2) {
+    return { ok: false, message: '이번 시즌 팀 개인 특훈 한도(2회)를 모두 사용했습니다.' };
+  }
+  const p = state.players.find((x) => x.id === playerId && x.teamId === userTeam.id);
+  if (!p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
+  if (p.specialTrainedYear === state.year) {
+    return { ok: false, message: `${p.name} 선수는 이미 올해 개인 특훈을 마쳤습니다.` };
+  }
+
+  const cost = mode === 'stat' ? 35 : 40;
+  if (userTeam.finances.cash < cost) {
+    return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
+  }
+
+  let detail = '';
+  if (mode === 'stat') {
+    const inc = randInt(3, 5);
+    if (p.isPitcher && p.pitcher) {
+      const valid: Record<string, string> = { stuff: '구위', control: '제구', breaking: '변화', stamina: '체력' };
+      if (!(target in valid)) return { ok: false, message: '올바른 투수 능력치를 선택하세요.' };
+      const key = target as 'stuff' | 'control' | 'breaking' | 'stamina';
+      p.pitcher[key] = clamp(p.pitcher[key] + inc, 25, 92);
+      detail = `${valid[key]} +${inc}`;
+    } else if (!p.isPitcher && p.batter) {
+      const valid: Record<string, string> = { contact: '컨택', power: '파워', eye: '선구', speed: '주력', defense: '수비' };
+      if (!(target in valid)) return { ok: false, message: '올바른 타자 능력치를 선택하세요.' };
+      const key = target as 'contact' | 'power' | 'eye' | 'speed' | 'defense';
+      p.batter[key] = clamp(p.batter[key] + inc, 25, 92);
+      detail = `${valid[key]} +${inc}`;
+    } else {
+      return { ok: false, message: '특훈 가능한 능력치가 없습니다.' };
+    }
+    p.overall = calcOverall(p);
+    p.potential = Math.max(p.potential, p.overall);
+  } else {
+    if (p.isPitcher) return { ok: false, message: '투수는 부포지션 습득이 불가합니다.' };
+    const allowed: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+    const pos = target as BatterPosition;
+    if (!allowed.includes(pos)) return { ok: false, message: '올바른 포지션을 선택하세요.' };
+    const prim = p.primaryPosition ?? p.position;
+    const sec = p.secondaryPositions ?? [];
+    if (pos === prim || sec.includes(pos)) {
+      return { ok: false, message: '이미 보유한 포지션입니다.' };
+    }
+    p.secondaryPositions = [...sec, pos];
+    detail = `부포지션 ${pos} 습득`;
+  }
+
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
+  userTeam.specialTrainingsUsedYear = state.year;
+  userTeam.specialTrainingsCount = usedCount + 1;
+  p.specialTrainedYear = state.year;
+  p.morale = clamp(p.morale + 5, 15, 99);
+
+  pushMediaArticle(state, state.day, 'board', `[해외 특훈] ${userTeam.branding.shortName} ${p.name}, 개인 특훈 완료 (${detail})`, 'pos');
+  return { ok: true, message: `${p.name} 특훈 완료! (${detail}, -${cost}억)` };
+}
+
+export function applyEmergencyRehab(
+  state: GameState,
+  playerId: string,
+): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  const p = state.players.find((x) => x.id === playerId && x.teamId === userTeam.id);
+  if (!p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
+  if (p.injuryDays < 4 || p.emergencyRehabUsed) {
+    return { ok: false, message: '긴급 재활 대상이 아닙니다.' };
+  }
+  const cost = getEmergencyRehabCost(p.injuryDays);
+  if (userTeam.finances.cash < cost) {
+    return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
+  }
+  const before = p.injuryDays;
+  const after = Math.max(1, Math.floor(before * 0.5));
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
+  p.injuryDays = after;
+  p.emergencyRehabUsed = true;
+  state.notifications.unshift({
+    id: uid('n'),
+    day: state.day,
+    text: `[긴급 재활] ${p.name} 해외 스포츠 재활 진행 (${before}일 → ${after}일, -${cost}억)`,
+    type: 'good',
+  });
+  return { ok: true, message: `${p.name} 긴급 해외 재활 완료! (${before}일 → ${after}일, -${cost}억)` };
 }
 
 export function formatIP(ipOuts: number): string {

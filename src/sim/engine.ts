@@ -27,6 +27,7 @@ import {
   generateCoach,
   generateDraftPool,
   generateForeignPool,
+  generateOverseasReturnees,
   generatePlayer,
   generateSchedule,
   generateSponsorOffers,
@@ -1232,8 +1233,14 @@ export function simulateDays(state: GameState, numDays: number): GameState {
       const asiaCount = state.foreignPool.filter((p) => p.isAsianQuota).length;
       if (regCount < 10 || asiaCount < 4) {
         const fresh = generateForeignPool();
-        const addReg = fresh.filter((p) => !p.isAsianQuota).slice(0, Math.max(0, 12 - regCount));
-        const addAsia = fresh.filter((p) => p.isAsianQuota).slice(0, Math.max(0, 5 - asiaCount));
+        const addReg = fresh
+          .filter((p) => !p.isAsianQuota)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, Math.max(0, 14 - regCount));
+        const addAsia = fresh
+          .filter((p) => p.isAsianQuota)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, Math.max(0, 6 - asiaCount));
         state.foreignPool = [...state.foreignPool, ...addReg, ...addAsia].sort((a, b) => b.overall - a.overall);
       }
     }
@@ -1670,7 +1677,25 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const team = p.teamId ? state.teams.find((t) => t.id === p.teamId) : undefined;
     if (p.teamId) {
       p.teamTenureYears = (p.teamTenureYears ?? 0) + 1;
-      if (p.teamTenureYears === 7 && !p.isForeign) {
+      if (p.isForeign) {
+        p.kboForeignSeasons = (p.kboForeignSeasons ?? 0) + 1;
+        if (p.kboForeignSeasons >= 5) {
+          p.isForeign = false;
+          p.isAsianQuota = false;
+          p.naturalizedDomestic = true;
+          const reg = REGIONS.find((r) => r.id === team?.regionId) ?? REGIONS[0];
+          p.hometownRegionId = reg.id;
+          p.hometownProvince = reg.province;
+          p.personality.loyalty = Math.max(p.personality.loyalty, 80);
+          if (p.contractYears <= 0) {
+            p.contractYears = 1;
+            p.salary = calcSuggestedSalary(p.overall, p.age, false);
+          }
+          const msg = `[국내선수 전환] ${team?.branding.shortName ?? ''} ${p.name}, KBO 5시즌 달성으로 국내 선수 자격 취득! (외인 슬롯 해제)`;
+          state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+          pushMediaArticle(state, state.day, 'board', msg, 'pos');
+        }
+      } else if (p.teamTenureYears === 7) {
         p.personality.loyalty = Math.max(p.personality.loyalty, 82);
         p.isFranchiseStar = true;
         if (team?.isUser) {
@@ -1786,7 +1811,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         }
       }
     } else if (p.contractYears <= 0 && p.isForeign) {
-      if (p.teamId && !team?.isUser && p.overall >= 65 && Math.random() < 0.55) {
+      if (p.teamId && !team?.isUser && p.overall >= 64 && Math.random() < 0.65) {
         p.contractYears = 1;
       } else {
         continue; // foreign player leaves league
@@ -1797,11 +1822,17 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
   // Keep player pool healthy and cap free agents to avoid bloat (strictly deduplicated)
   state.players = survivors;
+  const returnees = generateOverseasReturnees();
+  for (const r of returnees) {
+    const msg = `[해외파 리턴] ${r.overseasReturn} 출신 ${r.name}(${r.position}, OVR ${r.overall}) KBO 복귀 선언! FA 시장 합류`;
+    state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+    pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+  }
   const faMap = new Map<string, Player>();
-  for (const fa of newFAs) {
+  for (const fa of [...returnees, ...newFAs]) {
     if (!faMap.has(fa.id)) faMap.set(fa.id, fa);
   }
-  state.faPool = [...faMap.values()].sort((a, b) => b.overall - a.overall).slice(0, 60);
+  state.faPool = [...faMap.values()].sort((a, b) => (b.overseasReturn ? 1 : 0) - (a.overseasReturn ? 1 : 0) || b.overall - a.overall).slice(0, 60);
   assignAiBidsToFaPool(state);
   state.foreignPool = generateForeignPool();
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
@@ -1851,22 +1882,31 @@ export function repairAiRosters(state: GameState): void {
         tp.push(replacement);
       }
     }
-    // AI teams actively sign foreign players up to 2~3 slots
+    // AI teams actively sign foreign players up to 2~3 slots (respecting budget & Asian overflow rule)
     let fCount = tp.filter((p) => p.isForeign).length;
+    let asiaCount = tp.filter((p) => p.isAsianQuota).length;
     const targetForeign = t.aiMode === 'winNow' ? 3 : 2;
     while (fCount < targetForeign && t.finances.cash >= 15) {
-      const pickIdx = state.foreignPool.findIndex((fp) => fp.overall >= 60);
+      const maxAffordable = Math.max(8, t.finances.cash * 0.4);
+      let pickIdx = state.foreignPool.findIndex((fp) => fp.salary <= maxAffordable && fp.overall >= 58);
+      if (pickIdx < 0) pickIdx = state.foreignPool.findIndex((fp) => fp.overall >= 58);
       if (pickIdx >= 0) {
         const [signed] = state.foreignPool.splice(pickIdx, 1);
+        if (signed.isAsianQuota) {
+          if (asiaCount >= 1) signed.isAsianQuota = false;
+          else asiaCount += 1;
+        }
         signed.teamId = t.id;
         signed.rosterLevel = 1;
         signed.contractYears = 1;
+        signed.kboForeignSeasons = signed.kboForeignSeasons ?? 0;
         state.players = state.players.filter((x) => x.id !== signed.id);
         state.players.push(signed);
         tp.push(signed);
       } else {
         const pos: Position = fCount === 0 ? 'SP' : 'LF';
         const signed = generatePlayer({ teamId: t.id, position: pos, age: randInt(25, 30), meanOvr: 66, stdOvr: 4.5, isForeign: true, rosterLevel: 1 });
+        signed.kboForeignSeasons = 0;
         state.players.push(signed);
         tp.push(signed);
       }

@@ -807,12 +807,25 @@ export default function App() {
                 if (!p) return;
                 const regCount = next.players.filter((x) => x.teamId === next.userTeamId && x.isForeign && !x.isAsianQuota).length;
                 const asiaCount = next.players.filter((x) => x.teamId === next.userTeamId && x.isAsianQuota).length;
-                if (p.isAsianQuota && asiaCount >= 1) return;
-                if (!p.isAsianQuota && regCount >= 3) return;
+                let convertedToReg = false;
+                if (p.isAsianQuota) {
+                  if (asiaCount < 1) {
+                    p.isAsianQuota = true;
+                  } else if (regCount < 3) {
+                    p.isAsianQuota = false;
+                    p.isForeign = true;
+                    convertedToReg = true;
+                  } else {
+                    return;
+                  }
+                } else if (regCount >= 3) {
+                  return;
+                }
                 next.foreignPool = next.foreignPool.filter((x) => x.id !== playerId);
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 1;
                 p.contractYears = 1;
+                p.kboForeignSeasons = p.kboForeignSeasons ?? 0;
                 if (finalSalary) p.salary = finalSalary;
                 next.players = next.players.filter((x) => x.id !== p.id);
                 next.players.push(p);
@@ -824,7 +837,8 @@ export default function App() {
                 autoSetLineupAndRotation(t, next.players);
                 const fulfilled = checkManagerRequestFulfillment(next, p);
                 playSound('deal');
-                commit(next, `${p.isAsianQuota ? '아시아쿼터' : '외국인'} 영입: ${p.name} (연 ${p.salary}억)${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+                const slotLabel = convertedToReg ? '외국인(일반 슬롯 전환)' : p.isAsianQuota ? '아시아쿼터' : '외국인';
+                commit(next, `${slotLabel} 영입: ${p.name} (연 ${p.salary}억)${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onReleasePlayer={(playerId) => {
                 const next = structuredClone(state);

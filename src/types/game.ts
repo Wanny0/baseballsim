@@ -130,6 +130,10 @@ export interface Player {
   retirementRefused?: boolean; // 은퇴 제안 거절 → 시즌 후 미계약 FA 방출
   farmStats?: FarmStats; // 2군(퓨처스리그) 성적
   isAsianQuota?: boolean; // 아시아쿼터 선수 여부
+  kboForeignSeasons?: number; // KBO 리그 외국인 출전 시즌 수 (5시즌 시 국내선수 전환)
+  naturalizedDomestic?: boolean; // KBO 5년+ 경력으로 국내선수 자격 취득 여부
+  overseasReturn?: 'MLB' | 'NPB' | 'MiLB'; // 해외파 복귀 국내 선수 출신 리그
+  foreignTier?: 'budget' | 'standard' | 'elite'; // 외국인 영입 등급 (가성비/주전급/특급)
   specialTrainedYear?: number; // 해당 시즌 개인 특훈 완료 연도
   emergencyRehabUsed?: boolean; // 현재 부상에서 긴급 재활 사용 여부
 }

@@ -69,7 +69,7 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', sc
       : '시즌 타격 기록 없음';
   }
   const potText = displayScoutPotential(p, scoutRating, scoutStyle);
-  const faRem = p.isForeign ? '외인' : p.serviceYears >= 7 ? 'FA자격' : `FA-${7 - p.serviceYears}년`;
+  const faRem = p.isForeign ? `외인 ${p.kboForeignSeasons ?? 0}/5년` : p.serviceYears >= 7 ? 'FA자격' : `FA-${7 - p.serviceYears}년`;
   if (p.isPitcher && p.pitcher) {
     const pref = p.preferredRole === 'SP' ? '선발' : p.preferredRole === 'CL' ? '마무리' : '중간';
     return `OVR ${p.overall}/잠${potText} · 구${p.pitcher.stuff} 제${p.pitcher.control} 변${p.pitcher.breaking} 체${p.pitcher.stamina} · ${pref} · ${p.salary}억/${p.contractYears}년(${faRem})`;
@@ -552,6 +552,8 @@ export const RosterTab: React.FC<Props> = ({
                     </span>
                     {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아</span>}
                     {p.isForeign && !p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외인</span>}
+                    {p.naturalizedDomestic && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">국내전환</span>}
+                    {p.overseasReturn && <span className="text-[9px] px-1 rounded bg-indigo-500/25 text-indigo-200">{p.overseasReturn}리턴</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
                     {isSameProvince(p, userTeam.regionId) && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">연고</span>}
                     {p.retiringAfterSeason && <span className="text-[9px] px-1 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}

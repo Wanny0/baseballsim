@@ -53,9 +53,12 @@ export const MarketTab: React.FC<Props> = ({
   const [targetTeamId, setTargetTeamId] = useState<string>('ALL');
   const [draftFilter, setDraftFilter] = useState<'all' | 'local' | 'P' | 'B'>('all');
   const [foreignFilter, setForeignFilter] = useState<'all' | 'reg' | 'asia' | 'P' | 'B'>('all');
+  const [foreignTierFilter, setForeignTierFilter] = useState<'all' | 'budget' | 'standard' | 'elite'>('all');
+  const [foreignSort, setForeignSort] = useState<'ovr' | 'cheap'>('ovr');
   const [faSearch, setFaSearch] = useState('');
   const [faPos, setFaPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [faMinOvr, setFaMinOvr] = useState<number>(0);
+  const [faReturnOnly, setFaReturnOnly] = useState<boolean>(false);
   const [trSearch, setTrSearch] = useState('');
   const [trPos, setTrPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [trMinOvr, setTrMinOvr] = useState<number>(0);
@@ -533,7 +536,7 @@ export const MarketTab: React.FC<Props> = ({
                     <option value={65}>OVR 65+</option>
                   </select>
                 </div>
-                <div className="flex gap-1">
+                <div className="flex gap-1 flex-wrap items-center">
                   {[
                     { id: 'all', l: '전체' },
                     { id: 'P', l: '투수' },
@@ -551,12 +554,22 @@ export const MarketTab: React.FC<Props> = ({
                       {pf.l}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setFaReturnOnly((v) => !v)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                      faReturnOnly ? 'bg-indigo-500/25 border-indigo-400 text-indigo-200' : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    해외파 리턴 ({state.faPool.filter((x) => Boolean(x.overseasReturn)).length})
+                  </button>
                 </div>
                 {renderNeedChips()}
               </div>
               {state.faPool
                 .filter((p) => matchPosFilter(p, faPos))
                 .filter((p) => matchesNeedFilter(p))
+                .filter((p) => !faReturnOnly || Boolean(p.overseasReturn))
                 .filter((p) => p.overall >= faMinOvr)
                 .filter((p) => !faSearch.trim() || p.name.includes(faSearch.trim()))
                 .map((p) => {
@@ -568,12 +581,30 @@ export const MarketTab: React.FC<Props> = ({
               const capAfter = calcPayrollAndTax(state, userTeam.id, finalAsk);
               const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
               return (
-                <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1.5 text-xs">
+                <div
+                  key={p.id}
+                  className={`rounded-xl p-2.5 space-y-1.5 text-xs border ${
+                    p.overseasReturn
+                      ? 'bg-gradient-to-r from-indigo-500/15 to-slate-900 border-indigo-400/50'
+                      : 'bg-slate-900 border-slate-800'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                       <div className="font-bold flex items-center gap-1 flex-wrap">
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
                         <span>{p.name} ({p.age}세)</span>
+                        {p.overseasReturn && (
+                          <span className="text-[9px] px-1 rounded bg-indigo-500/25 text-indigo-200 font-bold">
+                            {p.overseasReturn} 리턴
+                          </span>
+                        )}
+                        {p.overseasReturn && (
+                          <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">국내선수</span>
+                        )}
+                        {p.naturalizedDomestic && (
+                          <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">국내전환</span>
+                        )}
                         {p.overall >= 68 && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
                         {loyalDiscount < 1 && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">원소속 10%↓</span>}
                         <span className={`text-[9px] px-1 rounded ${pref.level === '높음' ? 'bg-emerald-500/20 text-emerald-300' : pref.level === '보통' ? 'bg-slate-800 text-slate-300' : 'bg-rose-500/20 text-rose-300'}`}>
@@ -608,9 +639,12 @@ export const MarketTab: React.FC<Props> = ({
       {sub === 'foreign' && (
         <div className="space-y-3">
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-slate-300">보유 외국인 ({myRegForeign.length}/3) · 아시아쿼터 ({myAsiaForeign.length}/1)</h3>
               <span className="text-[10px] text-slate-400">시즌 중 방출·교체 가능</span>
+            </div>
+            <div className="text-[10px] text-cyan-300/90 bg-cyan-500/10 border border-cyan-500/25 rounded-lg px-2 py-1">
+              아시아쿼터 만석 시 <b>일반 외인 슬롯</b>으로 계약 가능 · KBO <b>5시즌</b> 달성 시 국내선수 자동 전환
             </div>
             {myForeign.length === 0 ? (
               <div className="text-[11px] text-slate-500">보유 중인 외국인·아시아쿼터 선수가 없습니다.</div>
@@ -618,9 +652,12 @@ export const MarketTab: React.FC<Props> = ({
               myForeign.map((p) => (
                 <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs">
                   <div>
-                    <div className="font-bold flex items-center gap-1">
+                    <div className="font-bold flex items-center gap-1 flex-wrap">
                       <span>[{p.position}] {p.name} ({p.nationality})</span>
                       {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아</span>}
+                      <span className="text-[9px] px-1 rounded bg-emerald-500/15 text-emerald-300">
+                        KBO {p.kboForeignSeasons ?? 0}/5년
+                      </span>
                     </div>
                     <div className="text-[10px] text-slate-400">OVR {p.overall} · {p.salary}억 · 잔여 {p.contractYears}년</div>
                   </div>
@@ -638,7 +675,13 @@ export const MarketTab: React.FC<Props> = ({
           <section className="space-y-2">
             <div className="flex items-center justify-between px-1">
               <h3 className="text-xs font-bold text-slate-300">영입 후보 ({state.foreignPool.length}명)</h3>
-              <span className="text-[10px] text-slate-400">스카우트 평가 · 선호도 반영</span>
+              <button
+                type="button"
+                onClick={() => setForeignSort((s) => (s === 'ovr' ? 'cheap' : 'ovr'))}
+                className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300 font-bold"
+              >
+                정렬: {foreignSort === 'ovr' ? '능력치순' : '저연봉순'}
+              </button>
             </div>
             <div className="flex gap-1 overflow-x-auto no-scrollbar">
               {[
@@ -659,6 +702,25 @@ export const MarketTab: React.FC<Props> = ({
                 </button>
               ))}
             </div>
+            <div className="flex gap-1 flex-wrap items-center">
+              {[
+                { id: 'all', label: '전체 등급', cls: 'bg-slate-800 border-slate-600 text-slate-200' },
+                { id: 'budget', label: '가성비', cls: 'bg-emerald-500/20 border-emerald-400 text-emerald-300' },
+                { id: 'standard', label: '주전급', cls: 'bg-sky-500/20 border-sky-400 text-sky-300' },
+                { id: 'elite', label: '특급', cls: 'bg-amber-500/20 border-amber-400 text-amber-300' },
+              ].map((tf) => (
+                <button
+                  key={tf.id}
+                  type="button"
+                  onClick={() => setForeignTierFilter(tf.id as typeof foreignTierFilter)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                    foreignTierFilter === tf.id ? tf.cls : 'bg-slate-900 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  {tf.label}
+                </button>
+              ))}
+            </div>
             {renderNeedChips()}
             {state.foreignPool
               .filter((p) => {
@@ -668,12 +730,25 @@ export const MarketTab: React.FC<Props> = ({
                 if (foreignFilter === 'B') return !p.isPitcher;
                 return true;
               })
+              .filter((p) => {
+                if (foreignTierFilter === 'all') return true;
+                return (p.foreignTier ?? (p.salary < 6 ? 'budget' : p.salary >= 13 ? 'elite' : 'standard')) === foreignTierFilter;
+              })
               .filter((p) => matchesNeedFilter(p))
+              .sort((a, b) => (foreignSort === 'cheap' ? a.salary - b.salary : b.overall - a.overall))
               .map((p) => {
-                const slotFull = p.isAsianQuota ? myAsiaForeign.length >= 1 : myRegForeign.length >= 3;
+                const useRegSlotForAsia = Boolean(p.isAsianQuota && myAsiaForeign.length >= 1 && myRegForeign.length < 3);
+                const slotFull = p.isAsianQuota ? (myAsiaForeign.length >= 1 && myRegForeign.length >= 3) : myRegForeign.length >= 3;
                 const pref = getPlayerTeamPreference(p, userTeam, state);
                 const finalSal = Math.round(p.salary * pref.askMultiplier * 10) / 10;
                 const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
+                const tier = p.foreignTier ?? (p.salary < 6 ? 'budget' : p.salary >= 13 ? 'elite' : 'standard');
+                const tierBadge =
+                  tier === 'budget'
+                    ? { label: '가성비', cls: 'bg-emerald-500/20 text-emerald-300' }
+                    : tier === 'elite'
+                    ? { label: '특급', cls: 'bg-amber-500/20 text-amber-300' }
+                    : { label: '주전급', cls: 'bg-sky-500/20 text-sky-300' };
                 return (
                   <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
                     <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
@@ -682,6 +757,7 @@ export const MarketTab: React.FC<Props> = ({
                         <span>{p.name}</span>
                         <span className="text-slate-400 font-normal">({p.age}세·{p.nationality})</span>
                         {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아쿼터</span>}
+                        <span className={`text-[9px] px-1 rounded font-bold ${tierBadge.cls}`}>{tierBadge.label}</span>
                         {p.overall >= 68 && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">스타</span>}
                         <span className={`text-[9px] px-1 rounded ${pref.level === '높음' ? 'bg-emerald-500/20 text-emerald-300' : pref.level === '보통' ? 'bg-slate-800 text-slate-300' : 'bg-rose-500/20 text-rose-300'}`}>
                           선호 {pref.level}
@@ -695,11 +771,15 @@ export const MarketTab: React.FC<Props> = ({
                     <button
                       disabled={slotFull}
                       onClick={() => onSignForeign(p.id, finalSal)}
-                      className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-bold ${
-                        slotFull ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950'
+                      className={`shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-bold ${
+                        slotFull
+                          ? 'bg-slate-800 text-slate-500'
+                          : useRegSlotForAsia
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-emerald-500 text-slate-950'
                       }`}
                     >
-                      {slotFull ? '한도초과' : '계약'}
+                      {slotFull ? '한도초과' : useRegSlotForAsia ? '일반외인 계약' : '계약'}
                     </button>
                   </div>
                 );

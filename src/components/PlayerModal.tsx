@@ -76,10 +76,22 @@ export const PlayerModal: React.FC<Props> = ({
                   </span>
                 )}
                 {player.isForeign ? (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                    {player.nationality} · KBO {player.kboForeignSeasons ?? 0}/5년
+                  </span>
                 ) : (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLocal ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'bg-slate-800 text-slate-300'}`}>
                     출신: {getRegionName(player.hometownRegionId)}{isLocal ? ' (로컬)' : ''}
+                  </span>
+                )}
+                {player.naturalizedDomestic && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                    {player.nationality} → 국내전환(5년+)
+                  </span>
+                )}
+                {player.overseasReturn && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 font-bold">
+                    {player.overseasReturn} 해외파 리턴
                   </span>
                 )}
                 {player.retiringAfterSeason && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}

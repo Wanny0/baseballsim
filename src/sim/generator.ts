@@ -153,6 +153,7 @@ export function generatePlayer(opts: {
     isPitcher,
     isForeign,
     isAsianQuota,
+    kboForeignSeasons: isForeign ? 0 : undefined,
     nationality: asianNat ?? (isForeign ? pick(NATIONALITIES) : '대한민국'),
     teamId: opts.teamId,
     rosterLevel: opts.rosterLevel ?? 1,
@@ -394,52 +395,137 @@ export function generateDraftPool(year: number, userProvince?: string): Player[]
   return pool.sort((a, b) => b.potential - a.potential);
 }
 
+function shuffleArray<T>(arr: T[]): T[] {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
 export function generateForeignPool(): Player[] {
   const pool: Player[] = [];
-  // 일반 외국인 16명 (선발 5, 불펜 2, 포수 1, 내야 전포지션 4, 외야 전포지션 3 + 유틸/거포 1)
-  const regPositions: Position[] = [
+  // 일반 외국인 18명 (budget 6 / standard 7 / elite 5)
+  const regPositions: Position[] = shuffleArray([
     'SP', 'SP', 'SP', 'SP', 'SP',
-    'RP', 'RP',
+    'RP', 'RP', 'RP',
     'C',
     '1B', '2B', '3B', 'SS',
     'LF', 'CF', 'RF',
-    pick(['LF', 'CF', 'RF', '1B', '3B', 'DH']),
+    pick(['SP', 'RP', '1B', '3B', 'LF', 'CF', 'RF', 'DH']),
+    pick(['SP', 'RP', '1B', '3B', 'LF', 'CF', 'RF', 'DH']),
+  ]);
+  const regTiers: Array<'budget' | 'standard' | 'elite'> = [
+    ...Array(6).fill('budget'),
+    ...Array(7).fill('standard'),
+    ...Array(5).fill('elite'),
   ];
-  for (const pos of regPositions) {
-    pool.push(
-      generatePlayer({
-        teamId: null,
-        position: pos,
-        age: randInt(25, 32),
-        meanOvr: 66,
-        stdOvr: 5.5,
-        isForeign: true,
-        rosterLevel: 1,
-      }),
-    );
+  for (let i = 0; i < regPositions.length; i++) {
+    const pos = regPositions[i];
+    const tier = regTiers[i];
+    const cfg =
+      tier === 'budget'
+        ? { age: randInt(23, 28), meanOvr: 59, stdOvr: 3.5, salary: Math.round(clamp(rand(2.5, 5.5), 2.5, 5.8) * 10) / 10 }
+        : tier === 'elite'
+        ? { age: randInt(27, 33), meanOvr: 75, stdOvr: 3.5, salary: Math.round(clamp(rand(15.0, 23.0), 14.0, 24.0) * 10) / 10 }
+        : { age: randInt(26, 31), meanOvr: 67, stdOvr: 3.5, salary: Math.round(clamp(rand(7.0, 12.5), 6.5, 13.0) * 10) / 10 };
+    const p = generatePlayer({
+      teamId: null,
+      position: pos,
+      age: cfg.age,
+      meanOvr: cfg.meanOvr,
+      stdOvr: cfg.stdOvr,
+      isForeign: true,
+      rosterLevel: 1,
+      salary: cfg.salary,
+    });
+    p.foreignTier = tier;
+    p.kboForeignSeasons = 0;
+    if (tier === 'elite') p.fame = clamp((p.fame ?? 60) + 10, 40, 96);
+    pool.push(p);
   }
-  // 아시아쿼터 7명 (선발 2, 불펜 2, 서로 다른 야수 3포지션)
-  const asiaBatterPool: Position[] = ['C', '2B', 'SS', '3B', 'LF', 'CF', 'RF'];
-  for (let i = asiaBatterPool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [asiaBatterPool[i], asiaBatterPool[j]] = [asiaBatterPool[j], asiaBatterPool[i]];
-  }
-  const asiaPositions: Position[] = ['SP', 'SP', 'RP', 'RP', asiaBatterPool[0], asiaBatterPool[1], asiaBatterPool[2]];
-  for (const pos of asiaPositions) {
-    pool.push(
-      generatePlayer({
-        teamId: null,
-        position: pos,
-        age: randInt(23, 30),
-        meanOvr: 61,
-        stdOvr: 4.5,
-        isForeign: true,
-        isAsianQuota: true,
-        rosterLevel: 1,
-      }),
-    );
+
+  // 아시아쿼터 8명 (budget 3 / standard 3 / elite 2)
+  const asiaBatterPool = shuffleArray<Position>(['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF']);
+  const asiaPositions: Position[] = shuffleArray([
+    'SP', 'SP', 'RP', 'RP',
+    asiaBatterPool[0], asiaBatterPool[1], asiaBatterPool[2], asiaBatterPool[3],
+  ]);
+  const asiaTiers: Array<'budget' | 'standard' | 'elite'> = [
+    ...Array(3).fill('budget'),
+    ...Array(3).fill('standard'),
+    ...Array(2).fill('elite'),
+  ];
+  for (let i = 0; i < asiaPositions.length; i++) {
+    const pos = asiaPositions[i];
+    const tier = asiaTiers[i];
+    const cfg =
+      tier === 'budget'
+        ? { age: randInt(22, 26), meanOvr: 56, stdOvr: 3.0, salary: Math.round(clamp(rand(1.5, 3.2), 1.5, 3.5) * 10) / 10 }
+        : tier === 'elite'
+        ? { age: randInt(26, 31), meanOvr: 69, stdOvr: 3.0, salary: Math.round(clamp(rand(7.0, 10.5), 6.8, 11.0) * 10) / 10 }
+        : { age: randInt(24, 29), meanOvr: 62, stdOvr: 3.0, salary: Math.round(clamp(rand(3.8, 6.2), 3.5, 6.5) * 10) / 10 };
+    const p = generatePlayer({
+      teamId: null,
+      position: pos,
+      age: cfg.age,
+      meanOvr: cfg.meanOvr,
+      stdOvr: cfg.stdOvr,
+      isForeign: true,
+      isAsianQuota: true,
+      rosterLevel: 1,
+      salary: cfg.salary,
+    });
+    p.foreignTier = tier;
+    p.kboForeignSeasons = 0;
+    if (tier === 'elite') p.fame = clamp((p.fame ?? 50) + 8, 35, 92);
+    pool.push(p);
   }
   return pool.sort((a, b) => b.overall - a.overall);
+}
+
+export function generateOverseasReturnees(count = randInt(2, 3)): Player[] {
+  const positions: Position[] = ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+  const list: Player[] = [];
+  for (let i = 0; i < count; i++) {
+    const pos = pick(positions);
+    const r = Math.random();
+    const league: 'MLB' | 'NPB' | 'MiLB' = r < 0.35 ? 'MLB' : r < 0.7 ? 'NPB' : 'MiLB';
+    const cfg =
+      league === 'MLB'
+        ? { age: randInt(28, 34), meanOvr: 74, stdOvr: 3.5, salary: Math.round(clamp(rand(14.0, 23.0), 13.5, 24.0) * 10) / 10, fame: randInt(80, 96) }
+        : league === 'NPB'
+        ? { age: randInt(27, 33), meanOvr: 69, stdOvr: 3.5, salary: Math.round(clamp(rand(9.0, 15.5), 8.5, 16.5) * 10) / 10, fame: randInt(68, 88) }
+        : { age: randInt(24, 27), meanOvr: 63, stdOvr: 3.8, salary: Math.round(clamp(rand(4.5, 9.0), 4.0, 9.5) * 10) / 10, fame: randInt(52, 72) };
+    const p = generatePlayer({
+      teamId: null,
+      position: pos,
+      age: cfg.age,
+      meanOvr: cfg.meanOvr,
+      stdOvr: cfg.stdOvr,
+      isForeign: false,
+      isAsianQuota: false,
+      rosterLevel: 1,
+      salary: cfg.salary,
+    });
+    const reg = pick(REGIONS);
+    p.nationality = '대한민국';
+    p.isForeign = false;
+    p.isAsianQuota = false;
+    p.teamId = null;
+    p.loyaltyTeamId = null;
+    p.contractYears = 3;
+    p.hometownRegionId = reg.id;
+    p.hometownProvince = reg.province;
+    p.fame = cfg.fame;
+    p.overseasReturn = league;
+    if (league === 'MiLB') {
+      p.potential = clamp(p.overall + randInt(10, 22), 74, 91);
+    }
+    list.push(p);
+  }
+  return list.sort((a, b) => b.overall - a.overall);
 }
 
 export function generateSponsorOffers(team: Team, region: RegionInfo, seasonsPlayed = 0): OfferPool {
@@ -1041,7 +1127,7 @@ export function createNewGame(config: {
     draftPool: [],
     draftRound: 1,
     draftPicksMade: 0,
-    faPool: [],
+    faPool: generateOverseasReturnees(2),
     foreignPool: generateForeignPool(),
     coachPool: [
       generateCoach('manager', 68),

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { BatterPosition, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
 import {
+  SPORTS_SCIENCE_COSTS,
   TRAVEL_UPGRADE_COSTS,
   businessUpgradeCost,
   getEmergencyRehabCost,
@@ -20,7 +21,7 @@ interface Props {
   onAcceptStadiumDeal: (deal: StadiumNamingDeal) => void;
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
   onUpgradeFacility: (
-    kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm' | 'travel' | 'superDome' | 'youthAcademy',
+    kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm' | 'travel' | 'superDome' | 'youthAcademy' | 'sportsScience',
     parkFactor?: 'balanced' | 'hitter' | 'pitcher',
   ) => void;
   onChangeParkFactor: (parkFactor: 'balanced' | 'hitter' | 'pitcher') => void;
@@ -852,6 +853,39 @@ export const ManageTab: React.FC<Props> = ({
                   }`}
                 >
                   {hasAcademy ? '완료' : '180억'}
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Biomechanics / Anti-Aging Sports Science Center */}
+          {(() => {
+            const sciLv = userTeam.facilities.sportsScienceLevel ?? 0;
+            const maxed = sciLv >= 3;
+            const nextCost = maxed ? 0 : SPORTS_SCIENCE_COSTS[sciLv];
+            const canAfford = !maxed && userTeam.finances.cash >= nextCost;
+            return (
+              <div className="bg-gradient-to-r from-violet-500/15 to-slate-950 border border-violet-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-violet-300">
+                    바이오메카닉스 · 안티에이징 센터 <span className="text-xs text-slate-300">Lv.{sciLv}/3</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    전성기 +{sciLv}년 연장 · 노화 하락 완화 (유지비 +3억/Lv · 은퇴 나이 소폭 연장)
+                  </div>
+                </div>
+                <button
+                  disabled={!canAfford}
+                  onClick={() => onUpgradeFacility('sportsScience')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                    maxed
+                      ? 'bg-violet-500/20 text-violet-300'
+                      : canAfford
+                      ? 'bg-violet-400 text-slate-950 active:scale-95'
+                      : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  {maxed ? 'MAX' : `${nextCost}억`}
                 </button>
               </div>
             );

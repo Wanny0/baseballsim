@@ -15,6 +15,7 @@ interface Props {
   onGoTab: (tab: 'home' | 'manage' | 'roster' | 'market' | 'records') => void;
   onAutoFixRoster: () => void;
   onRespondCoachPoach: (offerId: string, retain: boolean) => void;
+  onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
   onRespondPlayerDemand: (demandId: string, action: 'tradeBlock' | 'promisePlay' | 'persuade') => void;
   onEmergencyRehab?: (playerId: string) => void;
 }
@@ -28,6 +29,7 @@ export const HomeTab: React.FC<Props> = ({
   onGoTab,
   onAutoFixRoster,
   onRespondCoachPoach,
+  onRespondRetiredCoach,
   onRespondPlayerDemand,
   onEmergencyRehab,
 }) => {
@@ -268,16 +270,47 @@ export const HomeTab: React.FC<Props> = ({
         );
       })()}
 
-      {(activeReq || poachOffers.length > 0 || demands.length > 0) && (
+      {(() => {
+        const retiredOffers = state.retiredCoachOffers ?? [];
+        if (!activeReq && poachOffers.length === 0 && demands.length === 0 && retiredOffers.length === 0) return null;
+        return (
         <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5" /> 구단 현안 · 요청
             </h3>
             <span className="text-[10px] text-slate-400">
-              {(activeReq ? 1 : 0) + poachOffers.length + demands.length}건
+              {(activeReq ? 1 : 0) + poachOffers.length + demands.length + retiredOffers.length}건
             </span>
           </div>
+
+          {retiredOffers.map((ro) => (
+            <div key={ro.id} className="bg-amber-500/10 border border-amber-400/35 rounded-xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-amber-300">은퇴 선수 코치 제의 · {ro.playerName}</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
+                  추천 {ro.coach.role === 'manager' ? '감독' : ro.coach.role === 'pitching' ? '투수코치' : ro.coach.role === 'hitting' ? '타격코치' : '육성코치'} · 능력 {ro.coach.rating}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                {ro.careerLine} · {ro.coach.styleLabel ?? '기본'} (연봉 {ro.coach.salary}억)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => onRespondRetiredCoach(ro.id, true)}
+                  className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                >
+                  코치로 영입
+                </button>
+                <button
+                  onClick={() => onRespondRetiredCoach(ro.id, false)}
+                  className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                >
+                  시장으로 보내기
+                </button>
+              </div>
+            </div>
+          ))}
 
           {activeReq && (
             <div className="bg-sky-500/10 border border-sky-500/30 rounded-xl p-2.5 space-y-1.5">
@@ -373,7 +406,8 @@ export const HomeTab: React.FC<Props> = ({
             );
           })}
         </section>
-      )}
+        );
+      })()}
 
       {/* Season Calendar & Milestones */}
       <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">

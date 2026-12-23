@@ -29,6 +29,8 @@ interface Props {
   onBulkRetire: (playerIds: string[]) => void;
   onBulkRelease: (playerIds: string[]) => void;
   onEmergencyRehab?: (playerId: string) => void;
+  onRefreshCoachPool: () => void;
+  onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -129,6 +131,8 @@ export const RosterTab: React.FC<Props> = ({
   onBulkRetire,
   onBulkRelease,
   onEmergencyRehab,
+  onRefreshCoachPool,
+  onRespondRetiredCoach,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -924,8 +928,41 @@ export const RosterTab: React.FC<Props> = ({
             : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
         const sortedTeamCoaches = sortCoachesByRole(userTeam.coaches);
         const sortedPoolCoaches = sortCoachesByRole(state.coachPool);
+        const retiredOffers = state.retiredCoachOffers ?? [];
         return (
         <div className="space-y-3">
+          {retiredOffers.length > 0 && (
+            <section className="bg-amber-500/10 border border-amber-400/40 rounded-2xl p-3 space-y-2">
+              <h3 className="text-xs font-bold text-amber-300">은퇴 선수 코치 제의 ({retiredOffers.length}명)</h3>
+              {retiredOffers.map((ro) => (
+                <div key={ro.id} className="bg-slate-950/75 border border-amber-400/30 rounded-xl p-2.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-100">{ro.playerName} ({ro.careerLine})</span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 shrink-0">
+                      {roleLabels[ro.coach.role]} · {ro.coach.rating}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {ro.coach.styleLabel ?? '기본'} · {ro.coach.styleEffect ?? '팀 전력 지원'} · 연 {ro.coach.salary}억
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => onRespondRetiredCoach(ro.id, true)}
+                      className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                    >
+                      코치로 영입
+                    </button>
+                    <button
+                      onClick={() => onRespondRetiredCoach(ro.id, false)}
+                      className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                    >
+                      시장으로 보내기
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
@@ -965,9 +1002,26 @@ export const RosterTab: React.FC<Props> = ({
           </section>
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
-            <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
-              <Users className="w-3.5 h-3.5 text-sky-400" /> 코치 영입 시장
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-sky-400" /> 코치 영입 시장 ({sortedPoolCoaches.length}명)
+                </h3>
+                <div className="text-[10px] text-slate-500">매 오프시즌 자동 갱신</div>
+              </div>
+              <button
+                type="button"
+                disabled={userTeam.finances.cash < 5}
+                onClick={onRefreshCoachPool}
+                className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold border ${
+                  userTeam.finances.cash >= 5
+                    ? 'bg-sky-500/20 border-sky-400/50 text-sky-300 hover:bg-sky-500/30'
+                    : 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                시장 갱신 (5억)
+              </button>
+            </div>
             {sortedPoolCoaches.map((c) => (
               <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0 flex-1 space-y-1">

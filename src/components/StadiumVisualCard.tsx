@@ -7,7 +7,18 @@ interface Props {
 }
 
 export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
-  const { stadiumLevel, dome, amenitiesLevel, trainingLevel, farmLevel, superDome, parkFactor, youthAcademy, travelLevel = 0 } = team.facilities;
+  const {
+    stadiumLevel,
+    dome,
+    amenitiesLevel,
+    trainingLevel,
+    farmLevel,
+    superDome,
+    parkFactor,
+    youthAcademy,
+    travelLevel = 0,
+    sportsScienceLevel = 0,
+  } = team.facilities;
   const capacity = 12000 + (stadiumLevel - 1) * 4500 + (dome ? 5000 : 0) + (superDome ? 9000 : 0);
   const avgAtt = team.finances.avgAttendance ?? 0;
   const estOccupancy =
@@ -226,6 +237,11 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         </span>
         {youthAcademy && (
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">유소년 아카데미</span>
+        )}
+        {sportsScienceLevel > 0 && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/40 text-violet-300 font-bold">
+            안티에이징 Lv.{sportsScienceLevel}
+          </span>
         )}
       </div>
     </div>

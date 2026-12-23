@@ -136,6 +136,8 @@ export interface Player {
   foreignTier?: 'budget' | 'standard' | 'elite'; // 외국인 영입 등급 (가성비/주전급/특급)
   specialTrainedYear?: number; // 해당 시즌 개인 특훈 완료 연도
   emergencyRehabUsed?: boolean; // 현재 부상에서 긴급 재활 사용 여부
+  signedYear?: number; // 최근 FA/외국인 계약 연도
+  signingBonusPaid?: number; // 지급한 계약금 (단기 트레이드 시 손실 산정)
 }
 
 export interface FarmStats {
@@ -265,6 +267,7 @@ export interface Facilities {
   parkFactor?: 'balanced' | 'hitter' | 'pitcher';
   youthAcademy?: boolean; // 구단 유소년 아카데미
   travelLevel?: number; // 0: 일반 버스, 1: 리무진 버스, 2: 구단 전용기
+  sportsScienceLevel?: number; // 0..3 바이오메카닉스·안티에이징 센터
 }
 
 export interface TeamFinances {
@@ -471,6 +474,15 @@ export interface PlayerDemand {
   message: string;
 }
 
+export interface RetiredCoachOffer {
+  id: string;
+  playerId: string;
+  playerName: string;
+  year: number;
+  careerLine: string;
+  coach: Coach;
+}
+
 export interface GameState {
   version: number;
   year: number;
@@ -501,6 +513,7 @@ export interface GameState {
   incomingOffers?: TradeOffer[];
   managerRequest?: ManagerRequest | null;
   coachPoachOffers?: CoachPoachOffer[];
+  retiredCoachOffers?: RetiredCoachOffer[];
   playerDemands?: PlayerDemand[];
   starSigningsThisYear?: number;
   starBuzzBoost?: number; // temporary fan/attendance boost from signing star players

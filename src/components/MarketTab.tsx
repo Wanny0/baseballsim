@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { GameState, Player, Position, Team } from '../types/game';
 import {
   calcPayrollAndTax,
+  calcShortTermTradePenalty,
+  calcSigningBonus,
   calcTradeValue,
   displayScoutOverall,
   displayScoutPotential,
@@ -46,6 +48,7 @@ export const MarketTab: React.FC<Props> = ({
   onRespondOffer,
   onEmergencyRehab,
 }) => {
+  const tradeLocked = (state.phase === 'regular' && state.tradeDeadlinePassed) || state.phase === 'postseason';
   const [sub, setSub] = useState<'draft' | 'fa' | 'foreign' | 'block' | 'trade'>(
     state.phase === 'offseason' && state.draftPool.length > 0 ? 'draft' : 'block',
   );
@@ -228,6 +231,7 @@ export const MarketTab: React.FC<Props> = ({
                 const giveP = state.players.find((p) => p.id === o.givePlayerId);
                 const wantP = state.players.find((p) => p.id === o.wantPlayerId);
                 if (!giveP || !wantP) return null;
+                const offerPenalty = calcShortTermTradePenalty(wantP, state.year);
                 return (
                   <div key={o.id} className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-xs space-y-2">
                     <div className="text-[11px] text-slate-300 leading-relaxed">
@@ -241,6 +245,11 @@ export const MarketTab: React.FC<Props> = ({
                       </button>
                       (OVR {giveP.overall})
                     </div>
+                    {offerPenalty > 0 && (
+                      <div className="text-[10px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2 py-1">
+                        ⚠️ 단기 이적 위약금: 수락 시 <b>-{offerPenalty}억</b> (팀 케미 -4 · 팬심 -3)
+                      </div>
+                    )}
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
                         onClick={() =>
@@ -314,12 +323,17 @@ export const MarketTab: React.FC<Props> = ({
                 </option>
               ))}
             </select>
+            {mySel && calcShortTermTradePenalty(mySel, state.year) > 0 && (
+              <div className="text-[10px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2 py-1">
+                ⚠️ {mySel.name} 단기 트레이드 위약금: <b>-{calcShortTermTradePenalty(mySel, state.year)}억</b> (케미 -4 · 팬심 -3)
+              </div>
+            )}
             <div className="space-y-1.5 pt-1">
               {leagueBlock.map((aiP) => {
                 const t = teamById.get(aiP.teamId ?? '');
                 const myVal = mySel ? calcTradeValue(mySel, t?.aiMode ?? 'balanced') : 0;
                 const aiVal = Math.round(calcTradeValue(aiP, t?.aiMode ?? 'balanced') * 0.85); // trade block discount!
-                const accepted = !state.tradeDeadlinePassed && myVal >= aiVal;
+                const accepted = !tradeLocked && myVal >= aiVal;
                 return (
                   <div key={aiP.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
                     <button type="button" onClick={() => setInspectPlayer(aiP)} className="min-w-0 text-left flex-1">
@@ -355,7 +369,7 @@ export const MarketTab: React.FC<Props> = ({
                           accepted ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500'
                         }`}
                       >
-                        {state.tradeDeadlinePassed ? '마감' : accepted ? '영입' : '부족'}
+                        {tradeLocked ? '마감' : accepted ? '영입' : '부족'}
                       </button>
                     </div>
                   </div>
@@ -578,6 +592,9 @@ export const MarketTab: React.FC<Props> = ({
               const loyalDiscount = p.loyaltyTeamId === userTeam.id && p.personality.loyalty >= 65 ? 0.9 : 1;
               const pref = getPlayerTeamPreference(p, userTeam, state);
               const finalAsk = Math.round(minBid * loyalDiscount * pref.askMultiplier * 10) / 10;
+              const bidYears = p.aiBidYears ?? 3;
+              const bonus = calcSigningBonus(finalAsk, bidYears, false);
+              const cantAffordBonus = userTeam.finances.cash < bonus;
               const capAfter = calcPayrollAndTax(state, userTeam.id, finalAsk);
               const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
               return (
@@ -612,7 +629,7 @@ export const MarketTab: React.FC<Props> = ({
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 mt-1">
-                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억
+                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억 · <b className="text-amber-300">계약금 {bonus}억</b>
                         {aiBidder && (
                           <span className="text-rose-300"> · 경쟁: {aiBidder.branding.shortName} {p.aiBidSalary}억({p.aiBidYears}년)</span>
                         )}
@@ -622,10 +639,13 @@ export const MarketTab: React.FC<Props> = ({
                       </div>
                     </button>
                     <button
-                      onClick={() => onSignFA(p.id, finalAsk, p.aiBidYears ?? 3)}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 font-bold text-[11px]"
+                      disabled={cantAffordBonus}
+                      onClick={() => onSignFA(p.id, finalAsk, bidYears)}
+                      className={`shrink-0 px-3 py-1.5 rounded-lg font-bold text-[11px] ${
+                        cantAffordBonus ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950'
+                      }`}
                     >
-                      {finalAsk}억 입찰
+                      {cantAffordBonus ? '자금부족' : `${finalAsk}억 입찰`}
                     </button>
                   </div>
                 </div>
@@ -741,6 +761,8 @@ export const MarketTab: React.FC<Props> = ({
                 const slotFull = p.isAsianQuota ? (myAsiaForeign.length >= 1 && myRegForeign.length >= 3) : myRegForeign.length >= 3;
                 const pref = getPlayerTeamPreference(p, userTeam, state);
                 const finalSal = Math.round(p.salary * pref.askMultiplier * 10) / 10;
+                const bonus = calcSigningBonus(finalSal, 1, true);
+                const cantAffordBonus = userTeam.finances.cash < bonus;
                 const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
                 const tier = p.foreignTier ?? (p.salary < 6 ? 'budget' : p.salary >= 13 ? 'elite' : 'standard');
                 const tierBadge =
@@ -764,22 +786,22 @@ export const MarketTab: React.FC<Props> = ({
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 mt-1">
-                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 요구 연봉 <b className="text-emerald-300">{finalSal}억</b>
+                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 요구 연봉 <b className="text-emerald-300">{finalSal}억</b> · <b className="text-amber-300">계약금 {bonus}억</b>
                       </div>
                       {renderScoutBrief(p)}
                     </button>
                     <button
-                      disabled={slotFull}
+                      disabled={slotFull || cantAffordBonus}
                       onClick={() => onSignForeign(p.id, finalSal)}
                       className={`shrink-0 px-3 py-1.5 rounded-lg text-[10px] font-bold ${
-                        slotFull
+                        slotFull || cantAffordBonus
                           ? 'bg-slate-800 text-slate-500'
                           : useRegSlotForAsia
                           ? 'bg-amber-400 text-slate-950'
                           : 'bg-emerald-500 text-slate-950'
                       }`}
                     >
-                      {slotFull ? '한도초과' : useRegSlotForAsia ? '일반외인 계약' : '계약'}
+                      {slotFull ? '한도초과' : cantAffordBonus ? '자금부족' : useRegSlotForAsia ? '일반외인 계약' : '계약'}
                     </button>
                   </div>
                 );
@@ -858,12 +880,13 @@ export const MarketTab: React.FC<Props> = ({
         const availMyAdd = myPlayers.filter((p) => !pkgMyIds.includes(p.id));
         const selectedAddId = availMyAdd.some((p) => p.id === addMyId) ? addMyId : availMyAdd[0]?.id ?? '';
         const primaryLeft = pkgMyPlayers[0] ?? mySel;
+        const pkgShortTermPenalty = Math.round(pkgMyPlayers.reduce((sum, p) => sum + calcShortTermTradePenalty(p, state.year), 0) * 10) / 10;
 
         return (
         <div className="space-y-3">
-          {state.tradeDeadlinePassed ? (
+          {tradeLocked ? (
             <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-center">
-              7월 말 트레이드 마감시한이 지나 오프시즌까지 트레이드가 제한됩니다.
+              7월 말 트레이드 마감 — 포스트시즌 종료 후 스토브리그에서 트레이드가 재개됩니다.
             </div>
           ) : (
             <>
@@ -886,6 +909,11 @@ export const MarketTab: React.FC<Props> = ({
                     </button>
                   )}
                 </div>
+                {pkgShortTermPenalty > 0 && (
+                  <div className="text-[10px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2 py-1.5">
+                    ⚠️ 단기 트레이드 위약금 발생: 영입 직후 이적으로 <b>-{pkgShortTermPenalty}억</b> (팀 케미 -4 · 팬심 -3)
+                  </div>
+                )}
 
                 {/* My package */}
                 <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1.5">

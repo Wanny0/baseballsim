@@ -311,6 +311,29 @@ export function generateTeamCoaches(): Coach[] {
   ];
 }
 
+export function generateCoachPool(existingLegends: Coach[] = []): Coach[] {
+  const roles: CoachRole[] = ['manager', 'hitting', 'pitching', 'development', 'scout', 'medical'];
+  const seen = new Set<string>();
+  const pool: Coach[] = [];
+  for (const c of existingLegends) {
+    if (!c.formerPlayerId || seen.has(c.id)) continue;
+    seen.add(c.id);
+    pool.push(c);
+    if (pool.length >= 4) break;
+  }
+  for (const role of roles) {
+    const solid = generateCoach(role, 62);
+    const high = generateCoach(role, 72);
+    for (const c of [solid, high]) {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        pool.push(c);
+      }
+    }
+  }
+  return pool;
+}
+
 export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   const roster: Player[] = [];
   const batterPositions: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
@@ -1129,15 +1152,7 @@ export function createNewGame(config: {
     draftPicksMade: 0,
     faPool: generateOverseasReturnees(2),
     foreignPool: generateForeignPool(),
-    coachPool: [
-      generateCoach('manager', 68),
-      generateCoach('manager', 58),
-      generateCoach('hitting', 66),
-      generateCoach('pitching', 67),
-      generateCoach('development', 69),
-      generateCoach('scout', 68),
-      generateCoach('medical', 69),
-    ],
+    coachPool: generateCoachPool(),
     offers,
     notifications: [
       {

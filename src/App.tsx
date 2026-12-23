@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
 import {
+  SPORTS_SCIENCE_COSTS,
   TRAVEL_UPGRADE_COSTS,
   advanceAiDraftPicks,
   advancePostseason,
@@ -10,11 +11,15 @@ import {
   applyRivalTransferPenalty,
   applySpecialTraining,
   businessUpgradeCost,
+  calcShortTermTradePenalty,
+  calcSigningBonus,
   checkManagerRequestFulfillment,
   proposeRetirement,
   pushMediaArticle,
+  refreshCoachMarket,
   respondCoachPoachOffer,
   respondPlayerDemand,
+  respondRetiredCoachOffer,
   runDraftLottery,
   runSpringCamp,
   sanitizeGameState,
@@ -258,6 +263,12 @@ export default function App() {
                 const msg = respondCoachPoachOffer(next, offerId, retain);
                 commit(next, msg);
               }}
+              onRespondRetiredCoach={(offerId, hire) => {
+                const next = structuredClone(state);
+                const msg = respondRetiredCoachOffer(next, offerId, hire);
+                playSound(hire ? 'deal' : 'click');
+                commit(next, msg);
+              }}
               onRespondPlayerDemand={(demandId, action) => {
                 const next = structuredClone(state);
                 const msg = respondPlayerDemand(next, demandId, action);
@@ -364,6 +375,19 @@ export default function App() {
                   pushMediaArticle(next, next.day, 'business', `[미래 투자] ${t.branding.shortName}, 자체 유소년 아카데미 건립!`, 'pos');
                   playSound('deal');
                   commit(next, '구단 유소년 아카데미 완공! (-180억 · 매년 유망주 1~2명 자체 배출)');
+                  return;
+                }
+                if (kind === 'sportsScience') {
+                  const cur = t.facilities.sportsScienceLevel ?? 0;
+                  if (cur >= 3) return;
+                  const cost = SPORTS_SCIENCE_COSTS[cur];
+                  if (t.finances.cash < cost) return;
+                  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                  t.facilities.sportsScienceLevel = cur + 1;
+                  t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                  pushMediaArticle(next, next.day, 'business', `[스포츠 과학] ${t.branding.shortName}, 바이오메카닉스 · 안티에이징 센터 Lv.${cur + 1} 증설!`, 'pos');
+                  playSound('deal');
+                  commit(next, `안티에이징 센터 Lv.${cur + 1} 완공! (-${cost}억 · 하락 시점 +${cur + 1}년)`);
                   return;
                 }
                 const key =
@@ -758,6 +782,18 @@ export default function App() {
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
+              onRefreshCoachPool={() => {
+                const next = structuredClone(state);
+                const res = refreshCoachMarket(next);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onRespondRetiredCoach={(offerId, hire) => {
+                const next = structuredClone(state);
+                const msg = respondRetiredCoachOffer(next, offerId, hire);
+                playSound(hire ? 'deal' : 'click');
+                commit(next, msg);
+              }}
             />
           )}
 
@@ -811,11 +847,23 @@ export default function App() {
                 const p = next.faPool.find((x) => x.id === playerId);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 if (!p) return;
+                const finalSal = bidSalary ?? p.salary;
+                const years = bidYears ?? 3;
+                const bonus = calcSigningBonus(finalSal, years, false);
+                if (t.finances.cash < bonus) {
+                  playSound('alert');
+                  setToast(`계약금 자금이 부족합니다. (필요 ${bonus}억)`);
+                  return;
+                }
+                t.finances.cash = Math.round((t.finances.cash - bonus) * 10) / 10;
+                t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + bonus) * 10) / 10;
                 next.faPool = next.faPool.filter((x) => x.id !== playerId);
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 1;
-                if (bidSalary) p.salary = bidSalary;
-                p.contractYears = bidYears ?? 3;
+                p.salary = finalSal;
+                p.contractYears = years;
+                p.signedYear = next.year;
+                p.signingBonusPaid = bonus;
                 p.aiBidTeamId = undefined;
                 p.aiBidSalary = undefined;
                 p.aiBidYears = undefined;
@@ -826,12 +874,12 @@ export default function App() {
                 if (isStar) {
                   next.starSigningsThisYear = (next.starSigningsThisYear ?? 0) + 1;
                   next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.08, 0, 0.25);
-                  pushMediaArticle(next, next.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 전격 영입!`, 'pos');
+                  pushMediaArticle(next, next.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 (계약금 ${bonus}억) 전격 영입!`, 'pos');
                 }
                 autoSetLineupAndRotation(t, next.players);
                 const fulfilled = checkManagerRequestFulfillment(next, p);
                 playSound('deal');
-                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억 · 계약금 ${bonus}억${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onSignForeign={(playerId, finalSalary) => {
                 const next = structuredClone(state);
@@ -854,12 +902,23 @@ export default function App() {
                 } else if (regCount >= 3) {
                   return;
                 }
+                const sal = finalSalary ?? p.salary;
+                const bonus = calcSigningBonus(sal, 1, true);
+                if (t.finances.cash < bonus) {
+                  playSound('alert');
+                  setToast(`계약금 자금이 부족합니다. (필요 ${bonus}억)`);
+                  return;
+                }
+                t.finances.cash = Math.round((t.finances.cash - bonus) * 10) / 10;
+                t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + bonus) * 10) / 10;
                 next.foreignPool = next.foreignPool.filter((x) => x.id !== playerId);
                 p.teamId = next.userTeamId;
                 p.rosterLevel = 1;
                 p.contractYears = 1;
                 p.kboForeignSeasons = p.kboForeignSeasons ?? 0;
-                if (finalSalary) p.salary = finalSalary;
+                p.salary = sal;
+                p.signedYear = next.year;
+                p.signingBonusPaid = bonus;
                 next.players = next.players.filter((x) => x.id !== p.id);
                 next.players.push(p);
                 if (p.overall >= 68) {
@@ -871,7 +930,7 @@ export default function App() {
                 const fulfilled = checkManagerRequestFulfillment(next, p);
                 playSound('deal');
                 const slotLabel = convertedToReg ? '외국인(일반 슬롯 전환)' : p.isAsianQuota ? '아시아쿼터' : '외국인';
-                commit(next, `${slotLabel} 영입: ${p.name} (연 ${p.salary}억)${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+                commit(next, `${slotLabel} 영입: ${p.name} (연 ${p.salary}억 · 계약금 ${bonus}억)${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onReleasePlayer={(playerId) => {
                 const next = structuredClone(state);
@@ -891,12 +950,26 @@ export default function App() {
                 const myP = next.players.find((x) => x.id === myPlayerId && x.teamId === next.userTeamId);
                 const aiP = next.players.find((x) => x.id === aiPlayerId && x.teamId === aiTeamId);
                 if (!myP || !aiP || myP.teamId !== next.userTeamId || aiP.teamId !== aiTeamId) return;
+                const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
+                const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
+                const stPenalty = calcShortTermTradePenalty(myP, next.year);
+                if (stPenalty > 0) {
+                  uTeam.finances.cash = Math.round((uTeam.finances.cash - stPenalty) * 10) / 10;
+                  uTeam.finances.deadCapExpense = Math.round(((uTeam.finances.deadCapExpense ?? 0) + stPenalty) * 10) / 10;
+                  uTeam.chemistry = clamp(uTeam.chemistry - 4, 0, 100);
+                  uTeam.fanLoyalty = clamp(uTeam.fanLoyalty - 3, 10, 100);
+                  myP.signingBonusPaid = 0;
+                  next.notifications.unshift({
+                    id: uid('n'),
+                    day: next.day,
+                    text: `[단기 트레이드 위약금] ${myP.name} 조기 이적으로 -${stPenalty}억 (케미 -4 · 팬심 -3)`,
+                    type: 'warn',
+                  });
+                }
                 myP.teamId = aiTeamId;
                 myP.onTradeBlock = false;
                 aiP.teamId = next.userTeamId;
                 aiP.onTradeBlock = false;
-                const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
-                const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
                 if (uTeam.forcedStarterIds) {
                   uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => id !== myP.id);
                 }
@@ -910,7 +983,7 @@ export default function App() {
                 const fulfilled = checkManagerRequestFulfillment(next, aiP);
                 next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
                 playSound('deal');
-                commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+                commit(next, `트레이드 성사: ${aiP.name} 합류!${stPenalty > 0 ? ` (위약금 -${stPenalty}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds, cashOffer = 0) => {
                 const safeCash = Math.max(0, Math.round(cashOffer));
@@ -941,11 +1014,30 @@ export default function App() {
                   uTeam.finances.cash = Math.round((uTeam.finances.cash - safeCash) * 10) / 10;
                   aTeam.finances.cash = Math.round((aTeam.finances.cash + safeCash) * 10) / 10;
                 }
+                let stPenaltySum = 0;
                 const myIdSet = new Set(myPlayerIds);
                 const aiIdSet = new Set(aiPlayerIds);
                 for (const p of myPs) {
+                  const pen = calcShortTermTradePenalty(p, next.year);
+                  if (pen > 0) {
+                    stPenaltySum += pen;
+                    p.signingBonusPaid = 0;
+                  }
                   p.teamId = aiTeamId;
                   p.onTradeBlock = false;
+                }
+                stPenaltySum = Math.round(stPenaltySum * 10) / 10;
+                if (stPenaltySum > 0) {
+                  uTeam.finances.cash = Math.round((uTeam.finances.cash - stPenaltySum) * 10) / 10;
+                  uTeam.finances.deadCapExpense = Math.round(((uTeam.finances.deadCapExpense ?? 0) + stPenaltySum) * 10) / 10;
+                  uTeam.chemistry = clamp(uTeam.chemistry - 4, 0, 100);
+                  uTeam.fanLoyalty = clamp(uTeam.fanLoyalty - 3, 10, 100);
+                  next.notifications.unshift({
+                    id: uid('n'),
+                    day: next.day,
+                    text: `[단기 트레이드 위약금] 영입 직후 이적으로 -${stPenaltySum}억 (케미 -4 · 팬심 -3)`,
+                    type: 'warn',
+                  });
                 }
                 for (const p of aiPs) {
                   p.teamId = next.userTeamId;
@@ -976,7 +1068,7 @@ export default function App() {
                 playSound('deal');
                 commit(
                   next,
-                  `트레이드(${myPs.length}:${aiPs.length}${safeCash > 0 ? ` + ${safeCash}억` : ''}) 성사: ${inStr} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
+                  `트레이드(${myPs.length}:${aiPs.length}${safeCash > 0 ? ` + ${safeCash}억` : ''}) 성사: ${inStr} 합류!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
                 );
               }}
               onToggleTradeBlock={(playerId) => {
@@ -998,12 +1090,26 @@ export default function App() {
                   const giveP = next.players.find((x) => x.id === offer.givePlayerId && x.teamId === offer.fromTeamId);
                   const wantP = next.players.find((x) => x.id === offer.wantPlayerId && x.teamId === next.userTeamId);
                   if (giveP && wantP && wantP.teamId === next.userTeamId && giveP.teamId === offer.fromTeamId) {
+                    const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
+                    const aTeam = next.teams.find((x) => x.id === offer.fromTeamId)!;
+                    const stPenalty = calcShortTermTradePenalty(wantP, next.year);
+                    if (stPenalty > 0) {
+                      uTeam.finances.cash = Math.round((uTeam.finances.cash - stPenalty) * 10) / 10;
+                      uTeam.finances.deadCapExpense = Math.round(((uTeam.finances.deadCapExpense ?? 0) + stPenalty) * 10) / 10;
+                      uTeam.chemistry = clamp(uTeam.chemistry - 4, 0, 100);
+                      uTeam.fanLoyalty = clamp(uTeam.fanLoyalty - 3, 10, 100);
+                      wantP.signingBonusPaid = 0;
+                      next.notifications.unshift({
+                        id: uid('n'),
+                        day: next.day,
+                        text: `[단기 트레이드 위약금] ${wantP.name} 조기 이적으로 -${stPenalty}억 (케미 -4 · 팬심 -3)`,
+                        type: 'warn',
+                      });
+                    }
                     giveP.teamId = next.userTeamId;
                     giveP.onTradeBlock = false;
                     wantP.teamId = offer.fromTeamId;
                     wantP.onTradeBlock = false;
-                    const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
-                    const aTeam = next.teams.find((x) => x.id === offer.fromTeamId)!;
                     if (uTeam.forcedStarterIds) {
                       uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => id !== wantP.id);
                     }
@@ -1016,7 +1122,7 @@ export default function App() {
                     const rivalHit = applyRivalTransferPenalty(next, wantP, offer.fromTeamId);
                     const fulfilled = checkManagerRequestFulfillment(next, giveP);
                     playSound('deal');
-                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+                    commit(next, `오퍼 수락: ${giveP.name} 영입 완료!${stPenalty > 0 ? ` (위약금 -${stPenalty}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
                     return;
                   }
                 }
@@ -1065,7 +1171,7 @@ export default function App() {
                 id: 'home',
                 label: '홈',
                 icon: Home,
-                badge: (state.coachPoachOffers?.length ?? 0) + (state.playerDemands?.length ?? 0),
+                badge: (state.coachPoachOffers?.length ?? 0) + (state.retiredCoachOffers?.length ?? 0) + (state.playerDemands?.length ?? 0),
               },
               { id: 'manage', label: '경영·스폰', icon: Briefcase, badge: 0 },
               { id: 'roster', label: '선수·전략', icon: Users, badge: 0 },

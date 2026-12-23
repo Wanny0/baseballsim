@@ -12,6 +12,7 @@ import {
   PlayerSeasonStats,
   Position,
   PostseasonSeries,
+  RetiredCoachOffer,
   SeasonArchive,
   SponsorGoalType,
   Strategy,
@@ -25,6 +26,7 @@ import {
   clamp,
   emptyStats,
   generateCoach,
+  generateCoachPool,
   generateDraftPool,
   generateForeignPool,
   generateOverseasReturnees,
@@ -92,6 +94,14 @@ export function sanitizeGameState(state: GameState): GameState {
   state.faPool = dedupePool([...(state.faPool ?? []), ...strayFAs]);
   state.draftPool = dedupePool(state.draftPool ?? []);
   state.foreignPool = dedupePool(state.foreignPool ?? []);
+
+  // 2b. Unlock offseason trades & replenish sparse coach market for existing saves
+  if (state.phase === 'offseason') {
+    state.tradeDeadlinePassed = false;
+  }
+  if ((state.coachPool?.length ?? 0) < 6) {
+    state.coachPool = generateCoachPool((state.coachPool ?? []).filter((c) => Boolean(c.formerPlayerId)));
+  }
 
   // 3. Migrate salaryCap floor for existing saves
   const seasonsPlayed = state.archives?.length ?? 0;
@@ -1222,9 +1232,6 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     if (!state.tradeDeadlinePassed && d % 14 === 0) {
       maybeGeneratePlayerDemand(state, d);
     }
-    if (d % 21 === 0) {
-      maybeGenerateCoachPoachOffer(state, d);
-    }
     if (d % 3 === 0) {
       simulateFarmDay(state);
     }
@@ -1438,6 +1445,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       (t.facilities.dome ? 16 : 0) +
       (t.facilities.superDome ? 14 : 0) +
       (t.facilities.youthAcademy ? 6 : 0) +
+      (t.facilities.sportsScienceLevel ?? 0) * 3 +
       travelUpkeep +
       t.facilities.amenitiesLevel * 4.5 +
       t.facilities.trainingLevel * 4.5 +
@@ -1712,6 +1720,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const youthStyleBonus = p.age <= 23 ? (devCoach?.style === 'youthFocus' ? 0.45 : 0) + (mgrStyle === 'developer' ? 0.35 : 0) : 0;
     const longevityBonus = p.age >= 30 && devCoach?.style === 'longevity' ? 0.65 : 0;
     const academyBonus = team?.facilities.youthAcademy ? 0.35 : 0;
+    const sciLv = team?.facilities.sportsScienceLevel ?? 0;
+    const effectivePeakAge = p.peakAge + sciLv;
+    const antiAgingBonus = sciLv * 0.45;
     const campBonus =
       p.age <= 24 && team?.springCampTier === 'arizona'
         ? 0.45
@@ -1725,11 +1736,11 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const delta =
       p.age <= 24
         ? rand(-0.4, Math.min(3.4, 1.0 + capGap * 0.11)) + devBoost + ethicBoost
-        : p.age <= p.peakAge
+        : p.age <= effectivePeakAge
         ? rand(-0.6, Math.min(2.0, 0.8 + capGap * 0.08)) + devBoost + ethicBoost
-        : p.age <= p.peakAge + 2
-        ? rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5
-        : rand(-4.2, -1.0) + longevityBonus;
+        : p.age <= effectivePeakAge + 2
+        ? rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5 + antiAgingBonus * 0.65
+        : rand(-4.2, -1.0) + longevityBonus + antiAgingBonus;
 
     if (p.isPitcher && p.pitcher) {
       p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff + delta), 25, 92);
@@ -1748,12 +1759,16 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     p.stats = emptyStats();
 
     // Retirement rule (includes GM-accepted mid-season retirements)
+    const autoRetireAge = 39 + Math.floor(sciLv / 2);
     const shouldRetire =
       Boolean(p.retiringAfterSeason) ||
-      p.age >= 39 ||
-      (p.age >= 36 && p.overall < 52) ||
+      p.age >= autoRetireAge ||
+      (p.age >= 36 + Math.floor(sciLv / 2) && p.overall < 52) ||
       (p.teamId === null && p.age >= 33 && p.overall < 54);
     if (shouldRetire) {
+      const careerLine = p.isPitcher
+        ? `통산 ${p.careerStats.wins}승 ${p.careerStats.saves}세`
+        : `통산 ${p.careerStats.hits}안타 ${p.careerStats.hr}홈런`;
       if (p.retiringAfterSeason || p.careerStats.hits >= 1500 || p.careerStats.wins >= 100 || p.careerStats.hr >= 220) {
         const tName = team?.branding.fullName ?? 'FA';
         state.retiredLegends.unshift({
@@ -1765,10 +1780,21 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         if (p.retiringAfterSeason && team?.isUser) {
           pushMediaArticle(state, state.day, 'board', `[은퇴식] ${p.name}, 시즌 종료와 함께 현역 은퇴`, 'neutral');
         }
-        // Legend -> Coach chance!
-        if (Math.random() < 0.45) {
+        // Legend -> Coach chance for non-user players
+        if (!team?.isUser && Math.random() < 0.45) {
           state.coachPool.unshift(generateCoach(p.isPitcher ? 'pitching' : 'hitting', clamp(p.overall, 58, 86), p));
         }
+      }
+      if (team?.isUser && (p.retiringAfterSeason || p.overall >= 54 || p.careerStats.games >= 120 || p.isFranchiseStar)) {
+        const offer = createRetiredCoachOffer(p, state.year);
+        offer.careerLine = careerLine;
+        state.retiredCoachOffers = [...(state.retiredCoachOffers ?? []), offer];
+        state.notifications.unshift({
+          id: uid('n'),
+          day: state.day,
+          text: `[코치 제의] 은퇴한 ${p.name} 선수를 ${ROLE_LABELS_KO[offer.coach.role]}(능력 ${offer.coach.rating})로 영입할 수 있습니다!`,
+          type: 'good',
+        });
       }
       continue;
     }
@@ -1851,12 +1877,21 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     t.springCampTier = undefined;
   }
 
+  // Refresh coach market every offseason while preserving retired legend coaches
+  const existingLegendCoaches = (state.coachPool ?? []).filter((c) => Boolean(c.formerPlayerId));
+  state.coachPool = generateCoachPool(existingLegendCoaches);
+
+  // Unlock stove-league offseason trades
+  state.tradeDeadlinePassed = false;
+
   state.phase = 'offseason';
   state.offseasonStep = 'summary';
+  state.coachPoachOffers = [];
+  maybeGenerateCoachPoachOffer(state, state.day);
   state.notifications.unshift({
     id: uid('n'),
     day: state.day,
-    text: `${state.year} 시즌 종료! 우승: ${champion.branding.fullName}. 스토브리그가 열렸습니다.`,
+    text: `${state.year} 시즌 종료! 우승: ${champion.branding.fullName}. 스토브리그가 열렸습니다. (트레이드·코치 시장 갱신)`,
     type: 'good',
   });
 }
@@ -2214,6 +2249,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     (team.facilities.dome ? 16 : 0) +
     (team.facilities.superDome ? 14 : 0) +
     (team.facilities.youthAcademy ? 6 : 0) +
+    (team.facilities.sportsScienceLevel ?? 0) * 3 +
     travelUpkeep +
     team.facilities.amenitiesLevel * 4.5 +
     team.facilities.trainingLevel * 4.5 +
@@ -2391,6 +2427,16 @@ export function startNextSeason(state: GameState): GameState {
   state.incomingOffers = [];
   state.managerRequest = null;
   state.coachPoachOffers = [];
+  if (state.retiredCoachOffers && state.retiredCoachOffers.length > 0) {
+    const existingIds = new Set((state.coachPool ?? []).map((c) => c.id));
+    for (const offer of state.retiredCoachOffers) {
+      if (!existingIds.has(offer.coach.id)) {
+        state.coachPool.unshift(offer.coach);
+        existingIds.add(offer.coach.id);
+      }
+    }
+  }
+  state.retiredCoachOffers = [];
   state.playerDemands = [];
   state.starSigningsThisYear = 0;
   state.starBuzzBoost = Math.max(0, (state.starBuzzBoost ?? 0) * 0.35);
@@ -2528,6 +2574,86 @@ export function upgradeFacilityCost(kind: 'stadium' | 'dome' | 'amenities' | 'tr
 }
 
 export const TRAVEL_UPGRADE_COSTS = [35, 140]; // Lv.0->1 리무진 버스 35억, Lv.1->2 구단 전용기 140억
+export const SPORTS_SCIENCE_COSTS = [45, 95, 160]; // 바이오메카닉스·안티에이징 센터 Lv.0->3
+
+export function calcSigningBonus(salary: number, contractYears: number, isForeign: boolean): number {
+  if (isForeign) {
+    return Math.round(clamp(salary * 0.3, 0.5, 8) * 10) / 10;
+  }
+  return Math.round(clamp(salary * Math.max(1, contractYears) * 0.25, 1.0, 18) * 10) / 10;
+}
+
+export function calcShortTermTradePenalty(player: Player, currentYear: number): number {
+  const paid = player.signingBonusPaid ?? 0;
+  if (paid <= 0 || player.signedYear === undefined) return 0;
+  const elapsed = currentYear - player.signedYear;
+  if (elapsed <= 0) return Math.round(paid * 0.85 * 10) / 10;
+  if (elapsed === 1) return Math.round(paid * 0.45 * 10) / 10;
+  return 0;
+}
+
+export function createRetiredCoachOffer(player: Player, year: number): RetiredCoachOffer {
+  const role: CoachRole = player.isPitcher
+    ? 'pitching'
+    : player.position === 'C'
+    ? (Math.random() < 0.5 ? 'manager' : 'development')
+    : Math.random() < 0.65
+    ? 'hitting'
+    : 'development';
+  const baseRating = clamp(Math.round(54 + (player.overall - 45) * 0.5 + (player.isFranchiseStar ? 7 : 0)), 52, 86);
+  const coach = generateCoach(role, baseRating, player);
+  const careerLine = player.isPitcher
+    ? `통산 ${player.careerStats.wins}승 ${player.careerStats.saves}세`
+    : `통산 ${player.careerStats.hits}안타 ${player.careerStats.hr}HR`;
+  return {
+    id: uid('rc'),
+    playerId: player.id,
+    playerName: player.name,
+    year,
+    careerLine,
+    coach,
+  };
+}
+
+export function respondRetiredCoachOffer(state: GameState, offerId: string, hire: boolean): string {
+  const offer = (state.retiredCoachOffers ?? []).find((o) => o.id === offerId);
+  state.retiredCoachOffers = (state.retiredCoachOffers ?? []).filter((o) => o.id !== offerId);
+  if (!offer) return '해당 제의를 찾을 수 없습니다.';
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return '구단 정보를 찾을 수 없습니다.';
+  const roleLabel = ROLE_LABELS_KO[offer.coach.role];
+  if (hire) {
+    userTeam.coaches = sortCoachesByRole([
+      ...userTeam.coaches.filter((c) => c.role !== offer.coach.role),
+      offer.coach,
+    ]);
+    pushMediaArticle(
+      state,
+      state.day,
+      'board',
+      `[레전드 코치] 은퇴한 ${offer.playerName}, 친정팀 ${roleLabel}로 전격 부임!`,
+      'pos',
+    );
+    return `${offer.playerName} ${roleLabel} 부임 완료! (능력 ${offer.coach.rating} · 연 ${offer.coach.salary}억)`;
+  }
+  if (!(state.coachPool ?? []).some((c) => c.id === offer.coach.id)) {
+    state.coachPool.unshift(offer.coach);
+  }
+  return `${offer.playerName} 코치 후보를 영입 시장으로 보냈습니다.`;
+}
+
+export function refreshCoachMarket(state: GameState): { ok: boolean; message: string } {
+  const cost = 5;
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  if (userTeam.finances.cash < cost) {
+    return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
+  }
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
+  const legends = (state.coachPool ?? []).filter((c) => Boolean(c.formerPlayerId));
+  state.coachPool = generateCoachPool(legends);
+  return { ok: true, message: `코치 시장을 새로 갱신했습니다! (-${cost}억 · ${state.coachPool.length}명)` };
+}
 
 export function getEmergencyRehabCost(injuryDays: number): number {
   return clamp(Math.round(injuryDays * 0.9), 12, 35);
@@ -3026,8 +3152,16 @@ export function proposeRetirement(state: GameState, playerId: string): { accepte
       state.players = state.players.filter((x) => x.id !== playerId);
       t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
       autoSetLineupAndRotation(t, state.players);
+      const coachOffer = createRetiredCoachOffer(p, state.year);
+      state.retiredCoachOffers = [...(state.retiredCoachOffers ?? []), coachOffer];
+      state.notifications.unshift({
+        id: uid('n'),
+        day: state.day,
+        text: `[코치 제의] 은퇴한 ${p.name} 선수를 ${ROLE_LABELS_KO[coachOffer.coach.role]}(능력 ${coachOffer.coach.rating})로 영입할 수 있습니다!`,
+        type: 'good',
+      });
       pushMediaArticle(state, state.day, 'board', `[은퇴] ${p.name}, 구단 권유를 수락하고 현역 은퇴`, 'neutral');
-      return { accepted: true, message: `${p.name} 선수가 은퇴를 수락했습니다. (팬심 +2)` };
+      return { accepted: true, message: `${p.name} 선수가 은퇴를 수락했습니다. (팬심 +2 · 코치 제의 가능!)` };
     }
     p.teamId = null;
     p.retirementRefused = false;
@@ -3298,9 +3432,9 @@ export function checkManagerRequestFulfillment(state: GameState, acquiredPlayer?
 }
 
 export function maybeGenerateCoachPoachOffer(state: GameState, day: number): void {
-  if (state.phase !== 'regular') return;
-  if ((state.coachPoachOffers?.length ?? 0) >= 1) return;
-  if (Math.random() >= 0.35) return;
+  if (state.phase !== 'offseason') return;
+  if ((state.coachPoachOffers?.length ?? 0) >= 2) return;
+  if (Math.random() >= 0.62) return;
 
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (!userTeam) return;

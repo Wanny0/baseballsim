@@ -620,6 +620,8 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
         <PlayerModal
           player={modalPlayer}
           teamName={teamById.get(modalPlayer.teamId ?? '')?.branding.fullName ?? 'FA'}
+          primaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.primaryColor}
+          secondaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.secondaryColor}
           onClose={() => setSelectedPlayerId(null)}
         />
       )}

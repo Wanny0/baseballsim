@@ -2,10 +2,13 @@ import React from 'react';
 import { Player } from '../types/game';
 import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface Props {
   player: Player;
   teamName: string;
+  primaryColor?: string;
+  secondaryColor?: string;
   userRegionId?: string;
   isUserPlayer?: boolean;
   scoutRating?: number;
@@ -22,6 +25,8 @@ interface Props {
 export const PlayerModal: React.FC<Props> = ({
   player,
   teamName,
+  primaryColor,
+  secondaryColor,
   userRegionId,
   isUserPlayer,
   scoutRating = 60,
@@ -48,56 +53,64 @@ export const PlayerModal: React.FC<Props> = ({
         className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-2xl p-4 space-y-4 max-h-[88vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between">
-          <div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                {player.preferredRole ?? player.position}
-              </span>
-              {!player.isPitcher && player.secondaryPositions && player.secondaryPositions.length > 0 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                  부포지션: {player.secondaryPositions.join('/')}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-3 min-w-0">
+            <PlayerAvatar
+              player={player}
+              primaryColor={primaryColor}
+              secondaryColor={secondaryColor}
+              size={56}
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                  {player.preferredRole ?? player.position}
                 </span>
-              )}
-              {player.isForeign ? (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>
-              ) : (
-                <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLocal ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'bg-slate-800 text-slate-300'}`}>
-                  출신: {getRegionName(player.hometownRegionId)}{isLocal ? ' (로컬)' : ''}
-                </span>
-              )}
-              {player.retiringAfterSeason && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
-              {player.retirementRefused && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">미계약예정</span>}
-              {player.onTradeBlock && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">트레이드 블록</span>}
-              {player.injuryDays > 0 && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
-                  부상: {player.injuryType ?? '회복중'} ({player.injuryDays}일)
-                </span>
-              )}
-              {player.age >= 36 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴 검토 대상</span>}
+                {!player.isPitcher && player.secondaryPositions && player.secondaryPositions.length > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                    부포지션: {player.secondaryPositions.join('/')}
+                  </span>
+                )}
+                {player.isForeign ? (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300">{player.nationality}</span>
+                ) : (
+                  <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLocal ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'bg-slate-800 text-slate-300'}`}>
+                    출신: {getRegionName(player.hometownRegionId)}{isLocal ? ' (로컬)' : ''}
+                  </span>
+                )}
+                {player.retiringAfterSeason && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
+                {player.retirementRefused && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">미계약예정</span>}
+                {player.onTradeBlock && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">트레이드 블록</span>}
+                {player.injuryDays > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">
+                    부상: {player.injuryType ?? '회복중'} ({player.injuryDays}일)
+                  </span>
+                )}
+                {player.age >= 36 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴 검토 대상</span>}
+              </div>
+              <h3 className="text-xl font-bold mt-1 flex items-center gap-1.5">
+                {player.name}
+                {onToggleFavorite && (
+                  <button
+                    onClick={() => onToggleFavorite(player.id)}
+                    className={player.favorite ? 'text-amber-300' : 'text-slate-600 hover:text-amber-300'}
+                  >
+                    <Star className={`w-4 h-4 ${player.favorite ? 'fill-current' : ''}`} />
+                  </button>
+                )}
+              </h3>
+              <p className="text-xs text-slate-400">
+                {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 예상 잠재력{' '}
+                <b className="text-amber-300">{displayScoutPotential(player, scoutRating, scoutStyle)}</b>
+              </p>
+              <p className="text-[11px] text-emerald-300 mt-0.5">
+                계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
+                {player.isPitcher && player.preferredRole && ` · 선호역할: ${player.preferredRole === 'SP' ? '선발' : player.preferredRole === 'CL' ? '마무리' : '중간'}`}
+                {!player.isPitcher && player.primaryPosition && ` · 주포지션: ${player.primaryPosition}`}
+              </p>
             </div>
-            <h3 className="text-xl font-bold mt-1 flex items-center gap-1.5">
-              {player.name}
-              {onToggleFavorite && (
-                <button
-                  onClick={() => onToggleFavorite(player.id)}
-                  className={player.favorite ? 'text-amber-300' : 'text-slate-600 hover:text-amber-300'}
-                >
-                  <Star className={`w-4 h-4 ${player.favorite ? 'fill-current' : ''}`} />
-                </button>
-              )}
-            </h3>
-            <p className="text-xs text-slate-400">
-              {teamName} · {player.age}세 · OVR <b className="text-slate-100">{player.overall}</b> · 예상 잠재력{' '}
-              <b className="text-amber-300">{displayScoutPotential(player, scoutRating, scoutStyle)}</b>
-            </p>
-            <p className="text-[11px] text-emerald-300 mt-0.5">
-              계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
-              {player.isPitcher && player.preferredRole && ` · 선호역할: ${player.preferredRole === 'SP' ? '선발' : player.preferredRole === 'CL' ? '마무리' : '중간'}`}
-              {!player.isPitcher && player.primaryPosition && ` · 주포지션: ${player.primaryPosition}`}
-            </p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-full bg-slate-800 text-slate-300">
+          <button onClick={onClose} className="p-1.5 rounded-full bg-slate-800 text-slate-300 shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>

@@ -199,6 +199,10 @@ export const MarketTab: React.FC<Props> = ({
           right={comparePair.right}
           leftTeamName={userTeam.branding.shortName}
           rightTeamName={comparePair.rightTeamName}
+          leftPrimaryColor={userTeam.branding.primaryColor}
+          leftSecondaryColor={userTeam.branding.secondaryColor}
+          rightPrimaryColor={teamById.get(comparePair.right.teamId ?? '')?.branding.primaryColor}
+          rightSecondaryColor={teamById.get(comparePair.right.teamId ?? '')?.branding.secondaryColor}
           aiMode={comparePair.aiMode}
           scoutRating={scoutRating}
           scoutStyle={scoutStyle}
@@ -1065,6 +1069,8 @@ export const MarketTab: React.FC<Props> = ({
               ? '신인 드래프트'
               : '외국인 후보'
           }
+          primaryColor={inspectPlayer.teamId ? teamById.get(inspectPlayer.teamId)?.branding.primaryColor : undefined}
+          secondaryColor={inspectPlayer.teamId ? teamById.get(inspectPlayer.teamId)?.branding.secondaryColor : undefined}
           userRegionId={userTeam.regionId}
           isUserPlayer={inspectPlayer.teamId === userTeam.id}
           scoutRating={scoutRating}

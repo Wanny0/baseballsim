@@ -38,118 +38,150 @@ export const EmblemVector: React.FC<EmblemProps> = ({ emblem, accentColor = '#fb
       case 'dragon':
         return (
           <>
-            <path d="M12 26 C11 16 17 9 27 8 L23 13 L29 14 L22 18 L27 22 C23 23 20 25 19 29 L14 27 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
-            <circle cx="21" cy="14" r="1.4" fill={accentColor} />
+            <path d="M12 26 C11 16 17 9 27 8 L23 13 L29 14 L22 18 L27 22 C23 23 20 25 19 29 L14 27 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M15 24 C14.5 18 18 12.5 24.5 10.5 L21.5 14 L26 15 L20.5 18.5" fill="none" stroke="#94a3b8" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M12 26 L14 27 L19 29 L20 25 L15 23 Z" fill={accentColor} fillOpacity="0.85" stroke={stroke} strokeWidth="0.9" />
+            <circle cx="21" cy="14" r="1.6" fill={accentColor} stroke={stroke} strokeWidth="0.6" />
           </>
         );
       case 'knight':
         return (
           <>
-            <path d="M10 26 L26 10 L28 12 L12 28 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.2" />
-            <path d="M26 26 L10 10 L8 12 L24 28 Z" fill={accentColor} stroke={stroke} strokeWidth="1.2" />
-            <path d="M18 9 L24 12 V19 C24 23 21 26 18 28 C15 26 12 23 12 19 V12 Z" fill="#e2e8f0" stroke={stroke} strokeWidth="1.3" />
+            <path d="M10 26 L26 10 L28 12 L12 28 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.3" />
+            <path d="M26 26 L10 10 L8 12 L24 28 Z" fill={accentColor} stroke={stroke} strokeWidth="1.3" />
+            <path d="M18 8.5 L24.5 12 V19 C24.5 23.2 21.3 26.2 18 28.2 C14.7 26.2 11.5 23.2 11.5 19 V12 Z" fill="#e2e8f0" stroke={stroke} strokeWidth="1.4" />
+            <path d="M18 8.5 V28.2 C21.3 26.2 24.5 23.2 24.5 19 V12 Z" fill="#cbd5e1" fillOpacity="0.6" />
+            <path d="M18 11.5 L22 13.8 V18.5 C22 21.5 20 23.6 18 25 C16 23.6 14 21.5 14 18.5 V13.8 Z" fill="none" stroke={accentColor} strokeWidth="1.2" />
           </>
         );
       case 'falcon':
         return (
-          <path d="M7 13 L17 16 L29 10 L23 19 L27 24 L18 21 L12 27 L14 19 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+          <>
+            <path d="M7 13 L17 16 L29 10 L23 19 L27 24 L18 21 L12 27 L14 19 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+            <path d="M11 15.5 L18 17.5 L26 12.5 L21 19.5" fill="none" stroke={accentColor} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="19.5" cy="15.8" r="1.1" fill={stroke} />
+          </>
         );
       case 'phoenix':
         return (
           <>
-            <path d="M18 6 C22 11 26 13 25 20 C24 25 21 28 18 29 C15 28 12 25 11 20 C10 13 14 11 18 6 Z" fill={accentColor} stroke={stroke} strokeWidth="1.3" />
-            <path d="M18 11 C20 15 22 17 21 22 C20 25 19 26 18 27 C17 26 16 25 15 22 C14 17 16 15 18 11 Z" fill="#f8fafc" />
+            <path d="M18 5.5 C23 10.5 27 13.5 25.5 20.5 C24.5 25.5 21 28.2 18 29.5 C15 28.2 11.5 25.5 10.5 20.5 C9 13.5 13 10.5 18 5.5 Z" fill={accentColor} stroke={stroke} strokeWidth="1.4" />
+            <path d="M18 10.5 C20.5 14.5 22.5 17 21.5 22 C20.5 25 19 26.2 18 27.2 C17 26.2 15.5 25 14.5 22 C13.5 17 15.5 14.5 18 10.5 Z" fill="#f8fafc" />
+            <path d="M18 15 C19.5 17.5 20 19.5 18 23.5 C16 19.5 16.5 17.5 18 15 Z" fill="#fef08a" />
           </>
         );
       case 'marine':
         return (
           <>
-            <circle cx="18" cy="10" r="2.6" fill="none" stroke="#f8fafc" strokeWidth="2.1" />
-            <path d="M18 12.5 V26 M12 16 H24 M10 21 C11 26 14 28 18 28 C22 28 25 26 26 21" fill="none" stroke="#f8fafc" strokeWidth="2.3" strokeLinecap="round" />
+            <circle cx="18" cy="10" r="2.8" fill="none" stroke="#f8fafc" strokeWidth="2.3" />
+            <path d="M18 12.5 V26.5 M12 16 H24 M9.5 21 C11 26.5 14 28.5 18 28.5 C22 28.5 25 26.5 26.5 21" fill="none" stroke={stroke} strokeWidth="4" strokeLinecap="round" />
+            <path d="M18 12.5 V26.5 M12 16 H24 M9.5 21 C11 26.5 14 28.5 18 28.5 C22 28.5 25 26.5 26.5 21" fill="none" stroke="#f8fafc" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="18" cy="16" r="1.8" fill={accentColor} stroke={stroke} strokeWidth="0.7" />
           </>
         );
       case 'fox':
       case 'wolf':
         return (
           <>
-            <path d="M9 10 L14 15 H22 L27 10 L26 21 L18 28 L10 21 Z" fill={key === 'fox' ? accentColor : '#e2e8f0'} stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
-            <path d="M13 19 L18 25 L23 19" fill="none" stroke={stroke} strokeWidth="1.3" />
+            <path d="M8.5 9.5 L14 15 H22 L27.5 9.5 L26 21 L18 28.5 L10 21 Z" fill={key === 'fox' ? accentColor : '#e2e8f0'} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M18 15 H22 L27.5 9.5 L26 21 L18 28.5 Z" fill="#0f172a" fillOpacity="0.14" />
+            <path d="M12.5 19.5 L18 25 L23.5 19.5" fill="#f8fafc" fillOpacity="0.85" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+            <circle cx="14.2" cy="17.8" r="1.1" fill={stroke} />
+            <circle cx="21.8" cy="17.8" r="1.1" fill={stroke} />
           </>
         );
       case 'storm':
       case 'spark':
         return (
-          <path d="M20 7 L11 19 H17 L15 29 L26 16 H20 Z" fill={accentColor} stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+          <>
+            <path d="M20.5 6.5 L10.5 19 H17 L14.5 29.5 L26.5 15.8 H20 Z" fill={accentColor} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M19.5 10 L13.5 17.5 H18.2 L17.2 23.5" fill="none" stroke="#ffffff" strokeWidth="1.2" strokeOpacity="0.75" strokeLinecap="round" strokeLinejoin="round" />
+          </>
         );
       case 'star':
         return (
-          <path d="M18 7 L21.4 14 L29 15 L23.5 20.3 L24.8 28 L18 24.3 L11.2 28 L12.5 20.3 L7 15 L14.6 14 Z" fill={accentColor} stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+          <>
+            <path d="M18 6.5 L21.6 13.8 L29.5 14.9 L23.8 20.4 L25.1 28.5 L18 24.6 L10.9 28.5 L12.2 20.4 L6.5 14.9 L14.4 13.8 Z" fill={accentColor} stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+            <path d="M18 6.5 L18 24.6 L10.9 28.5 L12.2 20.4 L6.5 14.9 L14.4 13.8 Z" fill="#ffffff" fillOpacity="0.22" />
+          </>
         );
       case 'pioneer':
         return (
           <>
-            <path d="M18 6 C23 11 24 18 21 24 H15 C12 18 13 11 18 6 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.3" />
-            <path d="M13 20 L9 24 L14 24 M23 20 L27 24 L22 24" fill={accentColor} stroke={stroke} strokeWidth="1.2" />
-            <circle cx="18" cy="14" r="2" fill={accentColor} />
+            <path d="M13 20 L8.5 24.5 L14 24.5 M23 20 L27.5 24.5 L22 24.5" fill={accentColor} stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+            <path d="M18 5.5 C23.2 10.8 24.2 18 21.2 24.2 H14.8 C11.8 18 12.8 10.8 18 5.5 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" />
+            <path d="M18 5.5 C23.2 10.8 24.2 18 21.2 24.2 H18 Z" fill="#cbd5e1" fillOpacity="0.45" />
+            <circle cx="18" cy="14.2" r="2.2" fill={accentColor} stroke={stroke} strokeWidth="0.9" />
+            <path d="M16 25.5 L18 29 L20 25.5 Z" fill="#fb923c" />
           </>
         );
       case 'shark':
         return (
-          <path d="M9 24 C12 17 17 11 25 8 C22 14 22 19 25 24 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+          <>
+            <path d="M8.5 24.5 C11.5 16.5 17 10 25.5 7.5 C22 14 22 19 25.5 24.5 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M11 22 C13.5 16.5 17.5 12 22.5 10" fill="none" stroke={accentColor} strokeWidth="1.4" strokeLinecap="round" />
+          </>
         );
       case 'king':
         return (
-          <path d="M8 24 L10 12 L15 17 L18 9 L21 17 L26 12 L28 24 Z" fill={accentColor} stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+          <>
+            <path d="M7.5 24.5 L9.5 11.5 L15 16.5 L18 8.5 L21 16.5 L26.5 11.5 L28.5 24.5 Z" fill={accentColor} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+            <rect x="8.5" y="22" width="19" height="3" rx="1" fill="#f8fafc" stroke={stroke} strokeWidth="1" />
+            <circle cx="18" cy="8.5" r="1.4" fill="#f8fafc" stroke={stroke} strokeWidth="0.8" />
+          </>
         );
       case 'brave':
         return (
           <>
-            <path d="M10 10 L26 26 M26 10 L10 26" stroke="#f8fafc" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M10 10 L26 26 M26 10 L10 26" stroke={stroke} strokeWidth="4.2" strokeLinecap="round" />
+            <path d="M10 10 L26 26 M26 10 L10 26" stroke="#f8fafc" strokeWidth="2.4" strokeLinecap="round" />
             <path d="M10 10 C13 8 15 10 14 13 M26 10 C23 8 21 10 22 13" fill={accentColor} stroke={stroke} strokeWidth="1.2" />
           </>
         );
       case 'wave':
         return (
           <>
-            <path d="M7 18 C11 11 17 10 21 14 C23 16 26 15 29 13 C27 21 21 24 14 23 C10 23 8 21 7 18 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.3" />
-            <path d="M8 24 Q14 21 20 24 Q25 26 29 23" fill="none" stroke={accentColor} strokeWidth="2" strokeLinecap="round" />
+            <path d="M7 18 C11 11 17 10 21 14 C23 16 26 15 29 13 C27 21 21 24 14 23 C10 23 8 21 7 18 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" />
+            <path d="M8 24.5 Q14 21 20 24.5 Q25 26.5 29 23.5" fill="none" stroke={accentColor} strokeWidth="2.2" strokeLinecap="round" />
           </>
         );
       case 'guardian':
       case 'titan':
         return (
           <>
-            <path d="M10 11 H14 V14 H16 V11 H20 V14 H22 V11 H26 V26 H10 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
-            <rect x="15.5" y="19" width="5" height="7" rx="2.5" fill={accentColor} stroke={stroke} strokeWidth="1.1" />
+            <path d="M9.5 10.5 H14 V14 H16 V10.5 H20 V14 H22 V10.5 H26.5 V26.5 H9.5 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+            <rect x="15.2" y="18.5" width="5.6" height="8" rx="2.8" fill={accentColor} stroke={stroke} strokeWidth="1.2" />
           </>
         );
       case 'leopard':
         return (
           <>
-            <path d="M9 12 L14 26 M16 9 L19 27 M23 11 L26 24" stroke={accentColor} strokeWidth="3" strokeLinecap="round" />
-            <path d="M9 12 L14 26 M16 9 L19 27 M23 11 L26 24" stroke="#f8fafc" strokeWidth="1.2" strokeLinecap="round" />
+            <path d="M9 12 L14 26 M16 9 L19 27 M23 11 L26 24" stroke={stroke} strokeWidth="4.6" strokeLinecap="round" />
+            <path d="M9 12 L14 26 M16 9 L19 27 M23 11 L26 24" stroke={accentColor} strokeWidth="2.8" strokeLinecap="round" />
+            <path d="M9 12 L14 26 M16 9 L19 27 M23 11 L26 24" stroke="#f8fafc" strokeWidth="1" strokeLinecap="round" />
           </>
         );
       case 'bull':
         return (
           <>
-            <path d="M8 10 C8 16 12 18 15 17 L18 26 L21 17 C24 18 28 16 28 10 C26 14 23 14 21 13 H15 C13 14 10 14 8 10 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
-            <circle cx="18" cy="24" r="2.2" fill="none" stroke={accentColor} strokeWidth="1.6" />
+            <path d="M7.5 9.5 C7.5 16 12 18 15 17 L18 26.5 L21 17 C24 18 28.5 16 28.5 9.5 C26 13.8 23 14 21 13 H15 C13 14 10 13.8 7.5 9.5 Z" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+            <circle cx="18" cy="24.5" r="2.3" fill="none" stroke={accentColor} strokeWidth="1.7" />
           </>
         );
       case 'archer':
         return (
           <>
-            <path d="M12 8 C22 11 22 25 12 28" fill="none" stroke={accentColor} strokeWidth="2.4" strokeLinecap="round" />
-            <line x1="9" y1="18" x2="27" y2="18" stroke="#f8fafc" strokeWidth="2" strokeLinecap="round" />
-            <path d="M24 15 L28 18 L24 21 Z" fill="#f8fafc" />
+            <path d="M12 7.5 C22.5 11 22.5 25 12 28.5" fill="none" stroke={accentColor} strokeWidth="2.6" strokeLinecap="round" />
+            <line x1="9" y1="18" x2="26.5" y2="18" stroke="#f8fafc" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M23.5 14.5 L28.5 18 L23.5 21.5 Z" fill="#f8fafc" stroke={stroke} strokeWidth="0.9" />
           </>
         );
       default:
         return (
           <>
-            <circle cx="18" cy="18" r="9.5" fill="#f8fafc" stroke={stroke} strokeWidth="1.4" />
-            <path d="M12 11 C15 15 15 21 12 25 M24 11 C21 15 21 21 24 25" fill="none" stroke={accentColor} strokeWidth="1.6" strokeDasharray="2 1.8" />
+            <circle cx="18" cy="18" r="10" fill="#f8fafc" stroke={stroke} strokeWidth="1.5" />
+            <path d="M12 10.5 C15.2 15 15.2 21 12 25.5 M24 10.5 C20.8 15 20.8 21 24 25.5" fill="none" stroke={accentColor} strokeWidth="1.8" strokeDasharray="2.2 1.8" />
+            <circle cx="15" cy="14" r="2.4" fill="#ffffff" fillOpacity="0.65" />
           </>
         );
     }
@@ -174,65 +206,95 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
   const glossGrad = `gg-${uid}`;
   const clipId = `lc-${uid}`;
   const ribbonGrad = `rb-${uid}`;
+  const medGlowId = `mg-${uid}`;
 
   return (
-    <svg width={size} height={size} viewBox="0 0 120 120" className="shrink-0 drop-shadow-lg">
+    <svg width={size} height={size} viewBox="0 0 120 120" className="shrink-0 drop-shadow-[0_6px_12px_rgba(2,6,23,0.65)]">
       <defs>
-        <linearGradient id={shieldGrad} x1="15%" y1="0%" x2="85%" y2="100%">
+        <linearGradient id={shieldGrad} x1="12%" y1="0%" x2="88%" y2="100%">
           <stop offset="0%" stopColor={branding.primaryColor} />
-          <stop offset="62%" stopColor="#0f172a" />
+          <stop offset="52%" stopColor="#0f172a" />
           <stop offset="100%" stopColor="#020617" />
         </linearGradient>
         <linearGradient id={rimGrad} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
-          <stop offset="45%" stopColor={branding.secondaryColor} />
-          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.95" />
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+          <stop offset="32%" stopColor={branding.secondaryColor} />
+          <stop offset="68%" stopColor="#e2e8f0" stopOpacity="0.82" />
+          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.96" />
         </linearGradient>
-        <linearGradient id={glossGrad} x1="0%" y1="0%" x2="70%" y2="75%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.34" />
-          <stop offset="55%" stopColor="#ffffff" stopOpacity="0.06" />
+        <linearGradient id={glossGrad} x1="0%" y1="0%" x2="68%" y2="75%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.42" />
+          <stop offset="48%" stopColor="#ffffff" stopOpacity="0.08" />
           <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
         </linearGradient>
         <linearGradient id={ribbonGrad} x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stopColor={branding.secondaryColor} />
-          <stop offset="50%" stopColor="#f8fafc" stopOpacity="0.9" />
-          <stop offset="100%" stopColor={branding.secondaryColor} />
+          <stop offset="0%" stopColor="#0f172a" stopOpacity="0.7" />
+          <stop offset="15%" stopColor={branding.secondaryColor} />
+          <stop offset="50%" stopColor="#ffffff" stopOpacity="0.95" />
+          <stop offset="85%" stopColor={branding.secondaryColor} />
+          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.7" />
         </linearGradient>
+        <radialGradient id={medGlowId} cx="50%" cy="42%" r="55%">
+          <stop offset="0%" stopColor={branding.secondaryColor} stopOpacity="0.4" />
+          <stop offset="65%" stopColor={branding.primaryColor} stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#020617" stopOpacity="0.85" />
+        </radialGradient>
         <clipPath id={clipId}>
           <path d="M60 8 L106 23 V57 C106 87 83 103 60 113 C37 103 14 87 14 57 V23 Z" />
         </clipPath>
       </defs>
 
-      {/* Outer Metallic Shield */}
+      {/* Outer Beveled Metallic Shield */}
+      <path d="M60 5 L109 21.5 V57 C109 90 84.5 106 60 116 C35.5 106 11 90 11 57 V21.5 Z" fill="#020617" fillOpacity="0.55" />
       <path d="M60 6 L108 22 V57 C108 89 84 105 60 115 C36 105 12 89 12 57 V22 Z" fill={`url(#${rimGrad})`} />
       {/* Main Shield Body */}
       <path
-        d="M60 10 L104 24.5 V57 C104 86 81.5 101 60 110.5 C38.5 101 16 86 16 57 V24.5 Z"
+        d="M60 10.5 L103.5 24.5 V57 C103.5 85.8 81.2 100.6 60 110 C38.8 100.6 16.5 85.8 16.5 57 V24.5 Z"
         fill={`url(#${shieldGrad})`}
         stroke={branding.secondaryColor}
-        strokeWidth="2"
+        strokeWidth="2.1"
       />
 
       {/* Clipped Interior Details */}
       <g clipPath={`url(#${clipId})`}>
-        <path d="M14 48 L60 72 L106 48 V116 H14 Z" fill={branding.primaryColor} fillOpacity="0.24" />
-        <path d="M25 22 Q44 54 25 88" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.26" strokeWidth="1.8" strokeDasharray="3.5 3.5" />
-        <path d="M95 22 Q76 54 95 88" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.26" strokeWidth="1.8" strokeDasharray="3.5 3.5" />
-        <path d="M60 16 L98 28.5 V56 C98 82 78.5 95.5 60 104 C41.5 95.5 22 82 22 56 V28.5 Z" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
+        {/* Subtle sunburst rays behind emblem */}
+        {[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((deg) => (
+          <path
+            key={deg}
+            d="M60 49 L56 2 L64 2 Z"
+            fill="#ffffff"
+            fillOpacity="0.06"
+            transform={`rotate(${deg} 60 49)`}
+          />
+        ))}
+        {/* Lower chevron accent */}
+        <path d="M14 48 L60 72 L106 48 V116 H14 Z" fill={branding.primaryColor} fillOpacity="0.28" />
+        <path d="M14 53 L60 77 L106 53" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.25" strokeWidth="1.4" />
+        {/* Baseball seam stitch curves */}
+        <path d="M24 21 Q44 54 24 88" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.34" strokeWidth="1.9" strokeDasharray="3.2 3.2" />
+        <path d="M96 21 Q76 54 96 88" fill="none" stroke={branding.secondaryColor} strokeOpacity="0.34" strokeWidth="1.9" strokeDasharray="3.2 3.2" />
+        {/* Inner bevel line */}
+        <path d="M60 15.5 L98.5 28 V56 C98.5 82 78.8 95.8 60 104.2 C41.2 95.8 21.5 82 21.5 56 V28 Z" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="1.4" />
+        {/* Glass sheen sweep */}
         <path d="M12 6 H96 L30 92 H12 Z" fill={`url(#${glossGrad})`} />
       </g>
 
-      {/* Center Emblem Medallion */}
-      <circle cx="60" cy="49" r="24" fill="rgba(2,6,23,0.62)" stroke={branding.secondaryColor} strokeOpacity="0.65" strokeWidth="1.8" />
+      {/* Center Emblem Medallion with radial glow */}
+      <circle cx="60" cy="49" r="25.5" fill="rgba(2,6,23,0.45)" />
+      <circle cx="60" cy="49" r="23.5" fill={`url(#${medGlowId})`} stroke={branding.secondaryColor} strokeOpacity="0.88" strokeWidth="2" />
+      <circle cx="60" cy="49" r="20.5" fill="none" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="1" />
       <g transform="translate(39, 28) scale(1.16)">
         <EmblemVector emblem={branding.emblem} accentColor={branding.secondaryColor} size={36} />
       </g>
 
-      {/* 3D Bottom Ribbon Banner */}
-      <path d="M22 83 L28 77 H92 L98 83 L92 96 H28 Z" fill="#020617" fillOpacity="0.72" />
-      <rect x="24" y="75" width="72" height="19" rx="5" fill={`url(#${ribbonGrad})`} stroke="#0f172a" strokeWidth="1.6" />
-      <rect x="26.5" y="77.2" width="67" height="14.6" rx="3.5" fill={branding.secondaryColor} />
-      <text x="60" y="88.5" textAnchor="middle" fontSize="12" fontWeight="900" letterSpacing="0.5" fill="#0f172a">
+      {/* Sculpted 3D Bottom Ribbon Banner */}
+      <path d="M18 81 L26 75 H94 L102 81 L94 97 H26 Z" fill="#020617" fillOpacity="0.78" />
+      <path d="M19 79 L26 74 H28 V93 H26 L19 88 L22 83.5 Z" fill={branding.primaryColor} stroke="#0f172a" strokeWidth="1.2" />
+      <path d="M101 79 L94 74 H92 V93 H94 L101 88 L98 83.5 Z" fill={branding.primaryColor} stroke="#0f172a" strokeWidth="1.2" />
+      <rect x="24" y="74.5" width="72" height="19.5" rx="5" fill={`url(#${ribbonGrad})`} stroke="#0f172a" strokeWidth="1.6" />
+      <rect x="26.5" y="76.8" width="67" height="14.9" rx="3.4" fill={branding.secondaryColor} />
+      <line x1="29" y1="78.2" x2="91" y2="78.2" stroke="#ffffff" strokeOpacity="0.58" strokeWidth="1" />
+      <text x="60" y="88.5" textAnchor="middle" fontSize="12" fontWeight="900" letterSpacing="0.8" fill="#0f172a">
         {branding.shortName.slice(0, 3)}
       </text>
     </svg>
@@ -334,20 +396,26 @@ export const TeamUniform: React.FC<UniformProps> = ({ branding, size = 64, varia
       )}
 
       {/* Double Sleeve Piping */}
-      <line x1="14" y1="50" x2="26" y2="68" stroke={branding.primaryColor} strokeWidth="3.2" />
-      <line x1="16.5" y1="48" x2="28" y2="66" stroke={branding.secondaryColor} strokeWidth="1.6" />
-      <line x1="126" y1="50" x2="114" y2="68" stroke={branding.primaryColor} strokeWidth="3.2" />
-      <line x1="123.5" y1="48" x2="112" y2="66" stroke={branding.secondaryColor} strokeWidth="1.6" />
+      <line x1="14" y1="50" x2="26" y2="68" stroke={branding.primaryColor} strokeWidth="3.4" />
+      <line x1="16.5" y1="48" x2="28" y2="66" stroke={branding.secondaryColor} strokeWidth="1.7" />
+      <line x1="126" y1="50" x2="114" y2="68" stroke={branding.primaryColor} strokeWidth="3.4" />
+      <line x1="123.5" y1="48" x2="112" y2="66" stroke={branding.secondaryColor} strokeWidth="1.7" />
 
       {/* Shoulder Patch */}
-      <circle cx="29" cy="49" r="4.5" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="1" />
-      <circle cx="111" cy="49" r="4.5" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="1" />
+      <circle cx="29" cy="49" r="4.8" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="1.1" />
+      <circle cx="29" cy="49" r="2.2" fill={branding.primaryColor} />
+      <circle cx="111" cy="49" r="4.8" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="1.1" />
+      <circle cx="111" cy="49" r="2.2" fill={branding.primaryColor} />
+
+      {/* Subtle Chest Crest Accent */}
+      <circle cx="52" cy="86" r="5" fill={branding.primaryColor} fillOpacity="0.85" stroke={branding.secondaryColor} strokeWidth="1.2" />
+      <circle cx="52" cy="86" r="2" fill={branding.secondaryColor} />
 
       {/* Chest Wordmark & Front Number */}
-      <text x="70" y="62" textAnchor="middle" fontSize="16" fontWeight="900" letterSpacing="0.5" fill={textFill} stroke={textStroke} strokeWidth="0.9" paintOrder="stroke">
+      <text x="70" y="62" textAnchor="middle" fontSize="16.5" fontWeight="900" letterSpacing="0.7" fill={textFill} stroke={textStroke} strokeWidth="1" paintOrder="stroke">
         {branding.shortName.slice(0, 3)}
       </text>
-      <text x="84" y="92" textAnchor="middle" fontSize="14" fontWeight="900" fill={textFill} stroke={textStroke} strokeWidth="0.7" paintOrder="stroke">
+      <text x="86" y="93" textAnchor="middle" fontSize="14.5" fontWeight="900" fill={textFill} stroke={textStroke} strokeWidth="0.8" paintOrder="stroke">
         01
       </text>
     </svg>

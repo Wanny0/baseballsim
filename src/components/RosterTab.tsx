@@ -965,6 +965,8 @@ export const RosterTab: React.FC<Props> = ({
         <PlayerModal
           player={modalPlayer}
           teamName={userTeam.branding.fullName}
+          primaryColor={userTeam.branding.primaryColor}
+          secondaryColor={userTeam.branding.secondaryColor}
           userRegionId={userTeam.regionId}
           isUserPlayer
           scoutRating={scoutRating}

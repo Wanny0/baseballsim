@@ -11,8 +11,9 @@ import { ManageTab } from './components/ManageTab';
 import { RosterTab } from './components/RosterTab';
 import { MarketTab } from './components/MarketTab';
 import { RecordsTab } from './components/RecordsTab';
-import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings } from 'lucide-react';
+import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX } from 'lucide-react';
 import { OptionsModal } from './components/OptionsModal';
+import { playSound, setSoundConfig } from './audio/sound';
 
 type Tab = 'home' | 'manage' | 'roster' | 'market' | 'records';
 
@@ -25,7 +26,14 @@ export default function App() {
 
   useEffect(() => {
     loadGameState().then((saved) => {
-      if (saved) setState(sanitizeGameState(saved));
+      if (saved) {
+        const cleaned = sanitizeGameState(saved);
+        setSoundConfig({
+          enabled: cleaned.options?.soundEnabled ?? true,
+          volume: cleaned.options?.soundVolume ?? 0.65,
+        });
+        setState(cleaned);
+      }
       setLoading(false);
     });
   }, []);
@@ -107,6 +115,22 @@ export default function App() {
             <div className="text-[11px] font-semibold text-emerald-300">
               {state.year} · {userTeam.finances.cash.toFixed(0)}억
             </div>
+            <button
+              onClick={() => {
+                const curOpts = state.options ?? { allowManualLineup: false, regionalFirstPick: true, cannotBeFired: false };
+                const nextOn = !(curOpts.soundEnabled ?? true);
+                const vol = curOpts.soundVolume ?? 0.65;
+                setSoundConfig({ enabled: nextOn, volume: vol });
+                const next = structuredClone(state);
+                next.options = { ...curOpts, soundEnabled: nextOn, soundVolume: vol };
+                if (nextOn) playSound('click');
+                commit(next, nextOn ? '효과음 ON' : '효과음 음소거');
+              }}
+              aria-label="효과음 토글"
+              className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
+            >
+              {(state.options?.soundEnabled ?? true) ? <Volume2 className="w-4 h-4 text-emerald-400" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
+            </button>
             <button onClick={() => setShowOptions(true)} className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 hover:text-white">
               <Settings className="w-4 h-4" />
             </button>
@@ -122,21 +146,51 @@ export default function App() {
               onSimDays={(days) => {
                 const firstCnt = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
                 if (firstCnt > 28) {
+                  playSound('alert');
                   setToast(`1군 엔트리 초과 (${firstCnt}/28명)! 28명 이하로 정리해 주세요.`);
                   return;
                 }
-                commit(simulateDays(structuredClone(state), days));
+                const next = simulateDays(structuredClone(state), days);
+                const latest = next.recentLogs[0];
+                if (latest && (latest.homeId === userTeam.id || latest.awayId === userTeam.id)) {
+                  const hasHr = latest.highlights.some((h) => h.includes('홈런') || h.includes('HR'));
+                  const userWon =
+                    (latest.homeId === userTeam.id && latest.homeScore > latest.awayScore) ||
+                    (latest.awayId === userTeam.id && latest.awayScore > latest.homeScore);
+                  const userLost =
+                    (latest.homeId === userTeam.id && latest.homeScore < latest.awayScore) ||
+                    (latest.awayId === userTeam.id && latest.awayScore < latest.homeScore);
+                  if (hasHr && userWon) playSound('homerun');
+                  else if (userWon) playSound('win');
+                  else if (userLost) playSound('loss');
+                  else playSound('bat');
+                } else {
+                  playSound('bat');
+                }
+                commit(next);
               }}
               onAdvancePostseason={() => {
                 const firstCnt = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
                 if (firstCnt > 28) {
+                  playSound('alert');
                   setToast(`1군 엔트리 초과 (${firstCnt}/28명)! 28명 이하로 정리해 주세요.`);
                   return;
                 }
-                commit(advancePostseason(structuredClone(state)));
+                const prevArchives = state.archives.length;
+                const next = advancePostseason(structuredClone(state));
+                if (
+                  next.archives.length > prevArchives &&
+                  next.archives[0]?.championName === userTeam.branding.fullName
+                ) {
+                  playSound('champion');
+                } else {
+                  playSound('win');
+                }
+                commit(next);
               }}
               onStartNextSeason={() => {
                 const next = startNextSeason(structuredClone(state));
+                playSound('win');
                 commit(next, `${next.year} 시즌 개막!`);
               }}
               onGoTab={setTab}
@@ -185,6 +239,7 @@ export default function App() {
                 if (changed && sponsor.tier > 1 && !penaltyMsg) {
                   t.fanLoyalty = clamp(t.fanLoyalty - 3, 10, 100);
                 }
+                playSound('deal');
                 commit(next, `모기업 계약 완료: ${t.branding.fullName}${penaltyMsg}`);
               }}
               onAcceptStadiumDeal={(deal: StadiumNamingDeal) => {
@@ -192,6 +247,7 @@ export default function App() {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 t.stadiumDeal = deal;
+                playSound('deal');
                 commit(next, `구장명 변경: ${deal.stadiumFullName}`);
               }}
               onAcceptSubSponsor={(deal: SubSponsorDeal) => {
@@ -199,6 +255,7 @@ export default function App() {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 t.subSponsors = [...t.subSponsors.filter((x) => x.slot !== deal.slot), deal];
+                playSound('deal');
                 commit(next, `${deal.sponsorName} 서브 스폰서 체결`);
               }}
               onUpgradeFacility={(kind) => {
@@ -209,6 +266,7 @@ export default function App() {
                   t.finances.cash = Math.round((t.finances.cash - 180) * 10) / 10;
                   t.facilities.dome = true;
                   t.fanLoyalty = clamp(t.fanLoyalty + 8, 10, 100);
+                  playSound('deal');
                   commit(next, '돔구장이 완공되었습니다!');
                   return;
                 }
@@ -225,6 +283,7 @@ export default function App() {
                 t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
                 t.facilities[key] += 1;
                 t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                playSound('deal');
                 commit(next, `시설 업그레이드 완료 (Lv.${t.facilities[key]})`);
               }}
               onUpgradeBusiness={(kind) => {
@@ -239,6 +298,7 @@ export default function App() {
                 t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
                 const names = { goodsShop: '굿즈샵', foodCourt: '푸드코트', vipLounge: 'VIP존', ottChannel: '구단 OTT' };
                 pushMediaArticle(next, next.day, 'business', `[구단 사업] ${t.branding.shortName}, ${names[kind]} Lv.${biz[kind]} 확장 오픈!`, 'pos');
+                playSound('deal');
                 commit(next, `${names[kind]} Lv.${biz[kind]} 오픈 완료!`);
               }}
               onRunMediaCampaign={(kind) => {
@@ -322,8 +382,14 @@ export default function App() {
               onImportJson={async (file) => {
                 try {
                   const imported = await importGameJson(file);
-                  commit(sanitizeGameState(imported), '세이브 파일을 복원했습니다!');
+                  const clean = sanitizeGameState(imported);
+                  setSoundConfig({
+                    enabled: clean.options?.soundEnabled ?? true,
+                    volume: clean.options?.soundVolume ?? 0.65,
+                  });
+                  commit(clean, '세이브 파일을 복원했습니다!');
                 } catch {
+                  playSound('alert');
                   setToast('올바른 JSON 파일이 아닙니다.');
                 }
               }}
@@ -369,6 +435,7 @@ export default function App() {
                 if (p.rosterLevel === 2) {
                   const cnt = next.players.filter((x) => x.teamId === next.userTeamId && x.rosterLevel === 1).length;
                   if (cnt >= 28) {
+                    playSound('alert');
                     commit(next, '1군 정원은 최대 28명입니다! 먼저 1군 선수를 말소하세요.');
                     return;
                   }
@@ -386,6 +453,7 @@ export default function App() {
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 t.coaches = sortCoachesByRole([...t.coaches.filter((c) => c.role !== coach.role), coach]);
                 next.coachPool = next.coachPool.filter((c) => c.id !== coach.id);
+                playSound('deal');
                 commit(next, `${coach.name} 선임 완료`);
               }}
               onMoveLineup={(index, dir) => {
@@ -475,6 +543,7 @@ export default function App() {
                   text: `${p.name} 방출 (올해 연봉 ${deadPay}억 지급 처리)`,
                   type: 'warn',
                 });
+                playSound('alert');
                 commit(next, `${p.name} 방출 (연봉 ${deadPay}억 지급)`);
               }}
               onRetirePlayer={(playerId) => {
@@ -513,6 +582,7 @@ export default function App() {
                 p.salary = newSal;
                 p.contractYears += addYears;
                 p.morale = clamp(p.morale + 8, 15, 99);
+                playSound('deal');
                 commit(next, `${p.name} 계약 ${addYears}년 연장! (연 ${newSal}억 · 잔여 ${p.contractYears}년)`);
               }}
               onBulkExtend={(playerIds) => {
@@ -528,6 +598,7 @@ export default function App() {
                   p.morale = clamp(p.morale + 8, 15, 99);
                   cnt += 1;
                 }
+                playSound('deal');
                 commit(next, `${cnt}명 일괄 계약 연장 완료!`);
               }}
               onBulkRetire={(playerIds) => {
@@ -554,6 +625,7 @@ export default function App() {
                 t.finances.cash = Math.round((t.finances.cash - deadSum) * 10) / 10;
                 next.players = next.players.filter((p) => !idSet.has(p.id));
                 autoSetLineupAndRotation(t, next.players);
+                playSound('alert');
                 commit(next, `${playerIds.length}명 일괄 방출 (연봉 ${deadSum}억 지급)`);
               }}
             />
@@ -579,6 +651,7 @@ export default function App() {
                   advanceAiDraftPicks(next);
                 }
                 const fulfilled = checkManagerRequestFulfillment(next, p);
+                playSound('deal');
                 commit(next, `신인 지명 완료: ${p.name}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
               onRegionalFirstPick={(playerId) => {
@@ -594,11 +667,13 @@ export default function App() {
                 next.regionalPickUsed = true;
                 pushMediaArticle(next, next.day, 'transfer', `[1차 지명] ${userTeam.branding.shortName}, 연고지 유망주 ${p.name} 우선 지명!`, 'pos');
                 const fulfilled = checkManagerRequestFulfillment(next, p);
+                playSound('deal');
                 commit(next, `연고지 1차 우선 지명 완료: ${p.name}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
               onRunDraftLottery={() => {
                 const next = structuredClone(state);
                 runDraftLottery(next);
+                playSound('win');
                 commit(next, '드래프트 추첨볼 로터리 완료!');
               }}
               onSignFA={(playerId, bidSalary, bidYears) => {
@@ -625,6 +700,7 @@ export default function App() {
                 }
                 autoSetLineupAndRotation(t, next.players);
                 const fulfilled = checkManagerRequestFulfillment(next, p);
+                playSound('deal');
                 commit(next, `FA 영입: ${p.name} (연 ${p.salary}억${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onSignForeign={(playerId, finalSalary) => {
@@ -650,6 +726,7 @@ export default function App() {
                 }
                 autoSetLineupAndRotation(t, next.players);
                 const fulfilled = checkManagerRequestFulfillment(next, p);
+                playSound('deal');
                 commit(next, `${p.isAsianQuota ? '아시아쿼터' : '외국인'} 영입: ${p.name} (연 ${p.salary}억)${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onReleasePlayer={(playerId) => {
@@ -662,6 +739,7 @@ export default function App() {
                 t.finances.cash = Math.round((t.finances.cash - deadPay) * 10) / 10;
                 next.players = next.players.filter((x) => x.id !== playerId);
                 autoSetLineupAndRotation(t, next.players);
+                playSound('alert');
                 commit(next, `${p.name} 방출 (연봉 ${deadPay}억 지급)`);
               }}
               onTrade={(myPlayerId, aiTeamId, aiPlayerId) => {
@@ -687,6 +765,7 @@ export default function App() {
                 const rivalHit = applyRivalTransferPenalty(next, myP, aiTeamId);
                 const fulfilled = checkManagerRequestFulfillment(next, aiP);
                 next.notifications.unshift({ id: uid('n'), day: next.day, text: `트레이드 성사: ${myP.name} ↔ ${aiP.name}`, type: 'good' });
+                playSound('deal');
                 commit(next, `트레이드 성사: ${aiP.name} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
               onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds) => {
@@ -732,6 +811,7 @@ export default function App() {
                   text: `패키지 트레이드 (${myPs.length}:${aiPs.length}): ${outStr} ↔ ${inStr}`,
                   type: 'good',
                 });
+                playSound('deal');
                 commit(
                   next,
                   `트레이드(${myPs.length}:${aiPs.length}) 성사: ${inStr} 합류!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
@@ -773,10 +853,12 @@ export default function App() {
                     autoSetLineupAndRotation(aTeam, next.players);
                     const rivalHit = applyRivalTransferPenalty(next, wantP, offer.fromTeamId);
                     const fulfilled = checkManagerRequestFulfillment(next, giveP);
+                    playSound('deal');
                     commit(next, `오퍼 수락: ${giveP.name} 영입 완료!${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
                     return;
                   }
                 }
+                playSound('click');
                 commit(next, '트레이드 오퍼를 거절했습니다.');
               }}
             />
@@ -829,7 +911,10 @@ export default function App() {
               return (
                 <button
                   key={item.id}
-                  onClick={() => setTab(item.id as Tab)}
+                  onClick={() => {
+                    playSound('click');
+                    setTab(item.id as Tab);
+                  }}
                   className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
                     active ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
                   }`}

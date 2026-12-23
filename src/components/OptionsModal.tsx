@@ -1,6 +1,7 @@
 import React from 'react';
 import { GameOptions } from '../types/game';
-import { X, Settings } from 'lucide-react';
+import { playSound, setSoundConfig } from '../audio/sound';
+import { X, Settings, Volume2, VolumeX } from 'lucide-react';
 
 interface Props {
   options: GameOptions;
@@ -9,7 +10,7 @@ interface Props {
 }
 
 export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) => {
-  const items: { key: keyof GameOptions; title: string; desc: string }[] = [
+  const items: { key: 'allowManualLineup' | 'regionalFirstPick' | 'cannotBeFired'; title: string; desc: string }[] = [
     {
       key: 'allowManualLineup',
       title: '타순 · 포지션 · 로테이션 직접 수정',
@@ -26,6 +27,9 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
       desc: 'ON: 자본잠식이나 이사회 목표 연속 미달 시에도 해임되지 않음',
     },
   ];
+
+  const soundOn = options.soundEnabled ?? true;
+  const soundVol = options.soundVolume ?? 0.65;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
@@ -44,7 +48,7 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
 
         <div className="space-y-2.5">
           {items.map((item) => {
-            const on = options[item.key];
+            const on = Boolean(options[item.key]);
             return (
               <div key={item.key} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-3">
                 <div>
@@ -62,6 +66,59 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
               </div>
             );
           })}
+
+          {/* Sound Settings */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                  {soundOn ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
+                  효과음 (사운드)
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">타격음, 승리·우승 팡파르, 계약/알림 효과음 (오프라인 지원)</div>
+              </div>
+              <button
+                onClick={() => {
+                  const nextOn = !soundOn;
+                  setSoundConfig({ enabled: nextOn, volume: soundVol });
+                  onChange({ ...options, soundEnabled: nextOn, soundVolume: soundVol });
+                  if (nextOn) playSound('click');
+                }}
+                className={`shrink-0 w-12 h-7 rounded-full p-1 transition flex items-center ${
+                  soundOn ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[10px] text-slate-400 shrink-0 w-12">볼륨 {Math.round(soundVol * 100)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(soundVol * 100)}
+                disabled={!soundOn}
+                onChange={(e) => {
+                  const v = Number(e.target.value) / 100;
+                  setSoundConfig({ enabled: soundOn, volume: v });
+                  onChange({ ...options, soundEnabled: soundOn, soundVolume: v });
+                }}
+                className="flex-1 accent-emerald-400 disabled:opacity-40"
+              />
+              <button
+                type="button"
+                disabled={!soundOn}
+                onClick={() => {
+                  setSoundConfig({ enabled: soundOn, volume: soundVol });
+                  playSound('homerun');
+                }}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[10px] font-bold disabled:opacity-40"
+              >
+                테스트
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

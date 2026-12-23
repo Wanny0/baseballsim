@@ -8,12 +8,17 @@ import {
   getPlayerPitchingMetrics,
 } from '../sim/engine';
 import { X } from 'lucide-react';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface Props {
   left: Player;
   right: Player;
   leftTeamName: string;
   rightTeamName: string;
+  leftPrimaryColor?: string;
+  leftSecondaryColor?: string;
+  rightPrimaryColor?: string;
+  rightSecondaryColor?: string;
   aiMode?: Team['aiMode'];
   scoutRating?: number;
   scoutStyle?: string;
@@ -36,6 +41,10 @@ export const PlayerCompareCard: React.FC<Props> = ({
   right,
   leftTeamName,
   rightTeamName,
+  leftPrimaryColor,
+  leftSecondaryColor,
+  rightPrimaryColor,
+  rightSecondaryColor,
   aiMode = 'balanced',
   scoutRating = 60,
   scoutStyle,
@@ -135,24 +144,40 @@ export const PlayerCompareCard: React.FC<Props> = ({
         <button
           type="button"
           onClick={() => onInspectPlayer?.(left)}
-          className="text-left bg-slate-950/70 border border-slate-800 rounded-xl p-2 hover:border-emerald-500/40 transition"
+          className="text-left bg-slate-950/70 border border-slate-800 rounded-xl p-2 hover:border-emerald-500/40 transition flex items-center gap-2 min-w-0"
         >
-          <div className="text-[10px] text-rose-300 truncate">{leftTeamName} (내 선수)</div>
-          <div className="font-bold truncate">
-            [{left.position}] {left.name}
+          <PlayerAvatar
+            player={left}
+            primaryColor={leftPrimaryColor}
+            secondaryColor={leftSecondaryColor}
+            size={34}
+          />
+          <div className="min-w-0">
+            <div className="text-[10px] text-rose-300 truncate">{leftTeamName} (내 선수)</div>
+            <div className="font-bold truncate">
+              [{left.position}] {left.name}
+            </div>
+            <div className="text-[10px] text-slate-400">계약 {left.contractYears}년</div>
           </div>
-          <div className="text-[10px] text-slate-400">계약 {left.contractYears}년</div>
         </button>
         <button
           type="button"
           onClick={() => onInspectPlayer?.(right)}
-          className="text-right bg-slate-950/70 border border-slate-800 rounded-xl p-2 hover:border-sky-500/40 transition"
+          className="text-right bg-slate-950/70 border border-slate-800 rounded-xl p-2 hover:border-sky-500/40 transition flex items-center justify-end gap-2 min-w-0"
         >
-          <div className="text-[10px] text-emerald-300 truncate">{rightTeamName} (상대)</div>
-          <div className="font-bold truncate">
-            {right.name} [{right.position}]
+          <div className="min-w-0">
+            <div className="text-[10px] text-emerald-300 truncate">{rightTeamName} (상대)</div>
+            <div className="font-bold truncate">
+              {right.name} [{right.position}]
+            </div>
+            <div className="text-[10px] text-slate-400">계약 {right.contractYears}년</div>
           </div>
-          <div className="text-[10px] text-slate-400">계약 {right.contractYears}년</div>
+          <PlayerAvatar
+            player={right}
+            primaryColor={rightPrimaryColor}
+            secondaryColor={rightSecondaryColor}
+            size={34}
+          />
         </button>
       </div>
 

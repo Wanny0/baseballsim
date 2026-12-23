@@ -147,6 +147,8 @@ export interface GameOptions {
   allowManualLineup: boolean; // true: 단장이 타순·포지션·로테이션 직접 수정 가능
   regionalFirstPick: boolean; // true: 연고지 도내 1차 우선 지명 활성화
   cannotBeFired: boolean; // true: 단장 해임 방지
+  soundEnabled?: boolean; // true: 효과음 활성화
+  soundVolume?: number; // 0..1 볼륨
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';

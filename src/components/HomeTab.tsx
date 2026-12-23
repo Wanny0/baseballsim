@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { GameLogSummary, GameState, Player, Team } from '../types/game';
 import { getStandings } from '../sim/engine';
-import { Play, FastForward, Trophy, TrendingUp, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
+import { Play, FastForward, Trophy, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
 import { PlayerModal } from './PlayerModal';
 import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
@@ -56,15 +56,86 @@ export const HomeTab: React.FC<Props> = ({
   };
   const boardTrust = userTeam.boardTrust ?? 65;
 
+  const isHotStreak = userTeam.record.streak >= 4;
+  const isChampCelebration =
+    state.phase === 'offseason' && state.archives[0]?.championName === userTeam.branding.fullName;
+  const trophySrc = `${import.meta.env.BASE_URL}trophy.png`;
+
   return (
     <div className="space-y-4">
+      {/* Championship Celebration Banner */}
+      {isChampCelebration && (
+        <section className="relative overflow-hidden rounded-2xl border border-amber-400/70 bg-gradient-to-br from-amber-500/25 via-slate-900 to-amber-900/30 p-4 shadow-[0_0_28px_rgba(251,191,36,0.3)]">
+          {[
+            { left: '6%', delay: '0s', color: '#fbbf24' },
+            { left: '16%', delay: '0.5s', color: '#f8fafc' },
+            { left: '28%', delay: '1.1s', color: '#34d399' },
+            { left: '42%', delay: '0.2s', color: '#fbbf24' },
+            { left: '55%', delay: '1.5s', color: '#38bdf8' },
+            { left: '68%', delay: '0.8s', color: '#fb7185' },
+            { left: '80%', delay: '0.3s', color: '#fbbf24' },
+            { left: '92%', delay: '1.2s', color: '#f8fafc' },
+          ].map((c, idx) => (
+            <span
+              key={idx}
+              className="confetti-piece"
+              style={{ left: c.left, animationDelay: c.delay, backgroundColor: c.color }}
+            />
+          ))}
+          <div className="relative z-10 flex items-center gap-3">
+            <img
+              src={trophySrc}
+              alt="우승 트로피"
+              className="w-16 h-16 rounded-xl object-cover shadow-lg border border-amber-300/60 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-[10px] font-black tracking-wider text-amber-300 uppercase">
+                {state.year} KOREAN SERIES CHAMPION
+              </div>
+              <h3 className="text-lg font-black text-white leading-tight truncate">
+                {userTeam.branding.fullName} 우승!
+              </h3>
+              <p className="text-[11px] text-amber-100/85 mt-0.5 leading-snug">
+                통산 {userTeam.championships}회 우승 위업 달성 · 팬심과 구단 가치가 크게 상승했습니다.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Hero Team Card */}
       <section
-        className="rounded-2xl p-4 border border-slate-700/70 shadow-xl"
+        className={`relative overflow-hidden rounded-2xl p-4 border border-slate-700/70 shadow-xl ${isHotStreak ? 'streak-glow' : ''}`}
         style={{
-          background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}40, #0f172a 75%)`,
+          background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}45, #0f172a 76%)`,
         }}
       >
+        {/* Subtle SVG Stadium Floodlight Beams */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 400 180"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-35"
+        >
+          <defs>
+            <radialGradient id="fl-left" cx="8%" cy="0%" r="75%">
+              <stop offset="0%" stopColor="#fef08a" stopOpacity="0.45" />
+              <stop offset="55%" stopColor={userTeam.branding.secondaryColor} stopOpacity="0.08" />
+              <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="fl-right" cx="92%" cy="0%" r="70%">
+              <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.38" />
+              <stop offset="55%" stopColor={userTeam.branding.primaryColor} stopOpacity="0.1" />
+              <stop offset="100%" stopColor="#0f172a" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <rect x="0" y="0" width="400" height="180" fill="url(#fl-left)" />
+          <rect x="0" y="0" width="400" height="180" fill="url(#fl-right)" />
+          <path d="M10 0 L170 180 L90 180 Z" fill="#fef9c3" fillOpacity="0.06" />
+          <path d="M390 0 L230 180 L310 180 Z" fill="#e0f2fe" fillOpacity="0.06" />
+        </svg>
+
+        <div className="relative z-10">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <TeamLogo branding={userTeam.branding} size={52} />
@@ -72,6 +143,11 @@ export const HomeTab: React.FC<Props> = ({
               <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1">
                 <Calendar className="w-3 h-3" /> {state.year} 시즌 ·{' '}
                 {state.phase === 'regular' ? `${gamesPlayed} / 144경기` : state.phase === 'postseason' ? '포스트시즌' : '오프시즌'}
+                {isHotStreak && (
+                  <span className="ml-1 px-1.5 py-0.2 rounded-full bg-amber-400/20 border border-amber-300/60 text-amber-200 text-[9px] font-black">
+                    {userTeam.record.streak}연승
+                  </span>
+                )}
               </div>
               <h2 className="text-lg font-bold leading-tight truncate">{userTeam.branding.fullName}</h2>
               <div className="text-xs text-slate-300 mt-0.5 flex items-center gap-1 truncate">
@@ -123,7 +199,7 @@ export const HomeTab: React.FC<Props> = ({
           </div>
           <div className="bg-slate-950/60 rounded-xl p-2 text-center border border-slate-800/80">
             <div className="text-[10px] text-slate-400 flex items-center justify-center gap-0.5">
-              <TrendingUp className="w-3 h-3 text-sky-400" /> 우승
+              <img src={trophySrc} alt="" className="w-3 h-3 rounded-sm object-cover" /> 우승
             </div>
             <div className="text-xs font-bold mt-0.5">{userTeam.championships}회</div>
             <div className="text-[10px] text-slate-400">{userTeam.controlMode === 'delegated' ? '위임중' : '직접지휘'}</div>
@@ -152,6 +228,7 @@ export const HomeTab: React.FC<Props> = ({
           >
             트레이드 오퍼 <b>{offerCount}건</b>
           </button>
+        </div>
         </div>
       </section>
 
@@ -421,7 +498,7 @@ export const HomeTab: React.FC<Props> = ({
         <section className="bg-gradient-to-br from-amber-500/20 to-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-amber-300 flex items-center gap-1.5">
-              <Trophy className="w-4 h-4" /> 포스트시즌 진행 중
+              <img src={trophySrc} alt="트로피" className="w-5 h-5 rounded object-cover border border-amber-300/50" /> 포스트시즌 진행 중
             </h3>
             <span className="text-[11px] text-slate-300">KBO 스텝래더</span>
           </div>
@@ -601,6 +678,8 @@ export const HomeTab: React.FC<Props> = ({
         <PlayerModal
           player={inspectPlayer}
           teamName={userTeam.branding.fullName}
+          primaryColor={userTeam.branding.primaryColor}
+          secondaryColor={userTeam.branding.secondaryColor}
           userRegionId={userTeam.regionId}
           isUserPlayer
           scoutRating={scoutCoach?.rating ?? 55}

@@ -4,13 +4,14 @@ import { getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTea
 import { Trophy, Award } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { EmblemVector } from './TeamVisuals';
+import { LeagueRankings } from './LeagueRankings';
 
 interface Props {
   state: GameState;
 }
 
 export const RecordsTab: React.FC<Props> = ({ state }) => {
-  const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'history'>('standings');
+  const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'rank' | 'history'>('standings');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [teamSub, setTeamSub] = useState<'power' | 'stats'>('power');
   const [compareTeamId, setCompareTeamId] = useState<string>(state.teams.find((t) => !t.isUser)?.id ?? state.teams[0]?.id ?? '');
@@ -107,12 +108,13 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="grid grid-cols-6 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'standings', label: '순위표' },
           { id: 'team', label: '팀기록' },
           { id: 'bat', label: '타자' },
           { id: 'pit', label: '투수' },
+          { id: 'rank', label: '랭킹' },
           { id: 'history', label: '연대기' },
         ].map((item) => (
           <button
@@ -463,6 +465,8 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
           )}
         </section>
       )}
+
+      {sub === 'rank' && <LeagueRankings state={state} onSelectPlayer={setSelectedPlayerId} />}
 
       {sub === 'history' && (
         <div className="space-y-3">

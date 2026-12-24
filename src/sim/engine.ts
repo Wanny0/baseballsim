@@ -105,7 +105,7 @@ export function sanitizeGameState(state: GameState): GameState {
 
   // 3. Migrate salaryCap floor for existing saves
   const seasonsPlayed = state.archives?.length ?? 0;
-  const minCap = clamp(165 + seasonsPlayed * 5, 165, 350);
+  const minCap = 165 + Math.min(seasonsPlayed, 6) * 3;
   if (!state.salaryCap || state.salaryCap < minCap) {
     state.salaryCap = minCap;
   }
@@ -2513,7 +2513,9 @@ export function startNextSeason(state: GameState): GameState {
     .reduce((acc, p) => acc + p.salary, 0);
   const avgLeaguePayroll = state.teams.length > 0 ? totalLeaguePayroll / state.teams.length : 0;
   const prevCap = state.salaryCap;
-  state.salaryCap = clamp(Math.round(Math.max(prevCap + 5, avgLeaguePayroll * 1.25)), 165, 350);
+  // 캡은 리그 평균 연봉 총액의 약 1.12배를 천천히 따라가며, 연봉이 안 오르면 오르지 않고 과도하면 내려간다
+  const capTarget = Math.max(165, avgLeaguePayroll * 1.12);
+  state.salaryCap = clamp(Math.round(prevCap + clamp((capTarget - prevCap) * 0.4, -4, 5)), 165, 300);
 
   state.year += 1;
   state.day = 1;

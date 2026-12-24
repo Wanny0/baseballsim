@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Player } from '../types/game';
 import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEmergencyRehabCost, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
@@ -45,6 +45,7 @@ export const PlayerModal: React.FC<Props> = ({
 }) => {
   const grades = formatPersonalityGrade(player);
   const isLocal = Boolean(userRegionId && isSameProvince(player, userRegionId));
+  const [statView, setStatView] = useState<'season' | 'career' | 'farm'>('season');
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);
@@ -338,96 +339,78 @@ export const PlayerModal: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* Season & Career Stats */}
+        {/* Season & Career Stats (compact grid) */}
         <section className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs">
-          <div className="text-[11px] font-bold text-slate-300">기록 (시즌 / 통산)</div>
-          {!player.isPitcher ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[11px] text-right whitespace-nowrap">
-                <thead className="text-slate-400 border-b border-slate-800">
-                  <tr>
-                    <th className="text-left py-1">구분</th>
-                    <th>경기</th><th>타석</th><th>타율</th><th>안타</th><th>2루</th><th>3루</th><th>HR</th>
-                    <th>타점</th><th>득점</th><th>BB</th><th>SO</th><th>도루</th><th>도실</th><th>출루</th><th>장타</th><th>OPS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {([['시즌', player.stats, bSeason, 'text-emerald-300'], ['통산', player.careerStats, bCareer, 'text-slate-300']] as const).map(([label, st, m, color]) => (
-                    <tr key={label} className="border-b border-slate-800/60">
-                      <td className={`text-left py-1.5 font-semibold ${color}`}>{label}</td>
-                      <td>{st.games}</td><td>{st.pa}</td><td>{m.avg.toFixed(3)}</td><td>{st.hits}</td><td>{st.doubles}</td><td>{st.triples}</td><td>{st.hr}</td>
-                      <td>{st.rbi}</td><td>{st.runs}</td><td>{st.bb}</td><td>{st.so}</td><td>{st.sb}</td><td>{st.cs ?? 0}</td>
-                      <td>{st.pa > 0 ? ((st.hits + st.bb) / st.pa).toFixed(3) : '.000'}</td>
-                      <td>{st.ab > 0 ? ((st.hits + st.doubles + st.triples * 2 + st.hr * 3) / st.ab).toFixed(3) : '.000'}</td>
-                      <td className="font-bold">{m.ops.toFixed(3)}</td>
-                    </tr>
-                  ))}
-                  {player.farmStats && player.farmStats.games > 0 && (
-                    <tr className="border-b border-slate-800/60 text-amber-200/90">
-                      <td className="text-left py-1.5 font-semibold text-amber-300">[2군]</td>
-                      <td>{player.farmStats.games}</td><td>-</td>
-                      <td>{player.farmStats.ab > 0 ? (player.farmStats.hits / player.farmStats.ab).toFixed(3) : '.000'}</td>
-                      <td>{player.farmStats.hits}</td><td>-</td><td>-</td><td>{player.farmStats.hr}</td>
-                      <td>{player.farmStats.rbi}</td><td>-</td><td>-</td><td>{player.farmStats.so}</td><td>-</td><td>-</td><td>-</td><td>-</td><td>-</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-              <div className="mt-2 text-[11px] text-slate-400 font-semibold">수비 기록</div>
-              <table className="w-full text-[11px] text-right whitespace-nowrap">
-                <thead className="text-slate-400 border-b border-slate-800">
-                  <tr><th className="text-left py-1">구분</th><th>포지션</th><th>자살(PO)</th><th>보살(A)</th><th>실책(E)</th><th>수비율</th></tr>
-                </thead>
-                <tbody>
-                  {([['시즌', player.stats], ['통산', player.careerStats]] as const).map(([label, st]) => {
-                    const po = st.po ?? 0, a = st.assists ?? 0, e = st.errors ?? 0;
-                    const tc = po + a + e;
-                    return (
-                      <tr key={label} className="border-b border-slate-800/60">
-                        <td className="text-left py-1.5 font-semibold">{label}</td>
-                        <td>{player.position}</td><td>{po}</td><td>{a}</td>
-                        <td className={e > 0 ? 'text-rose-300' : ''}>{e}</td>
-                        <td className="font-bold">{tc > 0 ? ((po + a) / tc).toFixed(3) : '-'}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+          <div className="flex items-center justify-between">
+            <div className="text-[11px] font-bold text-slate-300">기록</div>
+            <div className="flex gap-1">
+              {([['season', '시즌'], ['career', '통산'], ...(player.farmStats && player.farmStats.games > 0 ? [['farm', '2군']] : [])] as [string, string][]).map(([id, label]) => (
+                <button key={id} onClick={() => setStatView(id as 'season' | 'career' | 'farm')} className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${statView === id ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-400'}`}>
+                  {label}
+                </button>
+              ))}
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[11px] text-right whitespace-nowrap">
-                <thead className="text-slate-400 border-b border-slate-800">
-                  <tr>
-                    <th className="text-left py-1">구분</th>
-                    <th>경기</th><th>선발</th><th>이닝</th><th>승</th><th>패</th><th>세</th><th>홀</th>
-                    <th>ERA</th><th>WHIP</th><th>피안타</th><th>피HR</th><th>BB</th><th>SO</th><th>K/9</th><th>BB/9</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {([['시즌', player.stats, pSeason, 'text-sky-300'], ['통산', player.careerStats, pCareer, 'text-slate-300']] as const).map(([label, st, m, color]) => (
-                    <tr key={label} className="border-b border-slate-800/60">
-                      <td className={`text-left py-1.5 font-semibold ${color}`}>{label}</td>
-                      <td>{st.games}</td><td>{st.gs}</td><td>{m.ip}</td><td>{st.wins}</td><td>{st.losses}</td><td>{st.saves}</td><td>{st.holds ?? 0}</td>
-                      <td className="font-bold">{m.era.toFixed(2)}</td><td>{m.whip.toFixed(2)}</td>
-                      <td>{st.hitsAllowed}</td><td>{st.hrAllowed}</td><td>{st.bbAllowed}</td><td>{st.soPitched}</td>
-                      <td>{st.ipOuts > 0 ? ((st.soPitched * 27) / st.ipOuts).toFixed(1) : '-'}</td>
-                      <td>{st.ipOuts > 0 ? ((st.bbAllowed * 27) / st.ipOuts).toFixed(1) : '-'}</td>
-                    </tr>
-                  ))}
-                  {player.farmStats && player.farmStats.games > 0 && (
-                    <tr className="border-b border-slate-800/60 text-amber-200/90">
-                      <td className="text-left py-1.5 font-semibold text-amber-300">[2군]</td>
-                      <td>{player.farmStats.games}</td><td>-</td><td>{formatIP(player.farmStats.ipOuts)}</td>
-                      <td>-</td><td>-</td><td>-</td><td>-</td>
-                      <td className="font-bold">{player.farmStats.ipOuts > 0 ? ((player.farmStats.er * 27) / player.farmStats.ipOuts).toFixed(2) : '0.00'}</td>
-                      <td>-</td><td>-</td><td>-</td><td>-</td><td>{player.farmStats.so}</td><td>-</td><td>-</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
+          </div>
+          {(() => {
+            const cell = (label: string, value: React.ReactNode, hi = false) => (
+              <div key={label} className="bg-slate-900 rounded-lg py-1.5 px-1 text-center">
+                <div className="text-[9px] text-slate-500">{label}</div>
+                <div className={`text-[12px] font-bold ${hi ? 'text-emerald-300' : 'text-slate-100'}`}>{value}</div>
+              </div>
+            );
+            if (statView === 'farm' && player.farmStats) {
+              const f = player.farmStats;
+              return (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {player.isPitcher
+                    ? [cell('경기', f.games), cell('이닝', formatIP(f.ipOuts)), cell('ERA', f.ipOuts > 0 ? ((f.er * 27) / f.ipOuts).toFixed(2) : '0.00', true), cell('SO', f.so)]
+                    : [cell('경기', f.games), cell('타율', f.ab > 0 ? (f.hits / f.ab).toFixed(3) : '.000', true), cell('HR', f.hr), cell('타점', f.rbi)]}
+                </div>
+              );
+            }
+            const st = statView === 'career' ? player.careerStats : player.stats;
+            if (player.isPitcher) {
+              const m = statView === 'career' ? pCareer : pSeason;
+              return (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[cell('ERA', m.era.toFixed(2), true), cell('WHIP', m.whip.toFixed(2)), cell('이닝', m.ip), cell('경기', st.games)]}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[cell('승', st.wins), cell('패', st.losses), cell('세', st.saves), cell('홀', st.holds ?? 0)]}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[cell('SO', st.soPitched), cell('BB', st.bbAllowed), cell('피안타', st.hitsAllowed), cell('피HR', st.hrAllowed)]}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[cell('선발', st.gs), cell('K/9', st.ipOuts > 0 ? ((st.soPitched * 27) / st.ipOuts).toFixed(1) : '-'), cell('BB/9', st.ipOuts > 0 ? ((st.bbAllowed * 27) / st.ipOuts).toFixed(1) : '-'), cell('실점', st.runsAllowed)]}
+                  </div>
+                </div>
+              );
+            }
+            const m = statView === 'career' ? bCareer : bSeason;
+            const po = st.po ?? 0, a = st.assists ?? 0, e = st.errors ?? 0;
+            return (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[cell('타율', m.avg.toFixed(3), true), cell('OPS', m.ops.toFixed(3), true), cell('출루', st.pa > 0 ? ((st.hits + st.bb) / st.pa).toFixed(3) : '.000'), cell('장타', st.ab > 0 ? ((st.hits + st.doubles + st.triples * 2 + st.hr * 3) / st.ab).toFixed(3) : '.000')]}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[cell('경기', st.games), cell('타석', st.pa), cell('안타', st.hits), cell('HR', st.hr)]}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[cell('타점', st.rbi), cell('득점', st.runs), cell('BB', st.bb), cell('SO', st.so)]}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[cell('2루타', st.doubles), cell('3루타', st.triples), cell('도루', st.sb), cell('도실', st.cs ?? 0)]}
+                </div>
+                <div className="text-[10px] text-slate-500 pt-0.5">수비 ({player.position})</div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[cell('자살', po), cell('보살', a), cell('실책', e), cell('수비율', po + a + e > 0 ? ((po + a) / (po + a + e)).toFixed(3) : '-', true)]}
+                </div>
+              </div>
+            );
+          })()}
         </section>
 
         {/* 연도별 기록 & 성장 */}
@@ -436,50 +419,30 @@ export const PlayerModal: React.FC<Props> = ({
           {(player.seasonHistory ?? []).length === 0 ? (
             <div className="text-slate-500 text-[11px]">시즌이 끝나면 연도별 기록이 쌓입니다.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-[11px] text-right whitespace-nowrap">
-                <thead className="text-slate-400 border-b border-slate-800">
-                  <tr>
-                    <th className="text-left py-1">연도</th><th>나이</th><th className="text-left">팀</th>
-                    {player.isPitcher ? (<><th>경기</th><th>승-패</th><th>세</th><th>홀</th><th>ERA</th><th>이닝</th><th>SO</th></>) : (<><th>경기</th><th>타율</th><th>HR</th><th>타점</th><th>도루</th><th>실책</th><th>OPS</th></>)}
-                    <th>OVR</th><th>POT</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...(player.seasonHistory ?? [])].reverse().map((h) => {
-                    const st = h.stats;
-                    const dO = h.ovrEnd - h.ovrStart;
-                    const potE = displayScoutPotential({ ...player, potential: h.potEnd }, scoutRating, scoutStyle);
-                    const dP = isUserPlayer ? h.potEnd - h.potStart : 0;
-                    const fmtD = (d: number) => (d === 0 ? <span className="text-slate-500">±0</span> : d > 0 ? <span className="text-emerald-400">▲{d}</span> : <span className="text-rose-400">▼{-d}</span>);
-                    const ab = st.ab || 0;
-                    const avg = ab > 0 ? st.hits / ab : 0;
-                    const obp = st.pa > 0 ? (st.hits + st.bb) / st.pa : 0;
-                    const slg = ab > 0 ? (st.hits + st.doubles + st.triples * 2 + st.hr * 3) / ab : 0;
-                    return (
-                      <tr key={h.year} className="border-b border-slate-800/60">
-                        <td className="text-left py-1.5 font-semibold text-slate-200">{h.year}</td>
-                        <td>{h.age}</td>
-                        <td className="text-left text-slate-400">{h.teamName ?? '-'}</td>
-                        {player.isPitcher ? (
-                          <>
-                            <td>{st.games}</td><td>{st.wins}-{st.losses}</td><td>{st.saves}</td><td>{st.holds ?? 0}</td>
-                            <td className="font-bold">{st.ipOuts > 0 ? ((st.er * 27) / st.ipOuts).toFixed(2) : '-'}</td>
-                            <td>{formatIP(st.ipOuts)}</td><td>{st.soPitched}</td>
-                          </>
-                        ) : (
-                          <>
-                            <td>{st.games}</td><td>{avg.toFixed(3)}</td><td>{st.hr}</td><td>{st.rbi}</td><td>{st.sb}</td><td>{st.errors ?? 0}</td>
-                            <td className="font-bold">{(obp + slg).toFixed(3)}</td>
-                          </>
-                        )}
-                        <td>{h.ovrEnd} {fmtD(dO)}</td>
-                        <td>{potE} {isUserPlayer ? fmtD(dP) : ''}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+            <div className="space-y-1.5">
+              {[...(player.seasonHistory ?? [])].reverse().map((h) => {
+                const st = h.stats;
+                const dO = h.ovrEnd - h.ovrStart;
+                const dP = isUserPlayer ? h.potEnd - h.potStart : 0;
+                const potE = displayScoutPotential({ ...player, potential: h.potEnd }, scoutRating, scoutStyle);
+                const fmtD = (d: number) => (d === 0 ? <span className="text-slate-500">±0</span> : d > 0 ? <span className="text-emerald-400">▲{d}</span> : <span className="text-rose-400">▼{-d}</span>);
+                const ab = st.ab || 0;
+                const avg = ab > 0 ? st.hits / ab : 0;
+                const obp = st.pa > 0 ? (st.hits + st.bb) / st.pa : 0;
+                const slg = ab > 0 ? (st.hits + st.doubles + st.triples * 2 + st.hr * 3) / ab : 0;
+                const line = player.isPitcher
+                  ? `${st.wins}승 ${st.losses}패 ${st.saves}세 ${st.holds ?? 0}홀 · ERA ${st.ipOuts > 0 ? ((st.er * 27) / st.ipOuts).toFixed(2) : '-'} · ${formatIP(st.ipOuts)}이닝 ${st.soPitched}K`
+                  : `${avg.toFixed(3)} ${st.hr}HR ${st.rbi}타점 ${st.sb}도루 · OPS ${(obp + slg).toFixed(3)} · 실책 ${st.errors ?? 0}`;
+                return (
+                  <div key={h.year} className="bg-slate-900 rounded-lg px-2.5 py-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-200">{h.year} <span className="text-slate-500 font-normal">{h.age}세 · {h.teamName ?? '-'}</span></span>
+                      <span className="text-slate-300">OVR {h.ovrEnd} {fmtD(dO)} <span className="text-slate-600">|</span> POT {potE} {isUserPlayer ? fmtD(dP) : ''}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{st.games}경기 · {line}</div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

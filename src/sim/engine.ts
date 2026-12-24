@@ -1924,6 +1924,19 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     } else if (p.contractYears <= 0 && p.isForeign) {
       if (p.teamId && !team?.isUser && p.overall >= 64 && Math.random() < 0.65) {
         p.contractYears = 1;
+      } else if (team?.isUser) {
+        // 유저 구단 외국인은 계약 만료 시 사라지지 않고 FA 시장으로 나와 재계약 가능
+        state.notifications.unshift({
+          id: uid('n'),
+          day: state.day,
+          text: `[외인 계약 만료] ${p.name} 선수의 계약이 끝나 FA 시장에 나왔습니다. 재계약하려면 FA 시장에서 다시 영입하세요.`,
+          type: 'warn',
+        });
+        p.salary = calcSuggestedSalary(p.overall, p.age, true);
+        p.teamId = null;
+        p.teamTenureYears = 0;
+        newFAs.push(p);
+        continue;
       } else {
         continue; // foreign player leaves league
       }

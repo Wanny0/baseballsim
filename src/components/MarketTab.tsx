@@ -416,7 +416,7 @@ export const MarketTab: React.FC<Props> = ({
             <div className="bg-slate-900 border border-amber-500/40 rounded-2xl p-4 text-center space-y-2.5">
               <div className="text-sm font-bold text-amber-300">신인 드래프트 추첨볼 로터리</div>
               <p className="text-[11px] text-slate-400">
-                순위 역순(10위 10볼 ~ 1위 1볼)으로 추첨볼을 배정해 1~10순위 지명 순서를 정합니다.
+                순위 역순으로 편차 큰 추첨볼(10위 52볼 · 9위 40볼 · 8위 30볼 … 2위 2볼 · 1위 1볼)을 배정해 1~10순위 지명 순서를 정합니다.
               </p>
               <button
                 onClick={onRunDraftLottery}

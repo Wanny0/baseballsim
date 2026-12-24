@@ -2396,10 +2396,11 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
 
 export function runDraftLottery(state: GameState): void {
   const standings = getStandings(state.teams);
-  // Reverse standings balls: 10th gets 10 balls, 9th gets 9, ..., 1st gets 1
+  // 순위별 편차가 큰 추첨볼: 1위 1볼 ... 10위 52볼 (최하위일수록 급격히 유리)
+  const BALL_TABLE = [1, 2, 4, 7, 11, 16, 22, 30, 40, 52];
   const weighted = standings.map((t, idx) => ({
     teamId: t.id,
-    balls: idx + 1,
+    balls: BALL_TABLE[idx] ?? 52 + (idx - 9) * 14,
   }));
   state.draftLotteryBalls = weighted;
 

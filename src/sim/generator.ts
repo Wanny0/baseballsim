@@ -86,6 +86,10 @@ export function emptyStats(): PlayerSeasonStats {
     saves: 0,
     holds: 0,
     gs: 0,
+    errors: 0,
+    po: 0,
+    assists: 0,
+    cs: 0,
   };
 }
 

@@ -81,6 +81,23 @@ export interface PlayerSeasonStats {
   saves: number;
   holds?: number;
   gs: number;
+  errors?: number;
+  po?: number;
+  assists?: number;
+  cs?: number;
+}
+
+export interface PlayerSeasonRecord {
+  year: number;
+  age: number;
+  teamId: string | null;
+  teamName?: string;
+  position: string;
+  ovrStart: number;
+  ovrEnd: number;
+  potStart: number;
+  potEnd: number;
+  stats: PlayerSeasonStats;
 }
 
 export interface Player {
@@ -108,6 +125,7 @@ export interface Player {
   pitcher?: PitcherRatings;
   stats: PlayerSeasonStats;
   careerStats: PlayerSeasonStats;
+  seasonHistory?: PlayerSeasonRecord[];
   serviceYears: number;
   loyaltyTeamId: string | null;
   retiredYear?: number;

@@ -179,6 +179,50 @@ export function getStandings(teams: Team[]): Team[] {
   });
 }
 
+
+const FIELD_WEIGHTS: Record<string, number> = { C: 1, '1B': 3.2, '2B': 2.6, '3B': 2.4, SS: 3, LF: 1.4, CF: 1.8, RF: 1.4, DH: 0 };
+function pickFielder(defenders: Player[], errorBias = false): Player | null {
+  if (!defenders.length) return null;
+  const w = defenders.map((d) => {
+    const base = FIELD_WEIGHTS[d.position] ?? 1;
+    if (!errorBias) return base;
+    const def = d.batter?.defense ?? 55;
+    return Math.max(0.1, base * (1 + (60 - def) * 0.03)) * (d.position === 'C' ? 0.4 : 1) * (d.position === '1B' ? 0.5 : 1);
+  });
+  const tot = w.reduce((a, b) => a + b, 0);
+  if (tot <= 0) return null;
+  let r = Math.random() * tot;
+  for (let i = 0; i < defenders.length; i++) { r -= w[i]; if (r <= 0) return defenders[i]; }
+  return defenders[defenders.length - 1];
+}
+function addField(pl: Player, key: 'po' | 'assists' | 'errors' | 'cs', n = 1): void {
+  pl.stats[key] = (pl.stats[key] ?? 0) + n;
+  pl.careerStats[key] = (pl.careerStats[key] ?? 0) + n;
+}
+function creditFielding(defenders: Player[], kind: 'SO' | 'OUT' | 'GIDP' | 'ERR' | 'CS', rec: boolean): void {
+  if (!rec) return;
+  const catcher = defenders.find((d) => d.position === 'C') ?? defenders[0];
+  if (kind === 'SO') { if (catcher) addField(catcher, 'po'); return; }
+  if (kind === 'CS') { if (catcher) addField(catcher, 'assists'); const f = pickFielder(defenders.filter((d) => d.position === '2B' || d.position === 'SS' || d.position === '3B')); if (f) addField(f, 'po'); return; }
+  if (kind === 'ERR') { const f = pickFielder(defenders, true); if (f) addField(f, 'errors'); return; }
+  const f = pickFielder(defenders);
+  if (!f) return;
+  const isOF = f.position === 'LF' || f.position === 'CF' || f.position === 'RF';
+  const unassisted = f.position === '1B' || isOF || f.position === 'C';
+  if (kind === 'GIDP') {
+    addField(f, 'po');
+    const g = pickFielder(defenders.filter((d) => d.position === '1B' || d.position === '2B' || d.position === 'SS'));
+    if (g && g !== f) addField(g, 'po'); else if (g) addField(g, 'assists');
+    if (f.position !== '1B') addField(f, 'assists');
+    return;
+  }
+  addField(f, 'po');
+  if (!unassisted || (f.position !== '1B' && !isOF && Math.random() < 0.3)) {
+    const first = defenders.find((d) => d.position === '1B');
+    if (first && first !== f) { addField(f, 'assists'); addField(first, 'po'); }
+  }
+}
+
 export function addStats(target: PlayerSeasonStats, delta: PlayerSeasonStats): void {
   target.games += delta.games;
   target.pa += delta.pa;
@@ -204,6 +248,10 @@ export function addStats(target: PlayerSeasonStats, delta: PlayerSeasonStats): v
   target.saves += delta.saves;
   target.holds = (target.holds ?? 0) + (delta.holds ?? 0);
   target.gs += delta.gs;
+  target.errors = (target.errors ?? 0) + (delta.errors ?? 0);
+  target.po = (target.po ?? 0) + (delta.po ?? 0);
+  target.assists = (target.assists ?? 0) + (delta.assists ?? 0);
+  target.cs = (target.cs ?? 0) + (delta.cs ?? 0);
 }
 
 export function getTeamLineup(team: Team, players: Player[]): Player[] {
@@ -653,6 +701,8 @@ export function simulateMatch(
             bases[1] = bases[0];
             bases[0] = null;
           } else {
+            if (recordStats) { bases[0].runner.stats.cs = (bases[0].runner.stats.cs ?? 0) + 1; bases[0].runner.careerStats.cs = (bases[0].runner.careerStats.cs ?? 0) + 1; }
+            creditFielding(hLineup, 'CS', recordStats);
             bases[0] = null;
             outs += 1; hCurrentOuts += 1;
             const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
@@ -673,6 +723,7 @@ export function simulateMatch(
         batter.careerStats.pa += 1;
       }
       if (out.type === 'SO') {
+        creditFielding(hLineup, 'SO', recordStats);
         outs += 1; hCurrentOuts += 1;
         const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
         if (recordStats) {
@@ -683,6 +734,7 @@ export function simulateMatch(
         const bSpd = batter.batter?.speed ?? 55;
         // GIDP
         if (outs < 2 && bases[0] && Math.random() < clamp(0.11 + (hDefAvg - 55) * 0.002 - (bSpd - 55) * 0.0015, 0.05, 0.18)) {
+          creditFielding(hLineup, 'GIDP', recordStats);
           bases[0] = null;
           outs += 2; hCurrentOuts += 2;
           const app = hApps.get(hCurrentP.id); if (app) app.outs += 2;
@@ -691,6 +743,7 @@ export function simulateMatch(
             hCurrentP.stats.ipOuts += 2; hCurrentP.careerStats.ipOuts += 2;
           }
         } else if (outs < 2 && bases[2] && Math.random() < 0.26) {
+          creditFielding(hLineup, 'OUT', recordStats);
           // Sacrifice Fly (no AB charged!)
           outs += 1; hCurrentOuts += 1;
           const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
@@ -705,6 +758,7 @@ export function simulateMatch(
           }
           onAwayRuns(1, [sacRunner.pitcher]);
         } else {
+          creditFielding(hLineup, 'OUT', recordStats);
           outs += 1; hCurrentOuts += 1;
           const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
           if (recordStats) {
@@ -716,6 +770,7 @@ export function simulateMatch(
           }
         }
       } else if (out.type === 'BB' || out.type === 'ERR') {
+        if (out.type === 'ERR') creditFielding(hLineup, 'ERR', recordStats);
         if (recordStats) {
           if (out.type === 'BB') {
             batter.stats.bb += 1; batter.careerStats.bb += 1;
@@ -803,6 +858,8 @@ export function simulateMatch(
             bases[1] = bases[0];
             bases[0] = null;
           } else {
+            if (recordStats) { bases[0].runner.stats.cs = (bases[0].runner.stats.cs ?? 0) + 1; bases[0].runner.careerStats.cs = (bases[0].runner.careerStats.cs ?? 0) + 1; }
+            creditFielding(aLineup, 'CS', recordStats);
             bases[0] = null;
             outs += 1; aCurrentOuts += 1;
             const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
@@ -823,6 +880,7 @@ export function simulateMatch(
         batter.careerStats.pa += 1;
       }
       if (out.type === 'SO') {
+        creditFielding(aLineup, 'SO', recordStats);
         outs += 1; aCurrentOuts += 1;
         const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
         if (recordStats) {
@@ -832,6 +890,7 @@ export function simulateMatch(
       } else if (out.type === 'OUT') {
         const bSpd = batter.batter?.speed ?? 55;
         if (outs < 2 && bases[0] && Math.random() < clamp(0.11 + (aDefAvg - 55) * 0.002 - (bSpd - 55) * 0.0015, 0.05, 0.18)) {
+          creditFielding(aLineup, 'GIDP', recordStats);
           bases[0] = null;
           outs += 2; aCurrentOuts += 2;
           const app = aApps.get(aCurrentP.id); if (app) app.outs += 2;
@@ -840,6 +899,7 @@ export function simulateMatch(
             aCurrentP.stats.ipOuts += 2; aCurrentP.careerStats.ipOuts += 2;
           }
         } else if (outs < 2 && bases[2] && Math.random() < 0.26) {
+          creditFielding(aLineup, 'OUT', recordStats);
           outs += 1; aCurrentOuts += 1;
           const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
           const sacRunner = bases[2];
@@ -853,6 +913,7 @@ export function simulateMatch(
           }
           onHomeRuns(1, [sacRunner.pitcher]);
         } else {
+          creditFielding(aLineup, 'OUT', recordStats);
           outs += 1; aCurrentOuts += 1;
           const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
           if (recordStats) {
@@ -861,6 +922,7 @@ export function simulateMatch(
           }
         }
       } else if (out.type === 'BB' || out.type === 'ERR') {
+        if (out.type === 'ERR') creditFielding(aLineup, 'ERR', recordStats);
         if (recordStats) {
           if (out.type === 'BB') {
             batter.stats.bb += 1; batter.careerStats.bb += 1;
@@ -1679,6 +1741,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     }
   }
   for (const p of combinedMap.values()) {
+    const histOvrStart = p.overall;
+    const histPotStart = p.potential;
     p.age += 1;
     p.serviceYears += 1;
     p.contractYears -= 1;
@@ -1753,6 +1817,27 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       p.batter.speed = clamp(Math.round(p.batter.speed + (p.age > 28 ? -1.6 : delta * 0.3)), 20, 92);
     }
     p.overall = calcOverall(p);
+    // 잠재력 변동: 젊은 선수는 성장 결과에 따라 상/하향, 기량이 한계를 넘으면 상향
+    if (p.age <= 27) p.potential = clamp(Math.round(p.potential + rand(-1.6, 1.6)), 30, 99);
+    else if (p.age >= 31) p.potential = Math.max(p.overall, p.potential - 1);
+    if (p.potential < p.overall) p.potential = p.overall;
+    if (p.stats.games > 0 || p.stats.ipOuts > 0) {
+      p.seasonHistory = [
+        ...(p.seasonHistory ?? []),
+        {
+          year: state.year,
+          age: p.age - 1,
+          teamId: p.teamId,
+          teamName: team?.branding.shortName,
+          position: p.position,
+          ovrStart: histOvrStart,
+          ovrEnd: p.overall,
+          potStart: histPotStart,
+          potEnd: p.potential,
+          stats: { ...p.stats },
+        },
+      ].slice(-30);
+    }
     p.fatigue = 0;
     p.injuryDays = 0;
     p.emergencyRehabUsed = false;

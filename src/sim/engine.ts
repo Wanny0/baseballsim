@@ -2910,10 +2910,119 @@ export function startNextSeason(state: GameState): GameState {
 }
 
 export function calcTradeValue(p: Player, teamMode: Team['aiMode']): number {
-  const ageFactor = p.age <= 24 ? 1.25 : p.age <= 28 ? 1.05 : p.age <= 32 ? 0.8 : 0.55;
-  const modeBonus = teamMode === 'rebuild' ? (p.potential - p.overall) * 0.7 : (p.overall - 50) * 0.4;
-  const salaryPenalty = Math.max(0, p.salary - 3) * 1.1;
-  return Math.max(5, Math.round((p.overall * 0.9 + p.potential * 0.35 + modeBonus) * ageFactor - salaryPenalty));
+  if (p.overall <= 40 && p.potential <= 55) {
+    return p.overall <= 37 ? 1 : 2;
+  }
+  const ovrScore = p.overall <= 44 ? Math.max(1, (p.overall - 36) * 0.3) : Math.pow(p.overall - 44, 1.55) * 0.55;
+  const youngFactor = p.age <= 22 ? 1.0 : p.age <= 24 ? 0.72 : p.age <= 26 ? 0.35 : 0;
+  const potGap = Math.max(0, p.potential - Math.max(48, p.overall));
+  const potScore = youngFactor * Math.pow(potGap, 1.35) * (teamMode === 'rebuild' ? 0.9 : 0.45);
+  const ageFactor = p.age <= 24 ? 1.2 : p.age <= 28 ? 1.05 : p.age <= 31 ? 0.85 : p.age <= 34 ? 0.62 : 0.4;
+  const winNowStarBonus = teamMode === 'winNow' && p.overall >= 66 ? 1.15 : 1.0;
+  const salaryPenalty = Math.max(0, p.salary - 5) * 1.4;
+  const raw = (ovrScore + potScore) * ageFactor * winNowStarBonus - salaryPenalty;
+  if (p.overall <= 40) {
+    return Math.min(6, Math.max(1, Math.round(raw)));
+  }
+  return Math.max(1, Math.round(raw));
+}
+
+export function getTradeUntouchableReason(p: Player, team: Team | undefined, allPlayers: Player[]): string | null {
+  if (!team || p.onTradeBlock) return null;
+  if (p.isFranchiseStar) return '프랜차이즈 스타';
+  if (team.aiMode !== 'rebuild' && p.overall >= 74 && p.age <= 31) return '팀 핵심 전력';
+  if (team.aiMode !== 'winNow' && p.age <= 24 && (p.overall >= 68 || p.potential >= 84)) return '핵심 유망주';
+  if (team.aiMode === 'winNow' && p.overall >= 68) {
+    const maxOvr = Math.max(...allPlayers.filter((x) => x.teamId === team.id).map((x) => x.overall));
+    if (p.overall >= maxOvr) return '우승 핵심 에이스';
+  }
+  return null;
+}
+
+export function evaluateTradePackage(
+  myPlayers: Player[],
+  aiPlayers: Player[],
+  aiTeam: Team | undefined,
+  cashOffer: number,
+  allPlayers: Player[],
+): {
+  myPlayerVal: number;
+  cashBonus: number;
+  totalMyVal: number;
+  aiReqVal: number;
+  ratio: number;
+  accepted: boolean;
+  rejectReason: string | null;
+  myBreakdown: { playerId: string; raw: number; weighted: number; weight: number }[];
+} {
+  const aiMode = aiTeam?.aiMode ?? 'balanced';
+  let untouchableMsg: string | null = null;
+  for (const aiP of aiPlayers) {
+    const reason = getTradeUntouchableReason(aiP, aiTeam, allPlayers);
+    if (reason) {
+      untouchableMsg = `${aiP.name}: ${reason} (거래 불가)`;
+      break;
+    }
+  }
+
+  const slotWeights = [1.0, 0.7, 0.45];
+  const sortedMy = [...myPlayers]
+    .map((p) => ({ p, raw: calcTradeValue(p, aiMode) }))
+    .sort((a, b) => b.raw - a.raw);
+  const myBreakdown = sortedMy.map(({ p, raw }, idx) => {
+    let weight = slotWeights[idx] ?? 0.35;
+    if (idx >= 1 && p.overall <= 50 && p.potential <= 65) {
+      weight *= 0.5;
+    }
+    const weighted =
+      p.overall <= 40 && p.potential <= 55
+        ? Math.min(2, Math.max(1, Math.round(raw * weight)))
+        : Math.max(1, Math.round(raw * weight));
+    return { playerId: p.id, raw, weighted, weight };
+  });
+  const myPlayerVal = myBreakdown.reduce((sum, b) => sum + b.weighted, 0);
+
+  const aiVals = aiPlayers.map((p) => calcTradeValue(p, aiMode));
+  const aiTopVal = Math.max(0, ...aiVals);
+  const aiBaseSum = aiVals.reduce((a, b) => a + b, 0);
+  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.05 : 0.96));
+
+  const rawCashBonus = Math.round(Math.max(0, cashOffer) * 0.55);
+  const maxCashShare = (aiTeam?.finances.cash ?? 50) < 30 ? 0.5 : 0.35;
+  const cashBonus = aiReqVal > 0 ? Math.min(rawCashBonus, Math.round(aiReqVal * maxCashShare)) : rawCashBonus;
+  const totalMyVal = myPlayerVal + cashBonus;
+
+  const myTopVal = myBreakdown[0]?.raw ?? 0;
+  const hasRebuildProspect = aiMode === 'rebuild' && myPlayers.some((p) => p.age <= 23 && p.potential >= 78);
+
+  let rejectReason: string | null = null;
+  if (untouchableMsg) {
+    rejectReason = untouchableMsg;
+  } else if (aiTopVal >= 70 && myPlayers.length === 0) {
+    rejectReason = '현금만으로는 주전급 선수를 영입할 수 없습니다.';
+  } else if (aiTopVal >= 75 && myTopVal < aiTopVal * 0.55 && !hasRebuildProspect) {
+    rejectReason = '핵심 선수 영입에는 비슷한 급의 메인 카드가 필요합니다.';
+  } else if (totalMyVal < aiReqVal) {
+    rejectReason = `가치 부족 (${aiReqVal - totalMyVal} 더 필요)`;
+  }
+
+  const ratio = aiReqVal > 0 ? Math.min(100, Math.round((totalMyVal / aiReqVal) * 100)) : 0;
+  const accepted =
+    !rejectReason &&
+    (myPlayers.length >= 1 || cashOffer > 0) &&
+    aiPlayers.length >= 1 &&
+    Boolean(aiTeam);
+
+  return {
+    myPlayerVal,
+    cashBonus,
+    totalMyVal,
+    aiReqVal,
+    ratio,
+    accepted,
+    rejectReason,
+    myBreakdown,
+  };
 }
 
 export function getScoutRecommendationScore(p: Player, scoutRating: number, scoutStyle?: string): number {

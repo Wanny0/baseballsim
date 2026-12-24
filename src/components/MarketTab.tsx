@@ -9,11 +9,13 @@ import {
   calcTradeValue,
   displayScoutOverall,
   displayScoutPotential,
+  evaluateTradePackage,
   getPlayerTeamPreference,
   getRegionName,
   getScoutRecommendationScore,
   getScoutReport,
   getTeamPositionDepth,
+  getTradeUntouchableReason,
   isSameProvince,
 } from '../sim/engine';
 import { PlayerModal } from './PlayerModal';
@@ -866,42 +868,44 @@ export const MarketTab: React.FC<Props> = ({
           .filter((p): p is Player => Boolean(p));
         const maxCashOffer = Math.min(80, Math.floor(Math.max(0, userTeam.finances.cash)));
         const clampedCash = Math.min(pkgCashOffer, maxCashOffer);
-        const cashValBonus = Math.round(clampedCash * 0.9);
-        const myPkgVal = pkgMyPlayers.reduce((sum, p) => sum + calcTradeValue(p, aiModeForPkg), 0);
-        const totalMyPkgVal = myPkgVal + cashValBonus;
-        const aiPkgVal = pkgAiPlayers.reduce((sum, p) => sum + calcTradeValue(p, aiModeForPkg), 0);
-        const aiReqVal = Math.round(aiPkgVal * 0.94);
-        const ratio = aiReqVal > 0 ? Math.min(100, Math.round((totalMyPkgVal / aiReqVal) * 100)) : 0;
-        const pkgAccepted =
-          (pkgMyPlayers.length >= 1 || clampedCash > 0) &&
-          pkgAiPlayers.length >= 1 &&
-          Boolean(pkgAiTeamId) &&
-          totalMyPkgVal >= aiReqVal;
+        const pkgEval = evaluateTradePackage(pkgMyPlayers, pkgAiPlayers, pkgTeam, clampedCash, state.players);
+        const cashValBonus = pkgEval.cashBonus;
+        const totalMyPkgVal = pkgEval.totalMyVal;
+        const aiReqVal = pkgEval.aiReqVal;
+        const ratio = pkgEval.ratio;
+        const pkgAccepted = pkgEval.accepted;
 
         const handleAutoFill = () => {
           if (pkgAiPlayers.length === 0 || !pkgAiTeamId) return;
           const remainingSlots = 3 - pkgMyPlayers.length;
           if (remainingSlots <= 0) return;
-          const deficit = Math.max(0, aiReqVal - totalMyPkgVal);
-          if (deficit <= 0) return;
+          if (pkgEval.accepted) return;
           const cands = myPlayers
-            .filter((p) => !p.favorite && !pkgMyIds.includes(p.id))
+            .filter((p) => !p.favorite && !pkgMyIds.includes(p.id) && (p.overall >= 45 || p.potential >= 65))
             .map((p) => ({ p, val: calcTradeValue(p, aiModeForPkg) }))
-            .sort((a, b) => a.val - b.val);
-          const picked: string[] = [];
-          let gained = 0;
-          while (picked.length < remainingSlots && gained < deficit) {
-            const need = deficit - gained;
-            const avail = cands.filter((c) => !picked.includes(c.p.id));
+            .sort((a, b) => b.val - a.val);
+          const picked: Player[] = [];
+          while (picked.length < remainingSlots) {
+            const avail = cands.filter((c) => !picked.some((x) => x.id === c.p.id));
             if (avail.length === 0) break;
-            // Choose smallest player >= need (minimal overpay), else largest available
-            const fit = avail.find((c) => c.val >= need);
-            const chosen = fit ?? avail[avail.length - 1];
-            picked.push(chosen.p.id);
-            gained += chosen.val;
+            const curEval = evaluateTradePackage([...pkgMyPlayers, ...picked], pkgAiPlayers, pkgTeam, clampedCash, state.players);
+            if (curEval.accepted) break;
+            // Find smallest candidate that completes the trade
+            const finishing = [...avail]
+              .reverse()
+              .find((c) => evaluateTradePackage([...pkgMyPlayers, ...picked, c.p], pkgAiPlayers, pkgTeam, clampedCash, state.players).accepted);
+            if (finishing) {
+              picked.push(finishing.p);
+              break;
+            }
+            // Otherwise add the highest-value piece that meaningfully narrows the gap
+            const best = avail[0];
+            const nextEval = evaluateTradePackage([...pkgMyPlayers, ...picked, best.p], pkgAiPlayers, pkgTeam, clampedCash, state.players);
+            if (nextEval.totalMyVal <= curEval.totalMyVal && !nextEval.accepted) break;
+            picked.push(best.p);
           }
           if (picked.length > 0) {
-            setPkgMyIds((prev) => [...prev, ...picked].slice(0, 3));
+            setPkgMyIds((prev) => [...prev, ...picked.map((p) => p.id)].slice(0, 3));
           }
         };
 
@@ -971,16 +975,23 @@ export const MarketTab: React.FC<Props> = ({
                   </div>
                   {pkgMyPlayers.length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {pkgMyPlayers.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => setPkgMyIds((prev) => prev.filter((id) => id !== p.id))}
-                          className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 flex items-center gap-1"
-                        >
-                          [{p.position}] {p.name} ({calcTradeValue(p, aiModeForPkg)}) ×
-                        </button>
-                      ))}
+                      {pkgMyPlayers.map((p) => {
+                        const bd = pkgEval.myBreakdown.find((b) => b.playerId === p.id);
+                        const label =
+                          bd && bd.weighted < bd.raw
+                            ? `${bd.raw}→${bd.weighted}`
+                            : `${bd?.weighted ?? calcTradeValue(p, aiModeForPkg)}`;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setPkgMyIds((prev) => prev.filter((id) => id !== p.id))}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 flex items-center gap-1"
+                          >
+                            [{p.position}] {p.name} ({label}) ×
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                   {pkgMyPlayers.length < 3 && availMyAdd.length > 0 && (
@@ -1072,7 +1083,7 @@ export const MarketTab: React.FC<Props> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[10px]">
                       <span className={pkgAccepted ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
-                        {pkgAccepted ? '성사 가능 (가치 충족!)' : `가치 부족 (${Math.max(0, aiReqVal - totalMyPkgVal)} 더 필요)`}
+                        {pkgAccepted ? '성사 가능 (가치 충족!)' : (pkgEval.rejectReason ?? '가치 부족')}
                       </span>
                       <span className="text-slate-400">{ratio}%</span>
                     </div>
@@ -1192,13 +1203,14 @@ export const MarketTab: React.FC<Props> = ({
                 {targetPlayers.slice(0, 25).map((aiP) => {
                   const aiOwner = teamById.get(aiP.teamId ?? '');
                   const aiVal = calcTradeValue(aiP, aiOwner?.aiMode ?? 'balanced');
+                  const untouchableReason = getTradeUntouchableReason(aiP, aiOwner, state.players);
                   const inPkg = pkgAiIds.includes(aiP.id);
                   const pkgFull = !inPkg && pkgAiTeamId === aiP.teamId && pkgAiIds.length >= 3;
                   return (
                     <div
                       key={aiP.id}
                       className={`bg-slate-900 border rounded-xl p-2.5 flex items-center justify-between text-xs gap-2 ${
-                        inPkg ? 'border-sky-400/60 bg-sky-500/5' : 'border-slate-800'
+                        inPkg ? 'border-sky-400/60 bg-sky-500/5' : untouchableReason ? 'border-rose-500/30 opacity-85' : 'border-slate-800'
                       }`}
                     >
                       <button type="button" onClick={() => setInspectPlayer(aiP)} className="text-left flex-1 min-w-0">
@@ -1206,9 +1218,13 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-[10px] text-sky-300 mr-1">{aiOwner?.branding.shortName}</span>
                           [{aiP.position}] {aiP.name} ({aiP.age}세)
                           {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
+                          {untouchableReason && (
+                            <span className="ml-1 text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">🔒 핵심</span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-400">
                           OVR {aiP.overall} · {aiP.salary}억 · 가치 <b className="text-amber-300">{aiVal}</b>
+                          {untouchableReason && <span className="text-rose-300"> · {untouchableReason}</span>}
                         </div>
                         {renderScoutBrief(aiP)}
                       </button>
@@ -1229,17 +1245,17 @@ export const MarketTab: React.FC<Props> = ({
                           </button>
                         )}
                         <button
-                          disabled={pkgFull}
+                          disabled={pkgFull || Boolean(untouchableReason)}
                           onClick={() => toggleAiPkg(aiP)}
                           className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
                             inPkg
                               ? 'bg-sky-500 text-slate-950'
-                              : pkgFull
-                              ? 'bg-slate-800 text-slate-500'
+                              : pkgFull || untouchableReason
+                              ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
                               : 'bg-emerald-500 text-slate-950'
                           }`}
                         >
-                          {inPkg ? '담김' : '+ 담기'}
+                          {inPkg ? '담김' : untouchableReason ? '핵심불가' : '+ 담기'}
                         </button>
                       </div>
                     </div>

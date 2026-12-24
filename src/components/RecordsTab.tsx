@@ -8,9 +8,10 @@ import { LeagueRankings } from './LeagueRankings';
 
 interface Props {
   state: GameState;
+  onClaimAchievement?: (id: string) => void;
 }
 
-export const RecordsTab: React.FC<Props> = ({ state }) => {
+export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement }) => {
   const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'rank' | 'history'>('standings');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [teamSub, setTeamSub] = useState<'power' | 'stats'>('power');
@@ -599,10 +600,63 @@ export const RecordsTab: React.FC<Props> = ({ state }) => {
                       {a.awards.savesLeader && <div className="bg-slate-900 rounded px-2 py-1">세이브왕: <b>{a.awards.savesLeader}</b></div>}
                     </div>
                   )}
+                  {a.goldenGloves && a.goldenGloves.length > 0 && (
+                    <div className="mt-2 pt-2 border-t border-slate-800/70">
+                      <div className="text-[10px] font-bold text-yellow-300 mb-1">🧤 골든글러브 수상자</div>
+                      <div className="grid grid-cols-2 gap-1 text-[10px] text-slate-300">
+                        {a.goldenGloves.map((gg) => (
+                          <div key={gg.position} className="bg-slate-900/90 rounded px-2 py-1 truncate">
+                            <span className="text-yellow-300 font-bold">{gg.position}</span> {gg.playerName}
+                            <span className="text-slate-500">({gg.teamName})</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))
             )}
           </section>
+
+          {(() => {
+            const ut = state.teams.find((t) => t.id === state.userTeamId);
+            const retired = ut?.retiredNumbers ?? [];
+            if (retired.length === 0) return null;
+            const attPct = Math.min(12, Math.round(retired.length * 1.5 * 10) / 10);
+            const famePts = Math.min(16, retired.length * 2);
+            return (
+              <section className="bg-slate-900 border border-yellow-500/35 rounded-2xl p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-yellow-300 flex items-center gap-1">
+                    <Award className="w-3.5 h-3.5" /> 구단 영구결번 · 명예의 전당
+                  </h3>
+                  <span className="text-[9px] text-emerald-300 font-semibold">관중 +{attPct}% · 명성 +{famePts}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {retired.map((r) => (
+                    <div key={r.id} className="bg-slate-950/70 border border-yellow-500/25 rounded-xl px-2.5 py-2 flex items-center gap-2.5">
+                      <div
+                        className="w-9 h-9 rounded-full flex items-center justify-center font-black text-sm shrink-0 border-2"
+                        style={{
+                          backgroundColor: ut?.branding.primaryColor ?? '#1e293b',
+                          borderColor: ut?.branding.secondaryColor ?? '#fbbf24',
+                          color: '#fef3c7',
+                        }}
+                      >
+                        {r.number}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs font-bold text-slate-100 truncate">
+                          {r.playerName} <span className="text-[10px] text-slate-400 font-normal">({r.position} · {r.retiredYear}년)</span>
+                        </div>
+                        <div className="text-[10px] text-amber-300 truncate">{r.careerLine}{r.awardsSummary ? ` · ${r.awardsSummary}` : ''}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
 
           {state.retiredLegends.length > 0 && (
             <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">

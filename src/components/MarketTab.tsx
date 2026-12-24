@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { GameState, Player, Position, Team } from '../types/game';
 import {
+  calcFaCompAmounts,
+  calcFaGrade,
   calcPayrollAndTax,
   calcShortTermTradePenalty,
   calcSigningBonus,
@@ -23,7 +25,7 @@ interface Props {
   onDraftPlayer: (playerId: string) => void;
   onRegionalFirstPick: (playerId: string) => void;
   onRunDraftLottery: () => void;
-  onSignFA: (playerId: string, bidSalary?: number, bidYears?: number) => void;
+  onSignFA: (playerId: string, bidSalary?: number, bidYears?: number, compMode?: 'player' | 'cash') => void;
   onSignForeign: (playerId: string, finalSalary?: number) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
@@ -594,7 +596,11 @@ export const MarketTab: React.FC<Props> = ({
               const finalAsk = Math.round(minBid * loyalDiscount * pref.askMultiplier * 10) / 10;
               const bidYears = p.aiBidYears ?? 3;
               const bonus = calcSigningBonus(finalAsk, bidYears, false);
-              const cantAffordBonus = userTeam.finances.cash < bonus;
+              const faGrade = p.faGrade ?? calcFaGrade(p);
+              const needsComp = Boolean(p.faPrevTeamId && p.faPrevTeamId !== userTeam.id && (faGrade === 'A' || faGrade === 'B'));
+              const comp = needsComp ? calcFaCompAmounts(p.salary, faGrade) : { cashOnly: 0, cashWithPlayer: 0 };
+              const cantAffordBonus = userTeam.finances.cash < bonus + comp.cashWithPlayer;
+              const cantAffordCashOnly = userTeam.finances.cash < bonus + comp.cashOnly;
               const capAfter = calcPayrollAndTax(state, userTeam.id, finalAsk);
               const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
               return (
@@ -606,10 +612,21 @@ export const MarketTab: React.FC<Props> = ({
                       : 'bg-slate-900 border-slate-800'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                       <div className="font-bold flex items-center gap-1 flex-wrap">
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
+                        <span
+                          className={`text-[9px] px-1 rounded font-bold ${
+                            faGrade === 'A'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : faGrade === 'B'
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {faGrade}등급
+                        </span>
                         <span>{p.name} ({p.age}세)</span>
                         {p.overseasReturn && (
                           <span className="text-[9px] px-1 rounded bg-indigo-500/25 text-indigo-200 font-bold">
@@ -637,16 +654,44 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-amber-300"> · 영입시 사치세 {capAfter.tax}억</span>
                         )}
                       </div>
+                      {needsComp && (
+                        <div className="text-[10px] text-sky-300 mt-0.5">
+                          원소속 보상: 보호외 1명+{comp.cashWithPlayer}억 또는 보상금만 {comp.cashOnly}억
+                        </div>
+                      )}
                     </button>
-                    <button
-                      disabled={cantAffordBonus}
-                      onClick={() => onSignFA(p.id, finalAsk, bidYears)}
-                      className={`shrink-0 px-3 py-1.5 rounded-lg font-bold text-[11px] ${
-                        cantAffordBonus ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950'
-                      }`}
-                    >
-                      {cantAffordBonus ? '자금부족' : `${finalAsk}억 입찰`}
-                    </button>
+                    {!needsComp ? (
+                      <button
+                        disabled={cantAffordBonus}
+                        onClick={() => onSignFA(p.id, finalAsk, bidYears, 'cash')}
+                        className={`shrink-0 px-3 py-1.5 rounded-lg font-bold text-[11px] ${
+                          cantAffordBonus ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950'
+                        }`}
+                      >
+                        {cantAffordBonus ? '자금부족' : `${finalAsk}억 입찰`}
+                      </button>
+                    ) : (
+                      <div className="shrink-0 flex flex-col gap-1">
+                        <button
+                          disabled={cantAffordCashOnly}
+                          onClick={() => onSignFA(p.id, finalAsk, bidYears, 'cash')}
+                          className={`px-2.5 py-1 rounded-lg font-bold text-[10px] ${
+                            cantAffordCashOnly ? 'bg-slate-800 text-slate-500' : 'bg-amber-400 text-slate-950'
+                          }`}
+                        >
+                          {cantAffordCashOnly ? '보상금부족' : `보상금+${finalAsk}억`}
+                        </button>
+                        <button
+                          disabled={cantAffordBonus}
+                          onClick={() => onSignFA(p.id, finalAsk, bidYears, 'player')}
+                          className={`px-2.5 py-1 rounded-lg font-bold text-[10px] ${
+                            cantAffordBonus ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950'
+                          }`}
+                        >
+                          {cantAffordBonus ? '자금부족' : `보상선수+${finalAsk}억`}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GameLogSummary, GameState, Player, Team } from '../types/game';
-import { getStandings } from '../sim/engine';
+import { getOwnerMissionProgress, getStandings } from '../sim/engine';
 import { Play, FastForward, Trophy, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
 import { PlayerModal } from './PlayerModal';
@@ -17,6 +17,10 @@ interface Props {
   onRespondCoachPoach: (offerId: string, retain: boolean) => void;
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
   onRespondPlayerDemand: (demandId: string, action: 'tradeBlock' | 'promisePlay' | 'persuade') => void;
+  onRespondPosting: (reqId: string, approve: boolean) => void;
+  onRetireNumber: (candId: string, customNumber?: number) => void;
+  onDismissHof: (candId: string) => void;
+  onResolveFaComp: (offerId: string, pickedPlayerId: string | null) => void;
   onEmergencyRehab?: (playerId: string) => void;
 }
 
@@ -31,6 +35,10 @@ export const HomeTab: React.FC<Props> = ({
   onRespondCoachPoach,
   onRespondRetiredCoach,
   onRespondPlayerDemand,
+  onRespondPosting,
+  onRetireNumber,
+  onDismissHof,
+  onResolveFaComp,
   onEmergencyRehab,
 }) => {
   const standings = getStandings(state.teams);
@@ -45,6 +53,7 @@ export const HomeTab: React.FC<Props> = ({
   const [selectedLog, setSelectedLog] = useState<GameLogSummary | null>(null);
   const [inspectPlayer, setInspectPlayer] = useState<Player | null>(null);
   const [jerseyVariant, setJerseyVariant] = useState<'home' | 'away'>('home');
+  const [hofNums, setHofNums] = useState<Record<string, string>>({});
   const firstCount = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
   const injuredCount = state.players.filter((p) => p.teamId === userTeam.id && p.injuryDays > 0).length;
   const offerCount = state.incomingOffers?.length ?? 0;
@@ -272,17 +281,133 @@ export const HomeTab: React.FC<Props> = ({
 
       {(() => {
         const retiredOffers = state.retiredCoachOffers ?? [];
-        if (!activeReq && poachOffers.length === 0 && demands.length === 0 && retiredOffers.length === 0) return null;
+        const postingReqs = state.postingRequests ?? [];
+        const hofCands = state.hofCandidates ?? [];
+        const faComps = state.faCompOffers ?? [];
+        const totalItems =
+          (activeReq ? 1 : 0) +
+          poachOffers.length +
+          demands.length +
+          retiredOffers.length +
+          postingReqs.length +
+          hofCands.length +
+          faComps.length;
+        if (totalItems === 0) return null;
         return (
         <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5" /> 구단 현안 · 요청
             </h3>
-            <span className="text-[10px] text-slate-400">
-              {(activeReq ? 1 : 0) + poachOffers.length + demands.length + retiredOffers.length}건
-            </span>
+            <span className="text-[10px] text-slate-400">{totalItems}건</span>
           </div>
+
+          {postingReqs.map((pr) => (
+            <div key={pr.id} className="bg-indigo-500/10 border border-indigo-400/40 rounded-xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-indigo-200">해외 포스팅 요청 · {pr.playerName}</span>
+                <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-100 font-bold">
+                  {pr.targetLeague} · 예상 +{pr.postingFee}억
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 leading-snug">
+                {pr.position} · {pr.age}세 · OVR {pr.overall} — 승인 시 포스팅비 +{pr.postingFee}억 수령 (3~5년 뒤 리턴 예정)
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() => onRespondPosting(pr.id, true)}
+                  className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                >
+                  포스팅 승인 (+{pr.postingFee}억)
+                </button>
+                <button
+                  onClick={() => onRespondPosting(pr.id, false)}
+                  className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                >
+                  보류 (사기↓)
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {faComps.map((fc) => {
+            const cands = fc.candidatePlayerIds
+              .map((id) => state.players.find((x) => x.id === id && x.teamId === fc.signingTeamId))
+              .filter((x): x is Player => Boolean(x));
+            return (
+              <div key={fc.id} className="bg-sky-500/10 border border-sky-400/40 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-sky-200">FA 보상 선택 · {fc.faPlayerName} ({fc.faGrade}등급)</span>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-100 font-bold">
+                    {fc.signingTeamName} 이적
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-300 leading-snug">
+                  20인 보호외 선수 1명 + 보상금 {fc.cashWithPlayerAmount}억, 또는 보상금만 {fc.cashOnlyAmount}억 수령
+                </p>
+                {cands.length > 0 && (
+                  <div className="grid grid-cols-2 gap-1">
+                    {cands.map((cp) => (
+                      <button
+                        key={cp.id}
+                        onClick={() => onResolveFaComp(fc.id, cp.id)}
+                        className="px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-emerald-500/25 border border-slate-700 text-left text-[10px]"
+                      >
+                        <div className="font-bold text-slate-100 truncate">{cp.name} ({cp.position})</div>
+                        <div className="text-[9px] text-slate-400">{cp.age}세 · OVR {cp.overall} · +{fc.cashWithPlayerAmount}억</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  onClick={() => onResolveFaComp(fc.id, null)}
+                  className="w-full py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold text-[10px]"
+                >
+                  보상금만 수령 (+{fc.cashOnlyAmount}억)
+                </button>
+              </div>
+            );
+          })}
+
+          {hofCands.map((hc) => {
+            const val = hofNums[hc.id] ?? String(hc.suggestedNumber);
+            return (
+              <div key={hc.id} className="bg-yellow-500/10 border border-yellow-400/40 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-bold text-yellow-200">영구결번 후보 · {hc.playerName} ({hc.position})</span>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-500/20 text-yellow-100 font-bold">
+                    {hc.retiredYear}년 은퇴
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-300 leading-snug">
+                  {hc.careerLine}{hc.awardsSummary ? ` · ${hc.awardsSummary}` : ''} (헌액 시 관중·명성 영구 버프)
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] text-slate-400 shrink-0">등번호 #</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={val}
+                    onChange={(e) => setHofNums((prev) => ({ ...prev, [hc.id]: e.target.value }))}
+                    className="w-14 px-1.5 py-1 rounded-lg bg-slate-950 border border-slate-700 text-xs text-center font-bold text-amber-300"
+                  />
+                  <button
+                    onClick={() => onRetireNumber(hc.id, Number(val) || hc.suggestedNumber)}
+                    className="flex-1 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-bold text-[10px]"
+                  >
+                    영구결번 지정
+                  </button>
+                  <button
+                    onClick={() => onDismissHof(hc.id)}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 text-slate-300 font-bold text-[10px]"
+                  >
+                    보류
+                  </button>
+                </div>
+              </div>
+            );
+          })}
 
           {retiredOffers.map((ro) => (
             <div key={ro.id} className="bg-amber-500/10 border border-amber-400/35 rounded-xl p-2.5 space-y-2">
@@ -472,7 +597,7 @@ export const HomeTab: React.FC<Props> = ({
       </section>
 
       {/* Board Annual Goal & Trust */}
-      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-1.5">
+      <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold text-slate-200 flex items-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
@@ -488,6 +613,38 @@ export const HomeTab: React.FC<Props> = ({
             style={{ width: `${boardTrust}%` }}
           />
         </div>
+        {userTeam.ownerMission && (() => {
+          const mp = getOwnerMissionProgress(state, userTeam);
+          if (!mp) return null;
+          return (
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1">
+              <div className="flex items-center justify-between text-[11px] gap-2">
+                <span className={`font-semibold truncate ${mp.achieved ? 'text-emerald-300' : 'text-slate-200'}`}>
+                  {mp.achieved ? '✅ ' : '🎯 '}{userTeam.ownerMission.title}
+                </span>
+                <span className="text-[10px] text-slate-400 shrink-0">{mp.currentText} / {mp.targetText}</span>
+              </div>
+              <div className="w-full h-1 bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className={`h-full transition-all ${mp.achieved ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                  style={{ width: `${Math.round(mp.ratio * 100)}%` }}
+                />
+              </div>
+              <div className="text-[9px] text-slate-500">
+                보상: 자금 +{userTeam.ownerMission.rewardCash}억 · 충성도 +{userTeam.ownerMission.rewardLoyalty} · 신뢰도 +{userTeam.ownerMission.rewardTrust}
+              </div>
+            </div>
+          );
+        })()}
+        {(userTeam.clubTitles ?? []).length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {(userTeam.clubTitles ?? []).map((t) => (
+              <span key={t} className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold">
+                🏅 {t}
+              </span>
+            ))}
+          </div>
+        )}
         {(userTeam.goalMissStreak ?? 0) > 0 && (
           <div className="text-[10px] text-rose-300">
             주의: 연속 목표 미달 {userTeam.goalMissStreak}회 (3회 또는 신뢰도 15% 이하 시 해임)

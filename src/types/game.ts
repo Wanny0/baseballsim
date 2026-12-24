@@ -156,6 +156,99 @@ export interface Player {
   emergencyRehabUsed?: boolean; // 현재 부상에서 긴급 재활 사용 여부
   signedYear?: number; // 최근 FA/외국인 계약 연도
   signingBonusPaid?: number; // 지급한 계약금 (단기 트레이드 시 손실 산정)
+  awards?: PlayerAward[]; // 수상 이력 (MVP, 신인왕, 골든글러브, 타이틀)
+  faPrevTeamId?: string | null; // FA 직전 원소속팀 (보상 판정)
+  faGrade?: 'A' | 'B' | 'C'; // FA 등급
+  jerseyNumber?: number; // 등번호
+  postedFromTeamId?: string | null; // 포스팅 진출 원소속팀
+}
+
+export interface PlayerAward {
+  year: number;
+  type: 'MVP' | 'ROOKIE' | 'GG' | 'TITLE';
+  label: string;
+}
+
+export interface PostingRequest {
+  id: string;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  age: number;
+  overall: number;
+  targetLeague: 'MLB' | 'NPB';
+  postingFee: number;
+  year: number;
+}
+
+export interface PostedOverseasPlayer {
+  player: Player;
+  targetLeague: 'MLB' | 'NPB';
+  postedYear: number;
+  returnYear: number;
+  originTeamId: string;
+}
+
+export interface RetiredNumberEntry {
+  id: string;
+  teamId: string;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  number: number;
+  retiredYear: number;
+  careerLine: string;
+  awardsSummary?: string;
+}
+
+export interface HofCandidate {
+  id: string;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  suggestedNumber: number;
+  retiredYear: number;
+  careerLine: string;
+  awardsSummary?: string;
+}
+
+export interface FaCompOffer {
+  id: string;
+  faPlayerName: string;
+  faGrade: 'A' | 'B';
+  faSalary: number;
+  signingTeamId: string;
+  signingTeamName: string;
+  cashOnlyAmount: number;
+  cashWithPlayerAmount: number;
+  candidatePlayerIds: string[];
+}
+
+export interface OwnerSeasonMission {
+  id: string;
+  year: number;
+  type: 'youthPlayingTime' | 'teamHr' | 'teamEra' | 'attendance' | 'winCount' | 'profit';
+  title: string;
+  target: number;
+  rewardCash: number;
+  rewardLoyalty: number;
+  rewardTrust: number;
+}
+
+export type LeagueRecordCategory = 'hits' | 'hr' | 'rbi' | 'sb' | 'wins' | 'saves' | 'holds' | 'soPitched';
+
+export interface LeagueRecordEntry {
+  playerId: string;
+  playerName: string;
+  teamName: string;
+  position: string;
+  value: number;
+  year?: number;
+}
+
+export interface LeagueAllTimeRecords {
+  career: Record<LeagueRecordCategory, LeagueRecordEntry[]>;
+  season: Record<LeagueRecordCategory, LeagueRecordEntry[]>;
 }
 
 export interface FarmStats {
@@ -378,6 +471,10 @@ export interface Team {
   springCampYear?: number;
   specialTrainingsUsedYear?: number;
   specialTrainingsCount?: number;
+  retiredNumbers?: RetiredNumberEntry[];
+  ownerMission?: OwnerSeasonMission | null;
+  claimedAchievements?: string[];
+  clubTitles?: string[];
 }
 
 export interface ScheduledGame {
@@ -451,6 +548,7 @@ export interface SeasonArchive {
     eraLeader?: string;
     savesLeader?: string;
   };
+  goldenGloves?: { position: string; playerName: string; teamName: string; line: string }[];
 }
 
 export interface OfferPool {
@@ -540,4 +638,9 @@ export interface GameState {
   mediaFeed?: MediaArticle[];
   options?: GameOptions;
   regionalPickUsed?: boolean; // 올해 연고지 1차 지명 완료 여부
+  postingRequests?: PostingRequest[];
+  postedPlayers?: PostedOverseasPlayer[];
+  hofCandidates?: HofCandidate[];
+  faCompOffers?: FaCompOffer[];
+  allTimeRecords?: LeagueAllTimeRecords;
 }

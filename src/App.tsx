@@ -14,15 +14,21 @@ import {
   calcShortTermTradePenalty,
   calcSigningBonus,
   checkManagerRequestFulfillment,
+  claimAchievementReward,
+  dismissHofCandidate,
   proposeRetirement,
   pushMediaArticle,
   refreshCoachMarket,
+  resolveFaCompOffer,
   respondCoachPoachOffer,
   respondPlayerDemand,
+  respondPostingRequest,
   respondRetiredCoachOffer,
+  retirePlayerNumber,
   runDraftLottery,
   runSpringCamp,
   sanitizeGameState,
+  signFreeAgentWithComp,
   simulateDays,
   sortCoachesByRole,
   startNextSeason,
@@ -275,6 +281,29 @@ export default function App() {
                 if (action === 'promisePlay') {
                   checkManagerRequestFulfillment(next);
                 }
+                commit(next, msg);
+              }}
+              onRespondPosting={(reqId, approve) => {
+                const next = structuredClone(state);
+                const msg = respondPostingRequest(next, reqId, approve);
+                playSound(approve ? 'deal' : 'alert');
+                commit(next, msg);
+              }}
+              onRetireNumber={(candId, customNumber) => {
+                const next = structuredClone(state);
+                const msg = retirePlayerNumber(next, candId, customNumber);
+                playSound(msg.includes('이미') ? 'alert' : 'win');
+                commit(next, msg);
+              }}
+              onDismissHof={(candId) => {
+                const next = structuredClone(state);
+                dismissHofCandidate(next, candId);
+                commit(next, '영구결번 지정을 보류했습니다.');
+              }}
+              onResolveFaComp={(offerId, pickedPlayerId) => {
+                const next = structuredClone(state);
+                const msg = resolveFaCompOffer(next, offerId, pickedPlayerId);
+                playSound('deal');
                 commit(next, msg);
               }}
               onEmergencyRehab={(playerId) => {
@@ -1138,7 +1167,17 @@ export default function App() {
             />
           )}
 
-          {tab === 'records' && <RecordsTab state={state} />}
+          {tab === 'records' && (
+            <RecordsTab
+              state={state}
+              onClaimAchievement={(achId) => {
+                const next = structuredClone(state);
+                const res = claimAchievementReward(next, achId);
+                playSound(res.ok ? 'win' : 'alert');
+                commit(next, res.message);
+              }}
+            />
+          )}
         </main>
 
         {/* Toast Notification */}
@@ -1171,7 +1210,13 @@ export default function App() {
                 id: 'home',
                 label: '홈',
                 icon: Home,
-                badge: (state.coachPoachOffers?.length ?? 0) + (state.retiredCoachOffers?.length ?? 0) + (state.playerDemands?.length ?? 0),
+                badge:
+                  (state.coachPoachOffers?.length ?? 0) +
+                  (state.retiredCoachOffers?.length ?? 0) +
+                  (state.playerDemands?.length ?? 0) +
+                  (state.postingRequests?.length ?? 0) +
+                  (state.hofCandidates?.length ?? 0) +
+                  (state.faCompOffers?.length ?? 0),
               },
               { id: 'manage', label: '경영·스폰', icon: Briefcase, badge: 0 },
               { id: 'roster', label: '선수·전략', icon: Users, badge: 0 },

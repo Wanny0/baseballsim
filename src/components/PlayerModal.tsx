@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Player } from '../types/game';
-import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEmergencyRehabCost, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
+import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEmergencyRehabCost, getPlayerBattingMetrics, getPlayerJerseyNumber, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
 
@@ -106,6 +106,7 @@ export const PlayerModal: React.FC<Props> = ({
                 {player.age >= 36 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴 검토 대상</span>}
               </div>
               <h3 className="text-xl font-bold mt-1 flex items-center gap-1.5">
+                <span className="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-black">#{getPlayerJerseyNumber(player)}</span>
                 {player.name}
                 {onToggleFavorite && (
                   <button
@@ -125,6 +126,30 @@ export const PlayerModal: React.FC<Props> = ({
                 {player.isPitcher && player.preferredRole && ` · 선호역할: ${player.preferredRole === 'SP' ? '선발' : player.preferredRole === 'CL' ? '마무리' : '중간'}`}
                 {!player.isPitcher && player.primaryPosition && ` · 주포지션: ${player.primaryPosition}`}
               </p>
+              {(player.awards ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1.5">
+                  {[...(player.awards ?? [])].reverse().slice(0, 8).map((aw, i) => (
+                    <span
+                      key={`${aw.year}-${aw.label}-${i}`}
+                      className={`text-[9px] px-1.5 py-0.5 rounded font-bold border ${
+                        aw.type === 'MVP'
+                          ? 'bg-amber-500/20 text-amber-200 border-amber-400/50'
+                          : aw.type === 'GG'
+                          ? 'bg-yellow-500/15 text-yellow-200 border-yellow-400/40'
+                          : aw.type === 'ROOKIE'
+                          ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+                          : 'bg-emerald-500/15 text-emerald-200 border-emerald-400/35'
+                      }`}
+                    >
+                      {aw.type === 'MVP' ? '🏆 ' : aw.type === 'GG' ? '🧤 ' : aw.type === 'ROOKIE' ? '⭐ ' : '👑 '}
+                      {aw.label} {String(aw.year).slice(-2)}
+                    </span>
+                  ))}
+                  {(player.awards ?? []).length > 8 && (
+                    <span className="text-[9px] px-1 py-0.5 text-slate-400">+{(player.awards ?? []).length - 8}</span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-full bg-slate-800 text-slate-300 shrink-0">

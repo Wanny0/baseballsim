@@ -1,14 +1,31 @@
 import React, { useMemo, useState } from 'react';
-import { GameState, Player } from '../types/game';
-import { displayScoutPotential, getStandings, getTeamPowerRatings } from '../sim/engine';
+import { GameState, LeagueRecordCategory, Player } from '../types/game';
+import {
+  displayScoutPotential,
+  getAchievementStatuses,
+  getAllTimeRecords,
+  getStandings,
+  getTeamPowerRatings,
+} from '../sim/engine';
 
 interface Props {
   state: GameState;
   onSelectPlayer: (id: string) => void;
+  onClaimAchievement?: (id: string) => void;
 }
 
-type Mode = 'pos' | 'prospect' | 'team' | 'goals';
+type Mode = 'pos' | 'prospect' | 'team' | 'alltime' | 'goals';
 const POS_LIST = ['SP', 'RP', 'CL', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+const RECORD_CATS: { id: LeagueRecordCategory; label: string }[] = [
+  { id: 'hits', label: '안타' },
+  { id: 'hr', label: '홈런' },
+  { id: 'rbi', label: '타점' },
+  { id: 'sb', label: '도루' },
+  { id: 'wins', label: '승' },
+  { id: 'saves', label: '세이브' },
+  { id: 'holds', label: '홀드' },
+  { id: 'soPitched', label: '탈삼진' },
+];
 
 function keyRatings(p: Player): string {
   if (p.isPitcher && p.pitcher) return `구${p.pitcher.stuff} 제${p.pitcher.control} 변${p.pitcher.breaking} 체${p.pitcher.stamina}`;
@@ -16,10 +33,12 @@ function keyRatings(p: Player): string {
   return '';
 }
 
-export const LeagueRankings: React.FC<Props> = ({ state, onSelectPlayer }) => {
+export const LeagueRankings: React.FC<Props> = ({ state, onSelectPlayer, onClaimAchievement }) => {
   const [mode, setMode] = useState<Mode>('pos');
   const [pos, setPos] = useState('SP');
   const [prospectAge, setProspectAge] = useState(25);
+  const [recordScope, setRecordScope] = useState<'career' | 'season'>('career');
+  const [recordCat, setRecordCat] = useState<LeagueRecordCategory>('hr');
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
@@ -55,42 +74,23 @@ export const LeagueRankings: React.FC<Props> = ({ state, onSelectPlayer }) => {
       .sort((a, b) => b.r.overall - a.r.overall);
   }, [state]);
 
-  const goals = useMemo(() => {
-    const myId = state.userTeamId;
-    const titles = state.archives.filter((a) => a.championId === myId).length;
-    const finals = state.archives.filter((a) => a.runnerUpId === myId).length + titles;
-    let best = 0;
-    for (const a of state.archives) {
-      const me = a.standings.find((s) => s.teamId === myId);
-      if (me) best = Math.max(best, me.wins);
-    }
-    const mine = state.players.filter((p) => p.teamId === myId);
-    const maxHr = Math.max(0, ...mine.map((p) => p.careerStats.hr));
-    const maxWins = Math.max(0, ...mine.map((p) => p.careerStats.wins));
-    const stars = mine.filter((p) => p.isFranchiseStar).length;
-    const seasons = state.archives.length;
-    return [
-      { name: '첫 우승', cur: titles, goal: 1 },
-      { name: '왕조 건설 (우승 3회)', cur: titles, goal: 3 },
-      { name: '레전드 구단 (우승 7회)', cur: titles, goal: 7 },
-      { name: '한국시리즈 진출 5회', cur: finals, goal: 5 },
-      { name: '시즌 90승 달성', cur: best, goal: 90 },
-      { name: '시즌 100승 달성', cur: best, goal: 100 },
-      { name: '25시즌 운영', cur: seasons, goal: 25 },
-      { name: '50시즌 운영', cur: seasons, goal: 50 },
-      { name: '소속 선수 통산 300홈런', cur: maxHr, goal: 300 },
-      { name: '소속 선수 통산 150승', cur: maxWins, goal: 150 },
-      { name: '프랜차이즈 스타 3명 보유', cur: stars, goal: 3 },
-    ];
-  }, [state]);
+  const allTime = useMemo(() => getAllTimeRecords(state), [state]);
+  const achievements = useMemo(() => getAchievementStatuses(state), [state]);
+  const claimableCount = achievements.filter((a) => a.cur >= a.goal && !a.claimed).length;
 
   const chip = (active: boolean) => `px-2 py-1 rounded-lg text-[11px] font-bold border ${active ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-900 text-slate-400 border-slate-800'}`;
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-        {([['pos', '포지션별'], ['prospect', '유망주'], ['team', '구단 전력'], ['goals', '업적/목표']] as const).map(([id, label]) => (
-          <button key={id} onClick={() => setMode(id)} className={`py-1.5 rounded-lg text-[11px] font-bold ${mode === id ? 'bg-sky-500 text-slate-950' : 'text-slate-400'}`}>
+      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+        {([
+          ['pos', '포지션'],
+          ['prospect', '유망주'],
+          ['team', '전력'],
+          ['alltime', '역대기록'],
+          ['goals', `업적${claimableCount > 0 ? `(${claimableCount})` : ''}`],
+        ] as const).map(([id, label]) => (
+          <button key={id} onClick={() => setMode(id)} className={`py-1.5 rounded-lg text-[10px] font-bold ${mode === id ? 'bg-sky-500 text-slate-950' : 'text-slate-400'}`}>
             {label}
           </button>
         ))}
@@ -168,19 +168,86 @@ export const LeagueRankings: React.FC<Props> = ({ state, onSelectPlayer }) => {
         </section>
       )}
 
+      {mode === 'alltime' && (
+        <section className="space-y-2">
+          <div className="grid grid-cols-2 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+            <button onClick={() => setRecordScope('career')} className={`py-1 rounded-lg text-[11px] font-bold ${recordScope === 'career' ? 'bg-amber-400 text-slate-950' : 'text-slate-400'}`}>
+              통산 기록 TOP 10
+            </button>
+            <button onClick={() => setRecordScope('season')} className={`py-1 rounded-lg text-[11px] font-bold ${recordScope === 'season' ? 'bg-amber-400 text-slate-950' : 'text-slate-400'}`}>
+              단일시즌 기록 TOP 10
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {RECORD_CATS.map((c) => (
+              <button key={c.id} onClick={() => setRecordCat(c.id)} className={chip(recordCat === c.id)}>{c.label}</button>
+            ))}
+          </div>
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            {allTime[recordScope][recordCat].length === 0 ? (
+              <div className="text-xs text-slate-500 text-center py-6">아직 집계된 기록이 없습니다.</div>
+            ) : (
+              allTime[recordScope][recordCat].map((e, i) => {
+                const isActive = state.players.some((p) => p.id === e.playerId);
+                return (
+                  <button
+                    key={`${e.playerId}-${e.year ?? 'c'}-${i}`}
+                    disabled={!isActive}
+                    onClick={() => isActive && onSelectPlayer(e.playerId)}
+                    className={`w-full flex items-center gap-2 px-3 py-2 text-xs border-t first:border-t-0 border-slate-800/80 text-left ${isActive ? 'hover:bg-slate-800/50' : 'opacity-90'}`}
+                  >
+                    <span className={`w-5 font-black ${i === 0 ? 'text-amber-300' : 'text-slate-500'}`}>{i + 1}</span>
+                    <div className="flex-1 min-w-0 truncate">
+                      <span className="font-bold">{e.playerName}</span>{' '}
+                      <span className="text-[10px] text-slate-400">{e.position} · {e.teamName}{e.year ? ` (${e.year})` : ''}{!isActive ? ' · 은퇴/이적' : ''}</span>
+                    </div>
+                    <span className={`font-black text-right ${i === 0 ? 'text-amber-300' : 'text-emerald-300'}`}>{e.value}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </section>
+      )}
+
       {mode === 'goals' && (
         <section className="space-y-2">
-          {goals.map((g) => {
+          {(userTeam.clubTitles ?? []).length > 0 && (
+            <div className="bg-slate-900 border border-amber-500/35 rounded-xl p-2.5 space-y-1">
+              <div className="text-[10px] font-bold text-amber-300">보유 구단 칭호</div>
+              <div className="flex flex-wrap gap-1">
+                {(userTeam.clubTitles ?? []).map((t) => (
+                  <span key={t} className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 font-bold">
+                    🏅 {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {achievements.map((g) => {
             const pct = Math.min(100, Math.round((g.cur / g.goal) * 100));
             const done = g.cur >= g.goal;
             return (
-              <div key={g.name} className="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
-                <div className="flex justify-between text-xs">
+              <div key={g.id} className="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 space-y-1.5">
+                <div className="flex justify-between items-center text-xs gap-2">
                   <span className={done ? 'text-emerald-300 font-bold' : 'text-slate-200'}>{done ? '🏆 ' : ''}{g.name}</span>
-                  <span className="text-slate-400">{Math.min(g.cur, g.goal)}/{g.goal}</span>
+                  <span className="text-slate-400 shrink-0">{Math.min(g.cur, g.goal)}/{g.goal}</span>
                 </div>
-                <div className="h-1.5 mt-1.5 bg-slate-800 rounded-full overflow-hidden">
+                <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
                   <div className={`h-full ${done ? 'bg-emerald-400' : 'bg-sky-500'}`} style={{ width: `${pct}%` }} />
+                </div>
+                <div className="flex items-center justify-between text-[10px] gap-2">
+                  <span className="text-slate-400">보상: +{g.rewardCash}억 · 충성 +{g.rewardLoyalty} · 칭호 "{g.title}"</span>
+                  {g.claimed ? (
+                    <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold shrink-0">수령 완료</span>
+                  ) : done && onClaimAchievement ? (
+                    <button
+                      onClick={() => onClaimAchievement(g.id)}
+                      className="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black shrink-0"
+                    >
+                      보상 받기
+                    </button>
+                  ) : null}
                 </div>
               </div>
             );

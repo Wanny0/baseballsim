@@ -1283,6 +1283,9 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     if (d === 1 || d === 15) {
       maybeCreateManagerRequest(state, d);
     }
+    if (d === 60 && !state.tradeDeadlinePassed) {
+      refreshAiTradeBlocks(state);
+    }
     if (d === 90 && !state.tradeDeadlinePassed) {
       state.tradeDeadlinePassed = true;
       state.notifications.unshift({ id: uid('n'), day: d, text: '트레이드 마감시한이 지났습니다.', type: 'info' });
@@ -2886,22 +2889,8 @@ export function startNextSeason(state: GameState): GameState {
     p.farmStats = undefined;
   }
 
-  // Refresh AI trade block players for the new season
-  for (const p of state.players) {
-    if (p.teamId && p.teamId !== state.userTeamId) {
-      p.onTradeBlock = false;
-    }
-  }
-  for (const t of state.teams) {
-    if (!t.isUser) {
-      const cands = state.players
-        .filter((p) => p.teamId === t.id && (p.age >= 29 || p.rosterLevel === 2 || p.overall < 56))
-        .sort((a, b) => a.overall - b.overall);
-      cands.slice(0, 2).forEach((p) => {
-        p.onTradeBlock = true;
-      });
-    }
-  }
+  // Refresh AI trade block players for the new season (expiring 1yr & unhappy, capped 1-2 per team)
+  refreshAiTradeBlocks(state);
   if (state.salaryCap > prevCap) {
     state.notifications.unshift({
       id: uid('n'),
@@ -2917,6 +2906,35 @@ export function startNextSeason(state: GameState): GameState {
     type: 'info',
   });
   return { ...state };
+}
+
+export function refreshAiTradeBlocks(state: GameState): void {
+  for (const p of state.players) {
+    if (p.teamId && p.teamId !== state.userTeamId) {
+      p.onTradeBlock = false;
+    }
+  }
+  for (const t of state.teams) {
+    if (t.isUser) continue;
+    const limit = t.aiMode === 'winNow' ? 1 : 2;
+    const cands = state.players
+      .filter((p) => p.teamId === t.id && !getTradeUntouchableReason(p, t, state.players))
+      .map((p) => {
+        let score = 0;
+        if (p.tradeRequested || p.morale < 52) score += 40;
+        if (p.contractYears <= 1 && !p.isForeign) {
+          score += 30 + (t.aiMode !== 'winNow' || p.age >= 29 ? 10 : 0);
+        }
+        if (p.age >= 30 && p.salary >= 5) score += 15;
+        if (p.rosterLevel === 2 && p.age >= 26 && p.overall >= 48) score += 10;
+        return { p, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score || b.p.overall - a.p.overall);
+    cands.slice(0, limit).forEach((x) => {
+      x.p.onTradeBlock = true;
+    });
+  }
 }
 
 export function calcTradeValue(p: Player, teamMode: Team['aiMode']): number {
@@ -2939,14 +2957,38 @@ export function calcTradeValue(p: Player, teamMode: Team['aiMode']): number {
 
 export function getTradeUntouchableReason(p: Player, team: Team | undefined, allPlayers: Player[]): string | null {
   if (!team || p.onTradeBlock) return null;
-  if (p.isFranchiseStar) return '프랜차이즈 스타';
-  if (team.aiMode !== 'rebuild' && p.overall >= 74 && p.age <= 31) return '팀 핵심 전력';
-  if (team.aiMode !== 'winNow' && p.age <= 24 && (p.overall >= 68 || p.potential >= 84)) return '핵심 유망주';
-  if (team.aiMode === 'winNow' && p.overall >= 68) {
-    const maxOvr = Math.max(...allPlayers.filter((x) => x.teamId === team.id).map((x) => x.overall));
-    if (p.overall >= maxOvr) return '우승 핵심 에이스';
+  const teamPlayers = allPlayers.filter((x) => x.teamId === team.id && !x.onTradeBlock);
+  const maxProtected = team.aiMode === 'winNow' ? 3 : 2;
+  let qualified: { x: Player; score: number }[] = [];
+  if (team.aiMode === 'rebuild') {
+    qualified = teamPlayers
+      .filter((x) => x.isFranchiseStar || (x.age <= 24 && (x.overall >= 65 || x.potential >= 82)))
+      .map((x) => ({
+        x,
+        score: (x.isFranchiseStar ? 20 : 0) + x.potential * 0.7 + x.overall * 0.5,
+      }));
+  } else {
+    qualified = teamPlayers
+      .filter((x) => x.isFranchiseStar || (x.overall >= 72 && x.age <= 32) || (x.age <= 24 && x.potential >= 84))
+      .map((x) => ({
+        x,
+        score: (x.isFranchiseStar ? 20 : 0) + x.overall + (x.age <= 24 ? x.potential * 0.35 : 0),
+      }));
+    if (qualified.length === 0 && team.aiMode === 'winNow') {
+      const top = [...teamPlayers].sort((a, b) => b.overall - a.overall)[0];
+      if (top && top.overall >= 66) qualified = [{ x: top, score: top.overall }];
+    }
   }
-  return null;
+  const topIds = new Set(
+    qualified
+      .sort((a, b) => b.score - a.score)
+      .slice(0, maxProtected)
+      .map((item) => item.x.id),
+  );
+  if (!topIds.has(p.id)) return null;
+  if (p.isFranchiseStar) return '프랜차이즈 스타';
+  if (p.age <= 24 && p.potential >= 82) return '핵심 유망주';
+  return team.aiMode === 'winNow' ? '우승 핵심 전력' : '팀 핵심 전력';
 }
 
 export function evaluateTradePackage(
@@ -2995,7 +3037,7 @@ export function evaluateTradePackage(
   });
   const myPlayerVal = myBreakdown.reduce((sum, b) => sum + b.weighted, 0);
 
-  const aiVals = aiPlayers.map((p) => calcTradeValue(p, aiMode));
+  const aiVals = aiPlayers.map((p) => Math.max(1, Math.round(calcTradeValue(p, aiMode) * (p.onTradeBlock ? 0.85 : 1))));
   const aiTopVal = Math.max(0, ...aiVals);
   const aiBaseSum = aiVals.reduce((a, b) => a + b, 0);
   const maxAiCash = Math.min(80, Math.floor(Math.max(0, (aiTeam?.finances.cash ?? 0) - 10)));

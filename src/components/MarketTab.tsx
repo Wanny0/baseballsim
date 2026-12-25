@@ -1134,16 +1134,20 @@ export const MarketTab: React.FC<Props> = ({
                     <div className="text-[10px] text-slate-500">아래 목록에서 <b>+ 담기</b>하거나 상대 현금만 요구해 선수를 팔 수 있습니다.</div>
                   ) : (
                     <div className="flex flex-wrap gap-1">
-                      {pkgAiPlayers.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => toggleAiPkg(p)}
-                          className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 flex items-center gap-1"
-                        >
-                          [{p.position}] {p.name} ({calcTradeValue(p, aiModeForPkg)}) ×
-                        </button>
-                      ))}
+                      {pkgAiPlayers.map((p) => {
+                        const rawVal = calcTradeValue(p, aiModeForPkg);
+                        const dispVal = p.onTradeBlock ? Math.max(1, Math.round(rawVal * 0.85)) : rawVal;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => toggleAiPkg(p)}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 flex items-center gap-1"
+                          >
+                            [{p.position}] {p.name} ({p.onTradeBlock ? `${rawVal}→${dispVal}` : dispVal}) ×
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                   {pkgTeam && (
@@ -1319,8 +1323,11 @@ export const MarketTab: React.FC<Props> = ({
               <section className="space-y-1.5">
                 {targetPlayers.slice(0, 25).map((aiP) => {
                   const aiOwner = teamById.get(aiP.teamId ?? '');
-                  const aiVal = calcTradeValue(aiP, aiOwner?.aiMode ?? 'balanced');
+                  const aiRawVal = calcTradeValue(aiP, aiOwner?.aiMode ?? 'balanced');
+                  const aiVal = aiP.onTradeBlock ? Math.max(1, Math.round(aiRawVal * 0.85)) : aiRawVal;
                   const untouchableReason = getTradeUntouchableReason(aiP, aiOwner, state.players);
+                  const isExpiring = aiP.contractYears <= 1;
+                  const isUnhappy = Boolean(aiP.tradeRequested || aiP.morale < 52);
                   const inPkg = pkgAiIds.includes(aiP.id);
                   const pkgFull = !inPkg && pkgAiTeamId === aiP.teamId && pkgAiIds.length >= 3;
                   return (
@@ -1334,13 +1341,17 @@ export const MarketTab: React.FC<Props> = ({
                         <div className="font-bold truncate">
                           <span className="text-[10px] text-sky-300 mr-1">{aiOwner?.branding.shortName}</span>
                           [{aiP.position}] {aiP.name} ({aiP.age}세)
-                          {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
+                          {aiP.onTradeBlock && <span className="ml-1 text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록 -15%</span>}
+                          {aiP.onTradeBlock && isExpiring && <span className="ml-1 text-[9px] px-1 rounded bg-slate-800 text-slate-300">계약1년</span>}
+                          {aiP.onTradeBlock && isUnhappy && <span className="ml-1 text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">불만</span>}
                           {untouchableReason && (
                             <span className="ml-1 text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">🔒 핵심</span>
                           )}
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          OVR {aiP.overall} · {aiP.salary}억 · 가치 <b className="text-amber-300">{aiVal}</b>
+                          OVR {aiP.overall} · {aiP.salary}억 · 가치{' '}
+                          <b className={aiP.onTradeBlock ? 'text-emerald-300' : 'text-amber-300'}>{aiVal}</b>
+                          {aiP.onTradeBlock && <span className="text-slate-500 line-through ml-0.5">{aiRawVal}</span>}
                           {untouchableReason && <span className="text-rose-300"> · {untouchableReason}</span>}
                         </div>
                         {renderScoutBrief(aiP)}

@@ -22,6 +22,7 @@ interface Props {
   onRetirePlayer?: (playerId: string) => void;
   onToggleForcedStarter?: (playerId: string) => void;
   onEmergencyRehab?: (playerId: string) => void;
+  onGoTrade?: (playerId: string) => void;
 }
 
 export const PlayerModal: React.FC<Props> = ({
@@ -42,6 +43,7 @@ export const PlayerModal: React.FC<Props> = ({
   onRetirePlayer,
   onToggleForcedStarter,
   onEmergencyRehab,
+  onGoTrade,
 }) => {
   const grades = formatPersonalityGrade(player);
   const isLocal = Boolean(userRegionId && isSameProvince(player, userRegionId));
@@ -471,6 +473,19 @@ export const PlayerModal: React.FC<Props> = ({
             </div>
           )}
         </section>
+
+        {onGoTrade && player.teamId !== null && (
+          <button
+            onClick={() => {
+              onGoTrade(player.id);
+              onClose();
+            }}
+            className="w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border bg-emerald-500/20 border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/30 transition"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            {isUserPlayer ? '이 선수로 트레이드 제안하기' : '이 선수 트레이드 영입 시도'}
+          </button>
+        )}
 
         {isUserPlayer && (
           <div className="space-y-2">

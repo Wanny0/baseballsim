@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
-import { calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince, sortCoachesByRole } from '../sim/engine';
+import { calcExtensionSalary, calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince, sortCoachesByRole } from '../sim/engine';
 import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { DepthChartCard } from './DepthChartCard';
@@ -29,6 +29,7 @@ interface Props {
   onBulkRetire: (playerIds: string[]) => void;
   onBulkRelease: (playerIds: string[]) => void;
   onEmergencyRehab?: (playerId: string) => void;
+  onGoTradePlayer?: (playerId: string) => void;
   onRefreshCoachPool: () => void;
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
 }
@@ -131,6 +132,7 @@ export const RosterTab: React.FC<Props> = ({
   onBulkRetire,
   onBulkRelease,
   onEmergencyRehab,
+  onGoTradePlayer,
   onRefreshCoachPool,
   onRespondRetiredCoach,
 }) => {
@@ -463,12 +465,18 @@ export const RosterTab: React.FC<Props> = ({
                 <button
                   disabled={selectedIds.length === 0}
                   onClick={() => {
-                    onBulkExtend(selectedIds);
-                    setSelectedIds([]);
+                    const selPs = myPlayers.filter((x) => selectedIds.includes(x.id));
+                    const totalSal = Math.round(selPs.reduce((sum, x) => sum + calcExtensionSalary(x), 0) * 10) / 10;
+                    if (window.confirm(`${selPs.length}명 계약을 일괄 연장할까요?\n예상 연봉 합계: 연 ${totalSal}억`)) {
+                      onBulkExtend(selectedIds);
+                      setSelectedIds([]);
+                    }
                   }}
                   className="py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-bold disabled:opacity-40"
                 >
-                  일괄 연장
+                  {selectedIds.length > 0
+                    ? `연장(연 ${Math.round(myPlayers.filter((x) => selectedIds.includes(x.id)).reduce((sum, x) => sum + calcExtensionSalary(x), 0) * 10) / 10}억)`
+                    : '일괄 연장'}
                 </button>
                 <button
                   disabled={selectedIds.length === 0}
@@ -612,7 +620,9 @@ export const RosterTab: React.FC<Props> = ({
                   onClick={() => onExtendContract(p.id)}
                   className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold"
                 >
-                  {p.isForeign ? '재계약(+1년)' : '연장(+2년)'}
+                  {p.isForeign
+                    ? `재계약(+1년 · 연${calcExtensionSalary(p)}억)`
+                    : `연장(+2년 · 연${calcExtensionSalary(p)}억)`}
                 </button>
                 <button
                   onClick={() => {
@@ -1076,6 +1086,7 @@ export const RosterTab: React.FC<Props> = ({
           onRetirePlayer={onRetirePlayer}
           onToggleForcedStarter={onToggleForcedStarter}
           onEmergencyRehab={onEmergencyRehab}
+          onGoTrade={onGoTradePlayer}
         />
       )}
     </div>

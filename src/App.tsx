@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
-import { calcSuggestedSalary, autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
+import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
 import {
   SPORTS_SCIENCE_COSTS,
   TRAVEL_UPGRADE_COSTS,
@@ -11,6 +11,7 @@ import {
   applyRivalTransferPenalty,
   applySpecialTraining,
   businessUpgradeCost,
+  calcExtensionSalary,
   calcShortTermTradePenalty,
   calcSigningBonus,
   checkManagerRequestFulfillment,
@@ -55,6 +56,11 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [toast, setToast] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
+  const [tradePreset, setTradePreset] = useState<{ playerId: string; nonce: number } | null>(null);
+  const handleGoTradeWithPlayer = (playerId: string) => {
+    setTradePreset({ playerId, nonce: Date.now() });
+    setTab('market');
+  };
 
   useEffect(() => {
     loadGameState().then((saved) => {
@@ -306,6 +312,7 @@ export default function App() {
                 playSound('deal');
                 commit(next, msg);
               }}
+              onGoTradePlayer={handleGoTradeWithPlayer}
               onEmergencyRehab={(playerId) => {
                 const next = structuredClone(state);
                 const res = applyEmergencyRehab(next, playerId);
@@ -749,12 +756,9 @@ export default function App() {
               }}
               onExtendContract={(playerId) => {
                 const next = structuredClone(state);
-                const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 const p = next.players.find((x) => x.id === playerId);
                 if (!p) return;
-                const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
-                const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
-                const newSal = Math.round(baseSal * loyalDisc * 10) / 10;
+                const newSal = calcExtensionSalary(p);
                 const addYears = p.isForeign ? 1 : 2;
                 p.salary = newSal;
                 p.contractYears += addYears;
@@ -768,9 +772,7 @@ export default function App() {
                 for (const id of playerIds) {
                   const p = next.players.find((x) => x.id === id);
                   if (!p) continue;
-                  const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
-                  const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
-                  p.salary = Math.round(baseSal * loyalDisc * 10) / 10;
+                  p.salary = calcExtensionSalary(p);
                   p.contractYears += p.isForeign ? 1 : 2;
                   p.morale = clamp(p.morale + 8, 15, 99);
                   cnt += 1;
@@ -811,6 +813,7 @@ export default function App() {
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
+              onGoTradePlayer={handleGoTradeWithPlayer}
               onRefreshCoachPool={() => {
                 const next = structuredClone(state);
                 const res = refreshCoachMarket(next);
@@ -830,6 +833,9 @@ export default function App() {
             <MarketTab
               state={state}
               userTeam={userTeam}
+              onGoTradePlayer={handleGoTradeWithPlayer}
+              tradePreset={tradePreset}
+              onClearTradePreset={() => setTradePreset(null)}
               onDraftPlayer={(playerId) => {
                 const next = structuredClone(state);
                 const p = next.draftPool.find((x) => x.id === playerId);
@@ -1014,12 +1020,13 @@ export default function App() {
                 playSound('deal');
                 commit(next, `트레이드 성사: ${aiP.name} 합류!${stPenalty > 0 ? ` (위약금 -${stPenalty}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
-              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds, cashOffer = 0) => {
+              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds, cashOffer = 0, aiCashOffer = 0) => {
                 const safeCash = Math.max(0, Math.round(cashOffer));
+                const safeAiCash = Math.max(0, Math.round(aiCashOffer));
                 if (
                   (myPlayerIds.length < 1 && safeCash <= 0) ||
                   myPlayerIds.length > 3 ||
-                  aiPlayerIds.length < 1 ||
+                  (aiPlayerIds.length < 1 && safeAiCash <= 0) ||
                   aiPlayerIds.length > 3
                 ) {
                   return;
@@ -1039,9 +1046,18 @@ export default function App() {
                   setToast(`보유 자금이 부족합니다. (필요 ${safeCash}억)`);
                   return;
                 }
+                if (safeAiCash > 0 && aTeam.finances.cash < safeAiCash) {
+                  playSound('alert');
+                  setToast(`상대 구단의 자금이 부족합니다. (필요 ${safeAiCash}억)`);
+                  return;
+                }
                 if (safeCash > 0) {
                   uTeam.finances.cash = Math.round((uTeam.finances.cash - safeCash) * 10) / 10;
                   aTeam.finances.cash = Math.round((aTeam.finances.cash + safeCash) * 10) / 10;
+                }
+                if (safeAiCash > 0) {
+                  aTeam.finances.cash = Math.round((aTeam.finances.cash - safeAiCash) * 10) / 10;
+                  uTeam.finances.cash = Math.round((uTeam.finances.cash + safeAiCash) * 10) / 10;
                 }
                 let stPenaltySum = 0;
                 const myIdSet = new Set(myPlayerIds);
@@ -1086,18 +1102,24 @@ export default function App() {
                   if (checkManagerRequestFulfillment(next, p)) fulfilled = true;
                 }
                 const cashTag = safeCash > 0 ? ` + 현금 ${safeCash}억` : '';
+                const aiCashTag = safeAiCash > 0 ? ` + 현금 ${safeAiCash}억` : '';
                 const outStr = myPs.length > 0 ? `${myPs.map((p) => p.name).join('·')}${cashTag}` : `현금 ${safeCash}억`;
-                const inStr = aiPs.map((p) => p.name).join('·');
+                const inStr = aiPs.length > 0 ? `${aiPs.map((p) => p.name).join('·')}${aiCashTag}` : `현금 ${safeAiCash}억`;
+                const isCashSale = aiPs.length === 0 && safeAiCash > 0;
                 next.notifications.unshift({
                   id: uid('n'),
                   day: next.day,
-                  text: `패키지 트레이드 (${myPs.length}:${aiPs.length}${safeCash > 0 ? `, +${safeCash}억` : ''}): ${outStr} ↔ ${inStr}`,
+                  text: isCashSale
+                    ? `현금 매각: ${outStr} → ${aTeam.branding.shortName} (+${safeAiCash}억)`
+                    : `패키지 트레이드 (${myPs.length}:${aiPs.length}): ${outStr} ↔ ${inStr}`,
                   type: 'good',
                 });
                 playSound('deal');
                 commit(
                   next,
-                  `트레이드(${myPs.length}:${aiPs.length}${safeCash > 0 ? ` + ${safeCash}억` : ''}) 성사: ${inStr} 합류!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
+                  isCashSale
+                    ? `현금 매각 성사: ${outStr} → +${safeAiCash}억 수령!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`
+                    : `트레이드(${myPs.length}:${aiPs.length}) 성사: ${inStr} 합류!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
                 );
               }}
               onToggleTradeBlock={(playerId) => {
@@ -1170,6 +1192,7 @@ export default function App() {
           {tab === 'records' && (
             <RecordsTab
               state={state}
+              onGoTradePlayer={handleGoTradeWithPlayer}
               onClaimAchievement={(achId) => {
                 const next = structuredClone(state);
                 const res = claimAchievementReward(next, achId);

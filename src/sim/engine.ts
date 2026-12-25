@@ -2159,7 +2159,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   // Keep player pool healthy and cap free agents to avoid bloat (strictly deduplicated)
   state.players = postedIds.size > 0 ? survivors.filter((p) => !postedIds.has(p.id)) : survivors;
 
-  // Merge returning posted players into overseas returnees
+  // Posted players return directly to their original club (10% hometown discount); general returnees get origin teamId
   const returningPosted: Player[] = [];
   const stillAbroad: NonNullable<GameState['postedPlayers']> = [];
   for (const entry of state.postedPlayers ?? []) {
@@ -2171,24 +2171,34 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       rp.loyaltyTeamId = entry.originTeamId;
       rp.faPrevTeamId = null;
       rp.faGrade = 'C';
-      rp.teamId = null;
       rp.isForeign = false;
-      rp.teamTenureYears = 0;
-      rp.contractYears = 0;
-      rp.salary = calcSuggestedSalary(rp.overall, rp.age, false);
       rp.stats = emptyStats();
-      returningPosted.push(rp);
-      const originName = state.teams.find((t) => t.id === entry.originTeamId)?.branding.shortName ?? '';
-      const msg = `[포스팅 출신 복귀] ${entry.targetLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) KBO 복귀! 친정: ${originName}`;
-      state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
-      pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+      rp.salary = Math.round(calcSuggestedSalary(rp.overall, rp.age, false) * 0.9 * 10) / 10;
+      const originTeam = state.teams.find((t) => t.id === entry.originTeamId);
+      if (originTeam) {
+        const firstCount = state.players.filter((x) => x.teamId === originTeam.id && x.rosterLevel === 1).length;
+        rp.teamId = originTeam.id;
+        rp.contractYears = 2;
+        rp.rosterLevel = firstCount < 28 ? 1 : 2;
+        state.players = state.players.filter((x) => x.id !== rp.id);
+        state.players.push(rp);
+        autoSetLineupAndRotation(originTeam, state.players);
+        const msg = `[포스팅 친정 복귀] ${entry.targetLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) 원소속 ${originTeam.branding.shortName} 복귀! (연봉 ${rp.salary}억 · 친정 10%↓)`;
+        state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+        pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+      } else {
+        rp.teamId = null;
+        rp.teamTenureYears = 0;
+        rp.contractYears = 0;
+        returningPosted.push(rp);
+      }
     } else {
       stillAbroad.push(entry);
     }
   }
   state.postedPlayers = stillAbroad;
 
-  const returnees = [...returningPosted, ...generateOverseasReturnees()];
+  const returnees = [...returningPosted, ...generateOverseasReturnees(undefined, state.teams.map((t) => t.id))];
   for (const r of returnees) {
     if (r.postedFromTeamId) continue;
     const msg = `[해외파 리턴] ${r.overseasReturn} 출신 ${r.name}(${r.position}, OVR ${r.overall}) KBO 복귀 선언! FA 시장 합류`;
@@ -2945,9 +2955,12 @@ export function evaluateTradePackage(
   aiTeam: Team | undefined,
   cashOffer: number,
   allPlayers: Player[],
+  aiCashOffer = 0,
 ): {
   myPlayerVal: number;
   cashBonus: number;
+  aiCashVal: number;
+  maxAiCash: number;
   totalMyVal: number;
   aiReqVal: number;
   ratio: number;
@@ -2985,7 +2998,10 @@ export function evaluateTradePackage(
   const aiVals = aiPlayers.map((p) => calcTradeValue(p, aiMode));
   const aiTopVal = Math.max(0, ...aiVals);
   const aiBaseSum = aiVals.reduce((a, b) => a + b, 0);
-  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.05 : 0.96));
+  const maxAiCash = Math.min(80, Math.floor(Math.max(0, (aiTeam?.finances.cash ?? 0) - 10)));
+  const clampedAiCash = Math.max(0, Math.round(aiCashOffer));
+  const aiCashVal = Math.round(clampedAiCash * 0.75);
+  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.05 : 0.96)) + aiCashVal;
 
   const rawCashBonus = Math.round(Math.max(0, cashOffer) * 0.55);
   const maxCashShare = (aiTeam?.finances.cash ?? 50) < 30 ? 0.5 : 0.35;
@@ -2998,6 +3014,10 @@ export function evaluateTradePackage(
   let rejectReason: string | null = null;
   if (untouchableMsg) {
     rejectReason = untouchableMsg;
+  } else if (clampedAiCash > maxAiCash) {
+    rejectReason = '상대 구단의 가용 현금이 부족합니다.';
+  } else if (aiPlayers.length === 0 && clampedAiCash > 0 && myTopVal < 15 && clampedAiCash > 5) {
+    rejectReason = '상대 구단이 해당 선수에게 현금을 지불할 의사가 없습니다.';
   } else if (aiTopVal >= 70 && myPlayers.length === 0) {
     rejectReason = '현금만으로는 주전급 선수를 영입할 수 없습니다.';
   } else if (aiTopVal >= 75 && myTopVal < aiTopVal * 0.55 && !hasRebuildProspect) {
@@ -3010,12 +3030,14 @@ export function evaluateTradePackage(
   const accepted =
     !rejectReason &&
     (myPlayers.length >= 1 || cashOffer > 0) &&
-    aiPlayers.length >= 1 &&
+    (aiPlayers.length >= 1 || clampedAiCash > 0) &&
     Boolean(aiTeam);
 
   return {
     myPlayerVal,
     cashBonus,
+    aiCashVal,
+    maxAiCash,
     totalMyVal,
     aiReqVal,
     ratio,
@@ -3077,6 +3099,12 @@ export function upgradeFacilityCost(kind: 'stadium' | 'dome' | 'amenities' | 'tr
 
 export const TRAVEL_UPGRADE_COSTS = [35, 140]; // Lv.0->1 리무진 버스 35억, Lv.1->2 구단 전용기 140억
 export const SPORTS_SCIENCE_COSTS = [45, 95, 160]; // 바이오메카닉스·안티에이징 센터 Lv.0->3
+
+export function calcExtensionSalary(p: Player): number {
+  const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
+  const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
+  return Math.round(baseSal * loyalDisc * 10) / 10;
+}
 
 export function calcSigningBonus(salary: number, contractYears: number, isForeign: boolean): number {
   if (isForeign) {

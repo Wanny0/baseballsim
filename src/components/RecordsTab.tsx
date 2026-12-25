@@ -9,9 +9,10 @@ import { LeagueRankings } from './LeagueRankings';
 interface Props {
   state: GameState;
   onClaimAchievement?: (id: string) => void;
+  onGoTradePlayer?: (playerId: string) => void;
 }
 
-export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement }) => {
+export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTradePlayer }) => {
   const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'rank' | 'history'>('standings');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [teamSub, setTeamSub] = useState<'power' | 'stats'>('power');
@@ -680,6 +681,7 @@ export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement }) => {
           teamName={teamById.get(modalPlayer.teamId ?? '')?.branding.fullName ?? 'FA'}
           primaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.primaryColor}
           secondaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.secondaryColor}
+          onGoTrade={onGoTradePlayer}
           onClose={() => setSelectedPlayerId(null)}
         />
       )}

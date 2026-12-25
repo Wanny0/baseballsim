@@ -18,6 +18,7 @@ import {
 import {
   AI_TEAM_PRESETS,
   ASIAN_NAMES,
+  ASIAN_NAME_PARTS,
   ASIAN_NATIONALITIES,
   FOREIGN_FIRST_NAMES,
   FOREIGN_LAST_NAMES,
@@ -128,6 +129,22 @@ export function randomForeignName(): string {
   return `${pick(FOREIGN_FIRST_NAMES)} ${pick(FOREIGN_LAST_NAMES)}`;
 }
 
+export function randomAsianName(nat: (typeof ASIAN_NATIONALITIES)[number]): string {
+  const parts = ASIAN_NAME_PARTS[nat];
+  if (!parts) return pick(ASIAN_NAMES[nat]);
+  if (nat === '대만') return `${pick(parts.last)}${pick(parts.first)}`;
+  if (nat === '호주') return `${pick(parts.first)} ${pick(parts.last)}`;
+  return `${pick(parts.last)} ${pick(parts.first)}`;
+}
+
+const recentUsedNames = new Set<string>();
+function rememberName(name: string): void {
+  if (recentUsedNames.size > 1500) {
+    recentUsedNames.clear();
+  }
+  recentUsedNames.add(name);
+}
+
 export function generatePlayer(opts: {
   teamId: string | null;
   position: Position;
@@ -138,6 +155,7 @@ export function generatePlayer(opts: {
   isAsianQuota?: boolean;
   rosterLevel?: 1 | 2;
   salary?: number;
+  usedNames?: Set<string>;
 }): Player {
   const isPitcher = opts.position === 'SP' || opts.position === 'RP';
   const isAsianQuota = Boolean(opts.isAsianQuota);
@@ -147,7 +165,16 @@ export function generatePlayer(opts: {
   const targetStd = opts.stdOvr ?? 7.5;
   const baseAbility = clamp(gaussian(targetMean, targetStd), 34, 88);
   const asianNat = isAsianQuota ? pick(ASIAN_NATIONALITIES) : null;
-  const playerName = isAsianQuota && asianNat ? pick(ASIAN_NAMES[asianNat]) : isForeign ? randomForeignName() : randomKoreanName();
+  const pickOneName = () =>
+    isAsianQuota && asianNat ? randomAsianName(asianNat) : isForeign ? randomForeignName() : randomKoreanName();
+  let playerName = pickOneName();
+  for (let tries = 0; tries < 30; tries += 1) {
+    const taken = recentUsedNames.has(playerName) || Boolean(opts.usedNames?.has(playerName));
+    if (!taken) break;
+    playerName = pickOneName();
+  }
+  rememberName(playerName);
+  opts.usedNames?.add(playerName);
 
   const player: Player = {
     id: uid('p'),
@@ -512,7 +539,7 @@ export function generateForeignPool(): Player[] {
   return pool.sort((a, b) => b.overall - a.overall);
 }
 
-export function generateOverseasReturnees(count = randInt(2, 3)): Player[] {
+export function generateOverseasReturnees(count = randInt(2, 3), teamIds?: string[]): Player[] {
   const positions: Position[] = ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   const list: Player[] = [];
   for (let i = 0; i < count; i++) {
@@ -541,7 +568,7 @@ export function generateOverseasReturnees(count = randInt(2, 3)): Player[] {
     p.isForeign = false;
     p.isAsianQuota = false;
     p.teamId = null;
-    p.loyaltyTeamId = null;
+    p.loyaltyTeamId = teamIds && teamIds.length > 0 ? pick(teamIds) : null;
     p.contractYears = 3;
     p.hometownRegionId = reg.id;
     p.hometownProvince = reg.province;
@@ -956,6 +983,7 @@ export function createNewGame(config: {
   jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan';
   startTier: 1 | 2;
 }): GameState {
+  recentUsedNames.clear();
   const userRegion = REGIONS.find((r) => r.id === config.regionId) ?? REGIONS[0];
   const namingBase: NamingSponsor =
     config.startTier === 1
@@ -1154,7 +1182,7 @@ export function createNewGame(config: {
     draftPool: [],
     draftRound: 1,
     draftPicksMade: 0,
-    faPool: generateOverseasReturnees(2),
+    faPool: generateOverseasReturnees(2, teams.map((t) => t.id)),
     foreignPool: generateForeignPool(),
     coachPool: generateCoachPool(),
     offers,

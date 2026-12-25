@@ -21,6 +21,7 @@ interface Props {
   onRetireNumber: (candId: string, customNumber?: number) => void;
   onDismissHof: (candId: string) => void;
   onResolveFaComp: (offerId: string, pickedPlayerId: string | null) => void;
+  onGoTradePlayer?: (playerId: string) => void;
   onEmergencyRehab?: (playerId: string) => void;
 }
 
@@ -39,6 +40,7 @@ export const HomeTab: React.FC<Props> = ({
   onRetireNumber,
   onDismissHof,
   onResolveFaComp,
+  onGoTradePlayer,
   onEmergencyRehab,
 }) => {
   const standings = getStandings(state.teams);
@@ -914,6 +916,7 @@ export const HomeTab: React.FC<Props> = ({
           isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
           teamCash={userTeam.finances.cash}
           onEmergencyRehab={onEmergencyRehab}
+          onGoTrade={onGoTradePlayer}
           onClose={() => setInspectPlayer(null)}
         />
       )}

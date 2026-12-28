@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { BatterPosition, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
 import {
+  SPECIAL_TRAINING_POS_COST,
+  SPECIAL_TRAINING_STAT_COST,
   SPORTS_SCIENCE_COSTS,
+  SPRING_CAMP_COSTS,
   TRAVEL_UPGRADE_COSTS,
   businessUpgradeCost,
   getEmergencyRehabCost,
@@ -10,7 +13,7 @@ import {
   upgradeFacilityCost,
 } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
-import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock } from 'lucide-react';
+import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
 import { StadiumVisualCard } from './StadiumVisualCard';
 
@@ -34,6 +37,7 @@ interface Props {
   onExportJson: () => void;
   onImportJson: (file: File) => void;
   onResetGame: () => void;
+  onOpenSaveSlots?: () => void;
 }
 
 const slotLabels: Record<SubSponsorDeal['slot'], string> = {
@@ -75,6 +79,7 @@ export const ManageTab: React.FC<Props> = ({
   onExportJson,
   onImportJson,
   onResetGame,
+  onOpenSaveSlots,
 }) => {
   const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
   const [selectedParkFactor, setSelectedParkFactor] = useState<'balanced' | 'hitter' | 'pitcher'>(
@@ -361,9 +366,9 @@ export const ManageTab: React.FC<Props> = ({
             </p>
             <div className="grid grid-cols-3 gap-1.5">
               {[
-                { tier: 'domestic' as const, label: '국내 캠프', cost: 0, desc: '컨디션+3 · 사기+2' },
-                { tier: 'okinawa' as const, label: '오키나와', cost: 25, desc: '유망주+1~2 · 부상-10%' },
-                { tier: 'arizona' as const, label: '애리조나', cost: 60, desc: '유망주+2~3 · 부상-20%' },
+                { tier: 'domestic' as const, label: '국내 캠프', cost: SPRING_CAMP_COSTS.domestic, desc: '컨디션+3 · 사기+2' },
+                { tier: 'okinawa' as const, label: '오키나와', cost: SPRING_CAMP_COSTS.okinawa, desc: '유망주+1~2 · 부상-10%' },
+                { tier: 'arizona' as const, label: '애리조나', cost: SPRING_CAMP_COSTS.arizona, desc: '유망주+2~3 · 부상-20%' },
               ].map((camp) => {
                 const canRun =
                   userTeam.springCampYear !== state.year &&
@@ -430,7 +435,7 @@ export const ManageTab: React.FC<Props> = ({
                   : posOpts.includes(trainTarget as BatterPosition)
                   ? trainTarget
                   : posOpts[0] ?? '';
-              const cost = effMode === 'stat' ? 35 : 40;
+              const cost = effMode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
               const alreadyTrained = chosenPlayer?.specialTrainedYear === state.year;
               const canTrain =
                 Boolean(chosenPlayer) &&
@@ -466,7 +471,7 @@ export const ManageTab: React.FC<Props> = ({
                         effMode === 'stat' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'
                       }`}
                     >
-                      능력치 특훈 (+3~5 · 35억)
+                      능력치 특훈 (+3~5 · {SPECIAL_TRAINING_STAT_COST}억)
                     </button>
                     <button
                       type="button"
@@ -479,7 +484,7 @@ export const ManageTab: React.FC<Props> = ({
                         effMode === 'position' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'
                       }`}
                     >
-                      부포지션 습득 (40억)
+                      부포지션 습득 ({SPECIAL_TRAINING_POS_COST}억)
                     </button>
                   </div>
                   <div className="flex gap-1 flex-wrap">
@@ -1057,7 +1062,17 @@ export const ManageTab: React.FC<Props> = ({
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <h3 className="text-xs font-bold text-slate-300">세이브 백업 / 관리</h3>
-            <p className="text-[11px] text-slate-400">브라우저 캐시 초기화에 대비해 JSON 파일로 백업할 수 있습니다.</p>
+            <p className="text-[11px] text-slate-400">
+              구단별 3슬롯으로 30일간 자동 보관·월간 백업되며, 브라우저 캐시 초기화에 대비해 JSON 파일로도 백업할 수 있습니다.
+            </p>
+            {onOpenSaveSlots && (
+              <button
+                onClick={onOpenSaveSlots}
+                className="w-full py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5"
+              >
+                <Save className="w-3.5 h-3.5" /> 세이브 슬롯 관리 (3슬롯 · 월간 백업)
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={onExportJson}

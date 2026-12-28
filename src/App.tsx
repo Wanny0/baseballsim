@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
 import {
@@ -37,18 +37,39 @@ import {
 } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
-import { clearGameState, exportGameJson, importGameJson, loadGameState, saveGameState } from './storage/db';
+import {
+  SaveSlotId,
+  SaveSlotSummary,
+  deleteSlot,
+  exportGameJson,
+  importGameJson,
+  listSaveSlots,
+  loadActiveSlot,
+  loadSlotState,
+  requestPersistentStorage,
+  restoreSlotAutoBackup,
+  saveSlotState,
+  setActiveSlotId,
+} from './storage/db';
 import { KoreaMapFounding } from './components/KoreaMapFounding';
 import { HomeTab } from './components/HomeTab';
 import { ManageTab } from './components/ManageTab';
 import { RosterTab } from './components/RosterTab';
 import { MarketTab } from './components/MarketTab';
 import { RecordsTab } from './components/RecordsTab';
-import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX } from 'lucide-react';
+import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen } from 'lucide-react';
 import { OptionsModal } from './components/OptionsModal';
+import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { playSound, setSoundConfig } from './audio/sound';
+import { initBackNavigation } from './utils/backNav';
 
 type Tab = 'home' | 'manage' | 'roster' | 'market' | 'records';
+
+const slotBadgeLabel = (slotId: SaveSlotId): string => {
+  if (slotId === 'slot_1') return 'S1';
+  if (slotId === 'slot_2') return 'S2';
+  return 'S3';
+};
 
 export default function App() {
   const [state, setState] = useState<GameState | null>(null);
@@ -56,14 +77,58 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [toast, setToast] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
+  const [showSaveSlots, setShowSaveSlots] = useState(false);
+  const [activeSlotId, setActiveSlotIdState] = useState<SaveSlotId>('slot_1');
+  const [slots, setSlots] = useState<Array<{ slotId: SaveSlotId; summary: SaveSlotSummary | null }>>([
+    { slotId: 'slot_1', summary: null },
+    { slotId: 'slot_2', summary: null },
+    { slotId: 'slot_3', summary: null },
+  ]);
+  const [creatingInSlot, setCreatingInSlot] = useState<SaveSlotId | null>(null);
   const [tradePreset, setTradePreset] = useState<{ playerId: string; nonce: number } | null>(null);
+
+  const tabHistoryRef = useRef<Tab[]>([]);
+  const lastBackPressRef = useRef<number>(0);
+  const previousStateRef = useRef<GameState | null>(null);
+
+  // Refs so the single global popstate listener always sees latest state
+  const stateRef = useRef<GameState | null>(null);
+  const tabRef = useRef<Tab>('home');
+  const creatingInSlotRef = useRef<SaveSlotId | null>(null);
+  const showSaveSlotsRef = useRef(false);
+  stateRef.current = state;
+  tabRef.current = tab;
+  creatingInSlotRef.current = creatingInSlot;
+  showSaveSlotsRef.current = showSaveSlots;
+
+  const showToast = useCallback((msg: string, durationMs = 2400) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), durationMs);
+  }, []);
+
+  const refreshSlots = useCallback(async () => {
+    const list = await listSaveSlots();
+    setSlots(list);
+  }, []);
+
+  const navigateTab = useCallback((nextTab: Tab) => {
+    setTab((cur) => {
+      if (cur !== nextTab) {
+        tabHistoryRef.current = [...tabHistoryRef.current.slice(-19), cur];
+      }
+      return nextTab;
+    });
+  }, []);
+
   const handleGoTradeWithPlayer = (playerId: string) => {
     setTradePreset({ playerId, nonce: Date.now() });
-    setTab('market');
+    navigateTab('market');
   };
 
   useEffect(() => {
-    loadGameState().then((saved) => {
+    void requestPersistentStorage();
+    loadActiveSlot().then(async ({ slotId, state: saved }) => {
+      setActiveSlotIdState(slotId);
       if (saved) {
         const cleaned = sanitizeGameState(saved);
         setSoundConfig({
@@ -72,18 +137,149 @@ export default function App() {
         });
         setState(cleaned);
       }
+      await refreshSlots();
       setLoading(false);
     });
-  }, []);
+  }, [refreshSlots]);
 
-  const commit = (next: GameState, msg?: string) => {
+  useEffect(() => {
+    return initBackNavigation(() => {
+      if (creatingInSlotRef.current && previousStateRef.current) {
+        setState(previousStateRef.current);
+        previousStateRef.current = null;
+        setCreatingInSlot(null);
+        return true;
+      }
+      const curState = stateRef.current;
+      if (!curState) {
+        return false;
+      }
+      if (curState.fired) {
+        if (!showSaveSlotsRef.current) {
+          setShowSaveSlots(true);
+          return true;
+        }
+        return false;
+      }
+      if (tabHistoryRef.current.length > 0) {
+        const prev = tabHistoryRef.current.pop()!;
+        setTab(prev);
+        return true;
+      }
+      if (tabRef.current !== 'home') {
+        setTab('home');
+        return true;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2200) {
+        return false;
+      }
+      lastBackPressRef.current = now;
+      showToast('한 번 더 뒤로가기를 누르면 종료됩니다.', 2200);
+      return true;
+    });
+  }, [showToast]);
+
+  const commit = (next: GameState, msg?: string, opts?: { slotId?: SaveSlotId; forceSave?: boolean; forceBackup?: boolean }) => {
     const cloned: GameState = { ...next };
+    const targetSlot = opts?.slotId ?? activeSlotId;
     setState(cloned);
-    void saveGameState(cloned);
-    if (msg) {
-      setToast(msg);
-      window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2400);
+    if (opts?.forceSave || cloned.options?.autoSaveEnabled !== false) {
+      void saveSlotState(targetSlot, cloned, { forceBackup: opts?.forceBackup }).then(() => refreshSlots());
     }
+    if (msg) {
+      showToast(msg);
+    }
+  };
+
+  const handleSelectSlot = async (slotId: SaveSlotId) => {
+    const saved = await loadSlotState(slotId);
+    if (!saved) {
+      showToast('해당 슬롯에 저장된 데이터가 없습니다.');
+      await refreshSlots();
+      return;
+    }
+    const cleaned = sanitizeGameState(saved);
+    setSoundConfig({
+      enabled: cleaned.options?.soundEnabled ?? true,
+      volume: cleaned.options?.soundVolume ?? 0.65,
+    });
+    await setActiveSlotId(slotId);
+    setActiveSlotIdState(slotId);
+    setState(cleaned);
+    previousStateRef.current = null;
+    setCreatingInSlot(null);
+    tabHistoryRef.current = [];
+    setTab('home');
+    setShowSaveSlots(false);
+    await refreshSlots();
+    showToast(`슬롯 ${slotId === 'slot_1' ? 1 : slotId === 'slot_2' ? 2 : 3} 구단을 불러왔습니다.`);
+  };
+
+  const handleSaveCurrentToSlot = async (slotId: SaveSlotId) => {
+    if (!state) return;
+    await saveSlotState(slotId, state, { forceBackup: true });
+    await refreshSlots();
+    const num = slotId === 'slot_1' ? 1 : slotId === 'slot_2' ? 2 : 3;
+    showToast(`슬롯 ${num}에 저장 및 월간 백업 갱신 완료!`);
+  };
+
+  const handleNewClubInSlot = (slotId: SaveSlotId) => {
+    previousStateRef.current = state;
+    setCreatingInSlot(slotId);
+    setShowSaveSlots(false);
+    setState(null);
+  };
+
+  const handleRestoreBackup = async (slotId: SaveSlotId) => {
+    const restored = await restoreSlotAutoBackup(slotId);
+    if (!restored) {
+      showToast('복구할 월간 백업이 없습니다.');
+      return;
+    }
+    const cleaned = sanitizeGameState(restored);
+    setSoundConfig({
+      enabled: cleaned.options?.soundEnabled ?? true,
+      volume: cleaned.options?.soundVolume ?? 0.65,
+    });
+    await setActiveSlotId(slotId);
+    setActiveSlotIdState(slotId);
+    setState(cleaned);
+    previousStateRef.current = null;
+    setCreatingInSlot(null);
+    tabHistoryRef.current = [];
+    setTab('home');
+    setShowSaveSlots(false);
+    await refreshSlots();
+    showToast('월간 자동 백업 시점으로 복구되었습니다!');
+  };
+
+  const handleDeleteSlot = async (slotId: SaveSlotId) => {
+    await deleteSlot(slotId);
+    const updated = await listSaveSlots();
+    setSlots(updated);
+    if (slotId === activeSlotId) {
+      const nextOccupied = updated.find((s) => s.summary !== null);
+      if (nextOccupied) {
+        await handleSelectSlot(nextOccupied.slotId);
+      } else {
+        setState(null);
+        setShowSaveSlots(false);
+      }
+    }
+    showToast(`슬롯 ${slotId === 'slot_1' ? 1 : slotId === 'slot_2' ? 2 : 3} 세이브를 삭제했습니다.`);
+  };
+
+  const handleToggleAutoSave = (enabled: boolean) => {
+    if (!state) return;
+    const curOpts = state.options ?? { allowManualLineup: false, regionalFirstPick: true, cannotBeFired: false };
+    const next = structuredClone(state);
+    next.options = { ...curOpts, autoSaveEnabled: enabled };
+    commit(
+      next,
+      enabled ? '자동 저장 ON (30일 보관 · 월간 백업)' : '자동 저장 OFF (수동 저장만 적용)',
+      { forceSave: true },
+    );
   };
 
   if (loading) {
@@ -95,40 +291,106 @@ export default function App() {
   }
 
   if (!state) {
+    const targetSlot = creatingInSlot ?? activeSlotId;
     return (
-      <KoreaMapFounding
-        onCreate={(config) => {
-          const fresh = createNewGame(config);
-          commit(fresh, '신생 구단 창단 완료!');
-        }}
-      />
+      <>
+        <KoreaMapFounding
+          targetSlotId={targetSlot}
+          savedSlots={slots}
+          onLoadSlot={(slotId) => void handleSelectSlot(slotId)}
+          onCancel={
+            creatingInSlot && previousStateRef.current
+              ? () => {
+                  setState(previousStateRef.current);
+                  previousStateRef.current = null;
+                  setCreatingInSlot(null);
+                }
+              : undefined
+          }
+          onCreate={async (config) => {
+            const fresh = createNewGame(config);
+            await setActiveSlotId(targetSlot);
+            setActiveSlotIdState(targetSlot);
+            previousStateRef.current = null;
+            setCreatingInSlot(null);
+            tabHistoryRef.current = [];
+            setTab('home');
+            commit(fresh, `슬롯 ${targetSlot === 'slot_1' ? 1 : targetSlot === 'slot_2' ? 2 : 3}에 신생 구단 창단 완료!`, {
+              slotId: targetSlot,
+              forceSave: true,
+              forceBackup: true,
+            });
+          }}
+        />
+        {toast && (
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-100 text-slate-950 font-bold text-xs shadow-xl">
+            {toast}
+          </div>
+        )}
+      </>
     );
   }
 
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
 
   if (state.fired) {
+    const activeSummary = slots.find((s) => s.slotId === activeSlotId)?.summary;
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
         <div className="max-w-sm w-full bg-slate-900 border border-rose-500/40 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
           <div className="text-4xl">📋</div>
-          <h1 className="text-xl font-black text-rose-400">단장 해임 (자본잠식)</h1>
-          <p className="text-xs text-slate-300 leading-relaxed">{state.firedReason ?? '재정 악화로 이사회가 단장을 해임했습니다.'}</p>
+          <h1 className="text-xl font-black text-rose-400">단장 해임</h1>
+          <p className="text-xs text-slate-300 leading-relaxed">{state.firedReason ?? '재정 악화 또는 성적 부진으로 이사회가 단장을 해임했습니다.'}</p>
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
             <div>운영 시즌: <b>{state.archives.length}시즌</b></div>
             <div>통산 우승: <b className="text-amber-300">{userTeam.championships}회</b></div>
             <div>최종 자금: <b className="text-rose-400">{userTeam.finances.cash.toFixed(1)}억</b></div>
           </div>
-          <button
-            onClick={async () => {
-              await clearGameState();
-              setState(null);
-            }}
-            className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
-          >
-            새 구단 창단 (다시 시작)
-          </button>
+          <div className="space-y-2">
+            {activeSummary?.hasAutoBackup && (
+              <button
+                onClick={() => void handleRestoreBackup(activeSlotId)}
+                className="w-full py-2.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                월간 백업으로 복구 ({activeSummary.autoBackupLabel})
+              </button>
+            )}
+            <button
+              onClick={() => setShowSaveSlots(true)}
+              className="w-full py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5"
+            >
+              <FolderOpen className="w-3.5 h-3.5" /> 세이브 슬롯 관리 (다른 구단 불러오기)
+            </button>
+            <button
+              onClick={async () => {
+                await deleteSlot(activeSlotId);
+                await refreshSlots();
+                previousStateRef.current = null;
+                setCreatingInSlot(activeSlotId);
+                setState(null);
+              }}
+              className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+            >
+              이 슬롯에서 새 구단 창단
+            </button>
+          </div>
         </div>
+        {showSaveSlots && (
+          <SaveSlotsModal
+            activeSlotId={activeSlotId}
+            slots={slots}
+            hasActiveGame={false}
+            autoSaveEnabled={state.options?.autoSaveEnabled !== false}
+            onToggleAutoSave={handleToggleAutoSave}
+            onSelectSlot={(slotId) => void handleSelectSlot(slotId)}
+            onSaveCurrentToSlot={(slotId) => void handleSaveCurrentToSlot(slotId)}
+            onNewClubInSlot={handleNewClubInSlot}
+            onRestoreBackup={(slotId) => void handleRestoreBackup(slotId)}
+            onDeleteSlot={(slotId) => void handleDeleteSlot(slotId)}
+            onClose={() => setShowSaveSlots(false)}
+          />
+        )}
       </div>
     );
   }
@@ -186,6 +448,18 @@ export default function App() {
             <div className="text-[11px] font-semibold text-emerald-300">
               {state.year} · {userTeam.finances.cash.toFixed(0)}억
             </div>
+            <button
+              onClick={() => {
+                playSound('click');
+                setShowSaveSlots(true);
+              }}
+              aria-label="세이브 슬롯 관리"
+              title="세이브 슬롯 (3슬롯 · 월간 백업)"
+              className="px-1.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 hover:text-white flex items-center gap-1"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span className="text-[10px] font-black">{slotBadgeLabel(activeSlotId)}</span>
+            </button>
             <button
               onClick={() => {
                 const curOpts = state.options ?? { allowManualLineup: false, regionalFirstPick: true, cannotBeFired: false };
@@ -565,22 +839,29 @@ export default function App() {
               onExportJson={() => exportGameJson(state)}
               onImportJson={async (file) => {
                 try {
-                  const imported = await importGameJson(file);
+                  const imported = await importGameJson(file, activeSlotId);
                   const clean = sanitizeGameState(imported);
                   setSoundConfig({
                     enabled: clean.options?.soundEnabled ?? true,
                     volume: clean.options?.soundVolume ?? 0.65,
                   });
-                  commit(clean, '세이브 파일을 복원했습니다!');
+                  commit(clean, '세이브 파일을 현재 슬롯에 복원했습니다!', { forceSave: true, forceBackup: true });
                 } catch {
                   playSound('alert');
-                  setToast('올바른 JSON 파일이 아닙니다.');
+                  showToast('올바른 JSON 파일이 아닙니다.');
                 }
               }}
               onResetGame={async () => {
-                if (!window.confirm('현재 세이브를 삭제하고 새 구단을 창단할까요?')) return;
-                await clearGameState();
+                if (!window.confirm('현재 슬롯의 세이브를 삭제하고 새 구단을 창단할까요? (다른 슬롯은 유지됩니다)')) return;
+                await deleteSlot(activeSlotId);
+                await refreshSlots();
+                previousStateRef.current = null;
+                setCreatingInSlot(activeSlotId);
                 setState(null);
+              }}
+              onOpenSaveSlots={() => {
+                playSound('click');
+                setShowSaveSlots(true);
               }}
             />
           )}
@@ -1216,9 +1497,25 @@ export default function App() {
             onChange={(nextOpts) => {
               const next = structuredClone(state);
               next.options = nextOpts;
-              commit(next, '게임 옵션이 저장되었습니다.');
+              commit(next, '게임 옵션이 저장되었습니다.', { forceSave: true });
             }}
             onClose={() => setShowOptions(false)}
+          />
+        )}
+
+        {showSaveSlots && (
+          <SaveSlotsModal
+            activeSlotId={activeSlotId}
+            slots={slots}
+            hasActiveGame={true}
+            autoSaveEnabled={state.options?.autoSaveEnabled !== false}
+            onToggleAutoSave={handleToggleAutoSave}
+            onSelectSlot={(slotId) => void handleSelectSlot(slotId)}
+            onSaveCurrentToSlot={(slotId) => void handleSaveCurrentToSlot(slotId)}
+            onNewClubInSlot={handleNewClubInSlot}
+            onRestoreBackup={(slotId) => void handleRestoreBackup(slotId)}
+            onDeleteSlot={(slotId) => void handleDeleteSlot(slotId)}
+            onClose={() => setShowSaveSlots(false)}
           />
         )}
 
@@ -1258,7 +1555,7 @@ export default function App() {
                   key={item.id}
                   onClick={() => {
                     playSound('click');
-                    setTab(item.id as Tab);
+                    navigateTab(item.id as Tab);
                   }}
                   className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
                     active ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'

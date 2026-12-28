@@ -270,6 +270,7 @@ export interface GameOptions {
   cannotBeFired: boolean; // true: 단장 해임 방지
   soundEnabled?: boolean; // true: 효과음 활성화
   soundVolume?: number; // 0..1 볼륨
+  autoSaveEnabled?: boolean; // true: 자동 저장 및 30일 보관·월간 백업 활성화 (기본 true)
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';
@@ -441,7 +442,7 @@ export interface Team {
   closerId: string | null;
   record: TeamRecord;
   finances: TeamFinances;
-  ownerGoal: 'profit' | 'fiveHundred' | 'postseason' | 'champion';
+  ownerGoal: 'profit' | 'fiveHundred' | 'postseason' | 'top3' | 'champion';
   championships: number;
   lastRank: number;
   history: {
@@ -457,6 +458,7 @@ export interface Team {
   forcedStarterIds?: string[]; // 단장이 감독에게 선발 지시한 선수 (최대 2명)
   boardTrust?: number; // 0..100 이사회 신뢰도
   goalMissStreak?: number; // 연속 목표 미달 횟수
+  lastChampionGoalYear?: number; // 마지막으로 우승 목표가 부여된 연도
   businessUpgrades?: {
     goodsShop: number; // 0..3
     foodCourt: number; // 0..3

@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { COLOR_PRESETS, MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
 import { Province } from '../types/game';
+import { SaveSlotId, SaveSlotSummary } from '../storage/db';
+import { useBackHandler } from '../utils/backNav';
 import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
-import { MapPin, Trophy, CloudRain, Users, Sparkles } from 'lucide-react';
+import { MapPin, Trophy, CloudRain, Users, Sparkles, ArrowLeft, FolderOpen } from 'lucide-react';
 
 interface Props {
+  targetSlotId?: SaveSlotId;
+  savedSlots?: Array<{ slotId: SaveSlotId; summary: SaveSlotSummary | null }>;
+  onLoadSlot?: (slotId: SaveSlotId) => void;
+  onCancel?: () => void;
   onCreate: (config: {
     regionId: string;
     baseName: string;
@@ -16,6 +22,8 @@ interface Props {
     startTier: 1 | 2;
   }) => void;
 }
+
+const slotNum = (id: SaveSlotId): number => (id === 'slot_1' ? 1 : id === 'slot_2' ? 2 : 3);
 
 const marketLabel = {
   large: { text: '대형 시장', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
@@ -31,7 +39,14 @@ const JERSEY_STYLES: { id: 'classic' | 'pinstripe' | 'vneck' | 'raglan'; label: 
   { id: 'raglan', label: '나그랑' },
 ];
 
-export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
+export const KoreaMapFounding: React.FC<Props> = ({
+  targetSlotId,
+  savedSlots,
+  onLoadSlot,
+  onCancel,
+  onCreate,
+}) => {
+  useBackHandler(Boolean(onCancel), () => onCancel?.());
   const [regionId, setRegionId] = useState('seoul');
   const [provFilter, setProvFilter] = useState<'전체' | Province>('전체');
   const [mascotIdx, setMascotIdx] = useState(0);
@@ -39,6 +54,10 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
   const [colorIdx, setColorIdx] = useState(0);
   const [jerseyStyle, setJerseyStyle] = useState<'classic' | 'pinstripe' | 'vneck' | 'raglan'>('classic');
   const [startTier, setStartTier] = useState<1 | 2>(1);
+
+  const occupiedSlots = (savedSlots ?? []).filter(
+    (s): s is { slotId: SaveSlotId; summary: SaveSlotSummary } => Boolean(s.summary),
+  );
 
   const region = REGIONS.find((r) => r.id === regionId) ?? REGIONS[0];
   const color = COLOR_PRESETS[colorIdx];
@@ -64,13 +83,64 @@ export const KoreaMapFounding: React.FC<Props> = ({ onCreate }) => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 pb-10">
       <div className="max-w-lg mx-auto px-4 pt-6 space-y-5">
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> 이전 구단으로 돌아가기
+          </button>
+        )}
+
         <header className="text-center space-y-1">
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold tracking-wider uppercase text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
             <Sparkles className="w-3.5 h-3.5" /> K-BASEBALL GM
+            {targetSlotId && <span className="text-amber-300">· 슬롯 {slotNum(targetSlotId)}</span>}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">대한민국 신생 구단 창단</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {targetSlotId ? `슬롯 ${slotNum(targetSlotId)}에 신생 구단 창단` : '대한민국 신생 구단 창단'}
+          </h1>
           <p className="text-sm text-slate-400">전국 32개 도시(수도권 7 · 비수도권 25) 중 연고지를 골라 경쟁하세요.</p>
         </header>
+
+        {occupiedSlots.length > 0 && onLoadSlot && (
+          <section className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
+            <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+              <FolderOpen className="w-3.5 h-3.5" /> 저장된 구단 이어하기 ({occupiedSlots.length}/3)
+            </div>
+            <div className="grid grid-cols-1 gap-1.5">
+              {occupiedSlots.map(({ slotId, summary }) => (
+                <button
+                  key={slotId}
+                  type="button"
+                  onClick={() => onLoadSlot(slotId)}
+                  className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 hover:border-emerald-500/50 rounded-xl px-3 py-2 text-left transition"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
+                      style={{ backgroundColor: summary.primaryColor }}
+                    >
+                      {summary.emblem}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-100 truncate">
+                        [슬롯 {slotNum(slotId)}] {summary.clubName}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {summary.year}년 {summary.day}일차 · {summary.wins}승 {summary.losses}패 · 자금 {summary.cash}억
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-1 rounded-lg">
+                    이어하기
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Interactive Korea SVG Map */}
         <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 shadow-xl space-y-2.5">

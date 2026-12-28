@@ -3,6 +3,7 @@ import { Player } from '../types/game';
 import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEmergencyRehabCost, getPlayerBattingMetrics, getPlayerJerseyNumber, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
 import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
+import { useBackHandler } from '../utils/backNav';
 
 interface Props {
   player: Player;
@@ -45,6 +46,7 @@ export const PlayerModal: React.FC<Props> = ({
   onEmergencyRehab,
   onGoTrade,
 }) => {
+  useBackHandler(true, onClose);
   const grades = formatPersonalityGrade(player);
   const isLocal = Boolean(userRegionId && isSameProvince(player, userRegionId));
   const [statView, setStatView] = useState<'season' | 'career' | 'farm'>('season');

@@ -1476,7 +1476,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   standings.forEach((t, idx) => {
     const rank = idx + 1;
     t.lastRank = rank;
-    const tvIncome = 24; // common TV revenue share
+    const tvIncome = 34; // common TV revenue share
     const subBonus = t.subSponsors.reduce((acc, s) => {
       if (s.bonusGoalType && s.bonusGoalType !== 'none') {
         return acc + (getSponsorGoalProgress(state, t, s.bonusGoalType).achieved ? s.bonusAmount : 0);
@@ -1510,7 +1510,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       stadiumBonus +
       t.subSponsors.reduce((acc, s) => acc + s.annualFee, 0) +
       subBonus;
-    const postseasonIncome = t.id === champion.id ? 22 : t.id === runnerUp.id ? 12 : rank <= 5 ? 6 : 0;
+    const postseasonIncome = t.id === champion.id ? 30 : t.id === runnerUp.id ? 18 : rank <= 5 ? 10 : 0;
 
     const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
     const coachExp = t.coaches.reduce((acc, c) => acc + c.salary, 0);
@@ -1519,15 +1519,15 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const travelLv = t.facilities.travelLevel ?? 0;
     const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
     const upkeep =
-      t.facilities.stadiumLevel * 9 +
-      (t.facilities.dome ? 16 : 0) +
-      (t.facilities.superDome ? 14 : 0) +
+      t.facilities.stadiumLevel * 7.5 +
+      (t.facilities.dome ? 12 : 0) +
+      (t.facilities.superDome ? 10 : 0) +
       (t.facilities.youthAcademy ? 6 : 0) +
       (t.facilities.sportsScienceLevel ?? 0) * 3 +
       travelUpkeep +
-      t.facilities.amenitiesLevel * 4.5 +
-      t.facilities.trainingLevel * 4.5 +
-      t.facilities.farmLevel * 3.5 +
+      t.facilities.amenitiesLevel * 3.5 +
+      t.facilities.trainingLevel * 3.5 +
+      t.facilities.farmLevel * 2.5 +
       bizUpkeep;
     const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * LUXURY_TAX_RATE : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
@@ -1553,33 +1553,48 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       (payroll + coachExp + upkeep + luxuryTax + deadCap);
     // deadCap was already deducted from cash immediately upon release/cancellation
     const cashDelta = net + deadCap;
-    t.finances.cash = Math.round(clamp(t.finances.cash + cashDelta, -30, 800) * 10) / 10;
+    t.finances.cash = Math.round(clamp(t.finances.cash + cashDelta, -60, 800) * 10) / 10;
 
     // Board annual goal evaluation & trust for user team
     if (t.isUser) {
+      const goal = t.ownerGoal;
       const achieved =
-        t.ownerGoal === 'profit'
+        goal === 'profit'
           ? net >= 0
-          : t.ownerGoal === 'fiveHundred'
+          : goal === 'fiveHundred'
           ? t.record.wins >= 72
-          : t.ownerGoal === 'postseason'
+          : goal === 'postseason'
           ? rank <= 5
+          : goal === 'top3'
+          ? rank <= 3
           : t.id === champion.id;
+
+      const partialCredit = !achieved && ((goal === 'champion' && rank <= 5) || (goal === 'top3' && rank <= 5));
 
       const curTrust = t.boardTrust ?? 65;
       const curMiss = t.goalMissStreak ?? 0;
       if (achieved) {
-        t.boardTrust = clamp(curTrust + 12, 0, 100);
+        t.boardTrust = clamp(curTrust + 15, 0, 100);
         t.goalMissStreak = 0;
-        t.finances.cash = Math.round(clamp(t.finances.cash + 12, -30, 800) * 10) / 10;
-        pushMediaArticle(state, state.day, 'board', `[이사회] ${t.branding.shortName} 목표 달성! 특별 예산 +12억 배정`, 'pos');
+        t.finances.cash = Math.round(clamp(t.finances.cash + 18, -60, 800) * 10) / 10;
+        pushMediaArticle(state, state.day, 'board', `[이사회] ${t.branding.shortName} 목표 달성! 특별 예산 +18억 배정`, 'pos');
+      } else if (partialCredit) {
+        const trustDip = goal === 'champion' ? 3 : 4;
+        t.boardTrust = clamp(curTrust - trustDip, 0, 100);
+        pushMediaArticle(
+          state,
+          state.day,
+          'board',
+          `[이사회 평가] ${t.branding.shortName} 목표 부분 인정(포스트시즌 진출): 신뢰도 -${trustDip}, 연속 미달 유지`,
+          'neutral',
+        );
       } else {
-        t.boardTrust = clamp(curTrust - 18, 0, 100);
+        t.boardTrust = clamp(curTrust - 10, 0, 100);
         t.goalMissStreak = curMiss + 1;
         pushMediaArticle(state, state.day, 'board', `[이사회 경고] ${t.branding.shortName} 시즌 목표 미달 (연속 ${t.goalMissStreak}회)`, 'neg');
       }
 
-      if (!state.options?.cannotBeFired && ((t.boardTrust ?? 65) <= 15 || (t.goalMissStreak ?? 0) >= 3)) {
+      if (!state.options?.cannotBeFired && ((t.boardTrust ?? 65) <= 5 || (t.goalMissStreak ?? 0) >= 5)) {
         state.fired = true;
         state.firedReason = `이사회 목표 연속 미달(${t.goalMissStreak}회) 및 신뢰 상실로 단장에서 해임되었습니다.`;
       }
@@ -1588,7 +1603,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       if (t.ownerMission) {
         const mp = getOwnerMissionProgress(state, t);
         if (mp?.achieved) {
-          t.finances.cash = Math.round(clamp(t.finances.cash + t.ownerMission.rewardCash, -30, 800) * 10) / 10;
+          t.finances.cash = Math.round(clamp(t.finances.cash + t.ownerMission.rewardCash, -60, 800) * 10) / 10;
           t.fanLoyalty = clamp(t.fanLoyalty + t.ownerMission.rewardLoyalty, 10, 100);
           t.boardTrust = clamp((t.boardTrust ?? 65) + t.ownerMission.rewardTrust, 0, 100);
           const msg = `[구단주 미션 달성] "${t.ownerMission.title}" 완료! 보너스 +${t.ownerMission.rewardCash}억 · 팬 충성도 +${t.ownerMission.rewardLoyalty}`;
@@ -1606,12 +1621,28 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         t.ownerMission = null;
       }
 
-      // Set next season's board goal dynamically
-      t.ownerGoal = rank <= 2 ? 'champion' : rank <= 5 ? 'postseason' : t.finances.cash < 30 ? 'profit' : 'fiveHundred';
+      // Set next season's board goal dynamically (champion goal ~once every 8-10 seasons)
+      const yearsSinceChampGoal = state.year - (t.lastChampionGoalYear ?? -99);
+      const assignChampion =
+        rank <= 2 &&
+        (t.boardTrust ?? 65) >= 60 &&
+        (yearsSinceChampGoal >= 10 || (yearsSinceChampGoal >= 8 && Math.random() < 0.35));
+      if (assignChampion) {
+        t.ownerGoal = 'champion';
+        t.lastChampionGoalYear = state.year;
+      } else if (rank <= 2) {
+        t.ownerGoal = 'top3';
+      } else if (rank <= 5) {
+        t.ownerGoal = 'postseason';
+      } else if (t.finances.cash < 25) {
+        t.ownerGoal = 'profit';
+      } else {
+        t.ownerGoal = 'fiveHundred';
+      }
     }
 
     // Check capital erosion (GM firing condition) for user team
-    if (t.isUser && !state.options?.cannotBeFired && t.finances.cash <= -30) {
+    if (t.isUser && !state.options?.cannotBeFired && t.finances.cash <= -50) {
       state.fired = true;
       state.firedReason = `자본잠식(구단 자금 ${t.finances.cash.toFixed(1)}억)으로 이사회가 단장을 해임했습니다.`;
       state.notifications.unshift({
@@ -2634,21 +2665,21 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     currentSponsorBonus = Math.round((subBonus + namingBonus + stadiumBonus) * 10) / 10;
   }
 
-  const tv = 24;
+  const tv = 34;
   const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
   const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
   const travelLv = team.facilities.travelLevel ?? 0;
   const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
   const upkeep =
-    team.facilities.stadiumLevel * 9 +
-    (team.facilities.dome ? 16 : 0) +
-    (team.facilities.superDome ? 14 : 0) +
+    team.facilities.stadiumLevel * 7.5 +
+    (team.facilities.dome ? 12 : 0) +
+    (team.facilities.superDome ? 10 : 0) +
     (team.facilities.youthAcademy ? 6 : 0) +
     (team.facilities.sportsScienceLevel ?? 0) * 3 +
     travelUpkeep +
-    team.facilities.amenitiesLevel * 4.5 +
-    team.facilities.trainingLevel * 4.5 +
-    team.facilities.farmLevel * 3.5 +
+    team.facilities.amenitiesLevel * 3.5 +
+    team.facilities.trainingLevel * 3.5 +
+    team.facilities.farmLevel * 2.5 +
     bizUpkeep;
 
   const rows: IncomeForecastRow[] = [];
@@ -3152,7 +3183,14 @@ export function upgradeFacilityCost(kind: 'stadium' | 'dome' | 'amenities' | 'tr
 }
 
 export const TRAVEL_UPGRADE_COSTS = [35, 140]; // Lv.0->1 리무진 버스 35억, Lv.1->2 구단 전용기 140억
-export const SPORTS_SCIENCE_COSTS = [45, 95, 160]; // 바이오메카닉스·안티에이징 센터 Lv.0->3
+export const SPORTS_SCIENCE_COSTS = [25, 55, 95]; // 바이오메카닉스·안티에이징 센터 Lv.0->3
+export const SPECIAL_TRAINING_STAT_COST = 12; // 개인 능력치 특훈 비용(억)
+export const SPECIAL_TRAINING_POS_COST = 15; // 부포지션 습득 특훈 비용(억)
+export const SPRING_CAMP_COSTS = {
+  domestic: 0,
+  okinawa: 10,
+  arizona: 25,
+} as const;
 
 export function calcExtensionSalary(p: Player): number {
   const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
@@ -3240,7 +3278,7 @@ export function refreshCoachMarket(state: GameState): { ok: boolean; message: st
 }
 
 export function getEmergencyRehabCost(injuryDays: number): number {
-  return clamp(Math.round(injuryDays * 0.9), 12, 35);
+  return clamp(Math.round(injuryDays * 0.5), 6, 18);
 }
 
 export function runSpringCamp(
@@ -3255,7 +3293,7 @@ export function runSpringCamp(
   if (userTeam.springCampYear === state.year) {
     return { ok: false, message: '올해 스프링캠프는 이미 완료했습니다.' };
   }
-  const cost = tier === 'arizona' ? 60 : tier === 'okinawa' ? 25 : 0;
+  const cost = SPRING_CAMP_COSTS[tier];
   if (userTeam.finances.cash < cost) {
     return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
   }
@@ -3298,12 +3336,12 @@ export function runSpringCamp(
   if (tier === 'arizona') {
     userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 2, 10, 100);
     pushMediaArticle(state, state.day, 'board', `[해외 전지훈련] ${userTeam.branding.shortName}, 애리조나 스프링캠프 대성공! (유망주 ${grownYouth}명 급성장)`, 'pos');
-    return { ok: true, message: `애리조나 캠프 완료! (-60억 · 유망주 ${grownYouth}명 성장, 컨디션+15, 부상-20%)` };
+    return { ok: true, message: `애리조나 캠프 완료! (-${cost}억 · 유망주 ${grownYouth}명 성장, 컨디션+15, 부상-20%)` };
   }
   if (tier === 'okinawa') {
     userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 1, 10, 100);
     pushMediaArticle(state, state.day, 'board', `[해외 전지훈련] ${userTeam.branding.shortName}, 오키나와 캠프 마무리! (유망주 ${grownYouth}명 성장)`, 'pos');
-    return { ok: true, message: `오키나와 캠프 완료! (-25억 · 유망주 ${grownYouth}명 성장, 컨디션+8, 부상-10%)` };
+    return { ok: true, message: `오키나와 캠프 완료! (-${cost}억 · 유망주 ${grownYouth}명 성장, 컨디션+8, 부상-10%)` };
   }
   return { ok: true, message: '국내 스프링캠프 완료! (컨디션+3, 사기+2)' };
 }
@@ -3326,7 +3364,7 @@ export function applySpecialTraining(
     return { ok: false, message: `${p.name} 선수는 이미 올해 개인 특훈을 마쳤습니다.` };
   }
 
-  const cost = mode === 'stat' ? 35 : 40;
+  const cost = mode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
   if (userTeam.finances.cash < cost) {
     return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
   }

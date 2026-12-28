@@ -9,6 +9,7 @@ import {
 } from '../sim/engine';
 import { X } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
+import { useBackHandler } from '../utils/backNav';
 
 interface Props {
   left: Player;
@@ -51,6 +52,7 @@ export const PlayerCompareCard: React.FC<Props> = ({
   onInspectPlayer,
   onClose,
 }) => {
+  useBackHandler(true, onClose);
   const leftVal = calcTradeValue(left, aiMode);
   const rightVal = calcTradeValue(right, aiMode);
 

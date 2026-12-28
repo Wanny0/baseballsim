@@ -1,7 +1,8 @@
 import React from 'react';
 import { GameOptions } from '../types/game';
 import { playSound, setSoundConfig } from '../audio/sound';
-import { X, Settings, Volume2, VolumeX } from 'lucide-react';
+import { X, Settings, Volume2, VolumeX, Save } from 'lucide-react';
+import { useBackHandler } from '../utils/backNav';
 
 interface Props {
   options: GameOptions;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) => {
+  useBackHandler(true, onClose);
   const items: { key: 'allowManualLineup' | 'regionalFirstPick' | 'cannotBeFired'; title: string; desc: string }[] = [
     {
       key: 'allowManualLineup',
@@ -30,11 +32,12 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
 
   const soundOn = options.soundEnabled ?? true;
   const soundVol = options.soundVolume ?? 0.65;
+  const autoSaveOn = options.autoSaveEnabled !== false;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div
-        className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-2xl p-4 space-y-4"
+        className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-t-3xl sm:rounded-2xl p-4 space-y-4 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -66,6 +69,27 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
               </div>
             );
           })}
+
+          {/* Auto-save setting */}
+          <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                <Save className="w-3.5 h-3.5 text-emerald-400" />
+                자동 저장 (30일 보관 · 월간 백업)
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                ON: 구단별 세이브 슬롯에 진행 내역을 30일간 자동 보관하고 매 30일차·스토브리그마다 복구용 백업을 자동 생성합니다.
+              </div>
+            </div>
+            <button
+              onClick={() => onChange({ ...options, autoSaveEnabled: !autoSaveOn })}
+              className={`shrink-0 w-12 h-7 rounded-full p-1 transition flex items-center ${
+                autoSaveOn ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
+            </button>
+          </div>
 
           {/* Sound Settings */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">

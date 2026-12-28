@@ -2,6 +2,7 @@ import React from 'react';
 import { GameLogSummary, Team } from '../types/game';
 import { X, Trophy, Users } from 'lucide-react';
 import { TeamLogo } from './TeamVisuals';
+import { useBackHandler } from '../utils/backNav';
 
 interface Props {
   log: GameLogSummary;
@@ -18,6 +19,7 @@ const highlightIcon = (text: string): string => {
 };
 
 export const BoxScoreModal: React.FC<Props> = ({ log, home, away, onClose }) => {
+  useBackHandler(true, onClose);
   const awayInnings = log.inningScores?.away ?? [];
   const homeInnings = log.inningScores?.home ?? [];
   const totalInnings = Math.max(9, awayInnings.length, homeInnings.length);

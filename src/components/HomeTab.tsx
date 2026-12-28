@@ -67,6 +67,7 @@ export const HomeTab: React.FC<Props> = ({
     profit: '시즌 흑자 달성',
     fiveHundred: '5할 승률 (72승+)',
     postseason: '가을야구 (5위+)',
+    top3: '정규시즌 3위 이내 (PO 직행)',
     champion: '한국시리즈 우승',
   };
   const boardTrust = userTeam.boardTrust ?? 65;
@@ -649,7 +650,7 @@ export const HomeTab: React.FC<Props> = ({
         )}
         {(userTeam.goalMissStreak ?? 0) > 0 && (
           <div className="text-[10px] text-rose-300">
-            주의: 연속 목표 미달 {userTeam.goalMissStreak}회 (3회 또는 신뢰도 15% 이하 시 해임)
+            주의: 연속 목표 미달 {userTeam.goalMissStreak}회 (5회 연속 미달 또는 신뢰도 5% 이하 시 해임)
           </div>
         )}
       </section>

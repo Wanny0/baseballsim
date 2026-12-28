@@ -1930,7 +1930,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     if (p.age <= 27) p.potential = clamp(Math.round(p.potential + rand(-1.6, 1.6)), 30, 99);
     else if (p.age >= 31) p.potential = Math.max(p.overall, p.potential - 1);
     if (p.potential < p.overall) p.potential = p.overall;
-    if (p.stats.games > 0 || p.stats.ipOuts > 0) {
+    if (p.teamId !== null || p.stats.games > 0 || p.stats.ipOuts > 0 || (p.farmStats && p.farmStats.games > 0)) {
       p.seasonHistory = [
         ...(p.seasonHistory ?? []),
         {
@@ -1944,6 +1944,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           potStart: histPotStart,
           potEnd: p.potential,
           stats: { ...p.stats },
+          rosterLevel: p.rosterLevel,
+          farmStats: p.farmStats && p.farmStats.games > 0 ? { ...p.farmStats } : undefined,
         },
       ].slice(-30);
     }
@@ -3009,6 +3011,7 @@ export function evaluateTradePackage(
   accepted: boolean;
   rejectReason: string | null;
   myBreakdown: { playerId: string; raw: number; weighted: number; weight: number }[];
+  aiBreakdown: { playerId: string; raw: number; weighted: number; weight: number }[];
 } {
   const aiMode = aiTeam?.aiMode ?? 'balanced';
   let untouchableMsg: string | null = null;
@@ -3020,30 +3023,38 @@ export function evaluateTradePackage(
     }
   }
 
-  const slotWeights = [1.0, 0.7, 0.45];
-  const sortedMy = [...myPlayers]
-    .map((p) => ({ p, raw: calcTradeValue(p, aiMode) }))
-    .sort((a, b) => b.raw - a.raw);
-  const myBreakdown = sortedMy.map(({ p, raw }, idx) => {
-    let weight = slotWeights[idx] ?? 0.35;
-    if (idx >= 1 && p.overall <= 50 && p.potential <= 65) {
-      weight *= 0.5;
-    }
-    const weighted =
-      p.overall <= 40 && p.potential <= 55
-        ? Math.min(2, Math.max(1, Math.round(raw * weight)))
-        : Math.max(1, Math.round(raw * weight));
-    return { playerId: p.id, raw, weighted, weight };
-  });
+  const slotWeights = [1.0, 0.92, 0.85];
+  const weightPackage = (players: Player[], applyBlockDiscount: boolean) => {
+    const sorted = [...players]
+      .map((p) => {
+        const base = calcTradeValue(p, aiMode);
+        const raw = applyBlockDiscount && p.onTradeBlock ? Math.max(1, Math.round(base * 0.85)) : base;
+        return { p, raw };
+      })
+      .sort((a, b) => b.raw - a.raw);
+    return sorted.map(({ p, raw }, idx) => {
+      let weight = slotWeights[idx] ?? 0.8;
+      if (idx >= 1 && p.overall <= 45 && p.potential <= 58) {
+        weight *= 0.7;
+      }
+      const weighted =
+        p.overall <= 40 && p.potential <= 55
+          ? Math.min(2, Math.max(1, Math.round(raw * weight)))
+          : Math.max(1, Math.round(raw * weight));
+      return { playerId: p.id, raw, weighted, weight };
+    });
+  };
+
+  const myBreakdown = weightPackage(myPlayers, false);
   const myPlayerVal = myBreakdown.reduce((sum, b) => sum + b.weighted, 0);
 
-  const aiVals = aiPlayers.map((p) => Math.max(1, Math.round(calcTradeValue(p, aiMode) * (p.onTradeBlock ? 0.85 : 1))));
-  const aiTopVal = Math.max(0, ...aiVals);
-  const aiBaseSum = aiVals.reduce((a, b) => a + b, 0);
+  const aiBreakdown = weightPackage(aiPlayers, true);
+  const aiTopVal = aiBreakdown[0]?.raw ?? 0;
+  const aiBaseSum = aiBreakdown.reduce((sum, b) => sum + b.weighted, 0);
   const maxAiCash = Math.min(80, Math.floor(Math.max(0, (aiTeam?.finances.cash ?? 0) - 10)));
   const clampedAiCash = Math.max(0, Math.round(aiCashOffer));
   const aiCashVal = Math.round(clampedAiCash * 0.75);
-  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.05 : 0.96)) + aiCashVal;
+  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.03 : 0.96)) + aiCashVal;
 
   const rawCashBonus = Math.round(Math.max(0, cashOffer) * 0.55);
   const maxCashShare = (aiTeam?.finances.cash ?? 50) < 30 ? 0.5 : 0.35;
@@ -3086,6 +3097,7 @@ export function evaluateTradePackage(
     accepted,
     rejectReason,
     myBreakdown,
+    aiBreakdown,
   };
 }
 

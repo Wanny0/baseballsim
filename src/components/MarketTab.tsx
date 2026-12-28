@@ -1136,7 +1136,8 @@ export const MarketTab: React.FC<Props> = ({
                     <div className="flex flex-wrap gap-1">
                       {pkgAiPlayers.map((p) => {
                         const rawVal = calcTradeValue(p, aiModeForPkg);
-                        const dispVal = p.onTradeBlock ? Math.max(1, Math.round(rawVal * 0.85)) : rawVal;
+                        const bd = pkgEval.aiBreakdown.find((b) => b.playerId === p.id);
+                        const dispVal = bd?.weighted ?? (p.onTradeBlock ? Math.max(1, Math.round(rawVal * 0.85)) : rawVal);
                         return (
                           <button
                             key={p.id}
@@ -1144,7 +1145,7 @@ export const MarketTab: React.FC<Props> = ({
                             onClick={() => toggleAiPkg(p)}
                             className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 flex items-center gap-1"
                           >
-                            [{p.position}] {p.name} ({p.onTradeBlock ? `${rawVal}→${dispVal}` : dispVal}) ×
+                            [{p.position}] {p.name} ({dispVal < rawVal ? `${rawVal}→${dispVal}` : dispVal}) ×
                           </button>
                         );
                       })}

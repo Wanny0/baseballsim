@@ -457,16 +457,34 @@ export const PlayerModal: React.FC<Props> = ({
                 const avg = ab > 0 ? st.hits / ab : 0;
                 const obp = st.pa > 0 ? (st.hits + st.bb) / st.pa : 0;
                 const slg = ab > 0 ? (st.hits + st.doubles + st.triples * 2 + st.hr * 3) / ab : 0;
-                const line = player.isPitcher
-                  ? `${st.wins}승 ${st.losses}패 ${st.saves}세 ${st.holds ?? 0}홀 · ERA ${st.ipOuts > 0 ? ((st.er * 27) / st.ipOuts).toFixed(2) : '-'} · ${formatIP(st.ipOuts)}이닝 ${st.soPitched}K`
-                  : `${avg.toFixed(3)} ${st.hr}HR ${st.rbi}타점 ${st.sb}도루 · OPS ${(obp + slg).toFixed(3)} · 실책 ${st.errors ?? 0}`;
+                const hasFirst = st.games > 0 || st.ipOuts > 0;
+                const f = h.farmStats;
+                const hasFarm = Boolean(f && f.games > 0);
+                let detailLine: React.ReactNode;
+                if (hasFirst) {
+                  const line = player.isPitcher
+                    ? `${st.wins}승 ${st.losses}패 ${st.saves}세 ${st.holds ?? 0}홀 · ERA ${st.ipOuts > 0 ? ((st.er * 27) / st.ipOuts).toFixed(2) : '-'} · ${formatIP(st.ipOuts)}이닝 ${st.soPitched}K`
+                    : `${avg.toFixed(3)} ${st.hr}HR ${st.rbi}타점 ${st.sb}도루 · OPS ${(obp + slg).toFixed(3)} · 실책 ${st.errors ?? 0}`;
+                  detailLine = `${st.games}경기 · ${line}${hasFarm ? ` · [2군 ${f!.games}G]` : ''}`;
+                } else if (hasFarm) {
+                  const fLine = player.isPitcher
+                    ? `[2군] ${f!.games}경기 · ${formatIP(f!.ipOuts)}이닝 · ERA ${f!.ipOuts > 0 ? ((f!.er * 27) / f!.ipOuts).toFixed(2) : '-'} · ${f!.so}K`
+                    : `[2군] ${f!.games}경기 · 타율 ${f!.ab > 0 ? (f!.hits / f!.ab).toFixed(3) : '.000'} · ${f!.hr}HR · ${f!.rbi}타점`;
+                  detailLine = <span className="text-amber-300/90">{fLine}</span>;
+                } else {
+                  detailLine = (
+                    <span className="text-slate-500">
+                      [{h.rosterLevel === 2 ? '2군' : '1군'}] 출장 기록 없음 (육성/재활)
+                    </span>
+                  );
+                }
                 return (
                   <div key={h.year} className="bg-slate-900 rounded-lg px-2.5 py-1.5">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-bold text-slate-200">{h.year} <span className="text-slate-500 font-normal">{h.age}세 · {h.teamName ?? '-'}</span></span>
                       <span className="text-slate-300">OVR {h.ovrEnd} {fmtD(dO)} <span className="text-slate-600">|</span> POT {potE} {isUserPlayer ? fmtD(dP) : ''}</span>
                     </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">{st.games}경기 · {line}</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{detailLine}</div>
                   </div>
                 );
               })}

@@ -98,6 +98,8 @@ export interface PlayerSeasonRecord {
   potStart: number;
   potEnd: number;
   stats: PlayerSeasonStats;
+  rosterLevel?: 1 | 2;
+  farmStats?: FarmStats;
 }
 
 export interface Player {

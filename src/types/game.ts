@@ -134,6 +134,7 @@ export interface Player {
   isFranchiseStar?: boolean;
   onTradeBlock?: boolean;
   preferredRole?: 'SP' | 'RP' | 'CL';
+  bullpenRole?: 'AUTO' | 'SU' | 'HI' | 'LR'; // 하이브리드 불펜 보직 (감독판단 / 셋업 / 필승 / 추격)
   fame?: number; // 0..100 인기도/유명도
   condition?: number; // 0..100 컨디션
   favorite?: boolean; // 즐겨찾기

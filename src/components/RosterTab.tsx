@@ -20,6 +20,7 @@ interface Props {
   onSwapIntoLineup: (playerId: string) => void;
   onChangeBatterPosition: (playerId: string, pos: BatterPosition) => void;
   onSetPitcherRole: (playerId: string, role: 'SP' | 'RP' | 'CL') => void;
+  onSetBullpenRole?: (playerId: string, bullpenRole: 'AUTO' | 'SU' | 'HI' | 'LR') => void;
   onMoveRotation: (index: number, dir: -1 | 1) => void;
   onToggleTradeBlock: (playerId: string) => void;
   onToggleFavorite: (playerId: string) => void;
@@ -126,6 +127,7 @@ export const RosterTab: React.FC<Props> = ({
   onSwapIntoLineup,
   onChangeBatterPosition,
   onSetPitcherRole,
+  onSetBullpenRole,
   onMoveRotation,
   onToggleTradeBlock,
   onToggleFavorite,
@@ -932,19 +934,44 @@ export const RosterTab: React.FC<Props> = ({
             <div className="text-[11px] text-slate-500 px-1">지정된 마무리 투수가 없습니다.</div>
           )}
 
-          <div className="text-xs font-bold text-slate-300 px-1 pt-1">중간계투 / 2군 투수 ({bullpenPitchers.length}명)</div>
+          <div className="flex items-center justify-between px-1 pt-1">
+            <span className="text-xs font-bold text-slate-300">중간계투 / 2군 투수 ({bullpenPitchers.length}명)</span>
+            <span className="text-[10px] text-slate-400">하이브리드: 핵심만 셋업/필승/추격 지정</span>
+          </div>
           <section className="space-y-1.5">
-            {bullpenPitchers.map((p) => (
+            {bullpenPitchers.map((p) => {
+              const bRole = p.bullpenRole ?? 'AUTO';
+              return (
               <div key={p.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs">
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
                   <div className="font-bold flex items-center gap-1 flex-wrap">
                     <span className="text-[9px] px-1 py-0.5 rounded bg-slate-800">{p.rosterLevel}군</span>
+                    {bRole !== 'AUTO' && (
+                      <span className={`text-[9px] px-1 py-0.5 rounded font-bold ${
+                        bRole === 'SU' ? 'bg-amber-500/20 text-amber-300' : bRole === 'HI' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-300'
+                      }`}>
+                        {bRole === 'SU' ? '셋업' : bRole === 'HI' ? '필승' : '추격'}
+                      </span>
+                    )}
                     <span>{p.name}</span>
                     {renderQuickStatus(p)}
                   </div>
                   <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
                 <div className="flex items-center gap-1 shrink-0">
+                  {p.rosterLevel === 1 && (
+                    <select
+                      value={bRole}
+                      onChange={(e) => onSetBullpenRole?.(p.id, e.target.value as 'AUTO' | 'SU' | 'HI' | 'LR')}
+                      className="bg-slate-950 border border-slate-700 rounded-lg px-1 py-1 text-[10px] font-bold text-amber-200"
+                      title="불펜 보직 지정"
+                    >
+                      <option value="AUTO">감독판단</option>
+                      <option value="SU">셋업(8회)</option>
+                      <option value="HI">필승조</option>
+                      <option value="LR">추격조</option>
+                    </select>
+                  )}
                   {state.options?.allowManualLineup && (
                     <select
                       value="RP"
@@ -964,7 +991,8 @@ export const RosterTab: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </section>
         </div>
       )}

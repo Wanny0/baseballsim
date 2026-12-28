@@ -165,6 +165,7 @@ export const PlayerModal: React.FC<Props> = ({
               <p className="text-[11px] text-emerald-300 mt-0.5">
                 계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
                 {player.isPitcher && player.preferredRole && ` · 선호역할: ${player.preferredRole === 'SP' ? '선발' : player.preferredRole === 'CL' ? '마무리' : '중간'}`}
+                {player.isPitcher && player.bullpenRole && player.bullpenRole !== 'AUTO' && ` (${player.bullpenRole === 'SU' ? '셋업맨' : player.bullpenRole === 'HI' ? '필승조' : '추격조'})`}
                 {!player.isPitcher && (player.primaryPositions?.length || player.primaryPosition) && (
                   ` · 주포지션: ${(player.primaryPositions ?? [player.primaryPosition!]).join(', ')}`
                 )}

@@ -322,12 +322,28 @@ function pickBullpenPitcher(
   const avail = relievers.filter((p) => !usedIds.has(p.id) && p.id !== closer?.id);
   const pool = avail.length > 0 ? avail : relievers.filter((p) => !usedIds.has(p.id));
   if (pool.length === 0) return undefined;
-  // Close game in late innings -> leverage relievers with low fatigue
+
+  // Hybrid bullpen roles: respect user-tagged Setup(SU), High-Leverage(HI), Long/Mop-up(LR), fallback to AUTO manager judgment
   if (Math.abs(leadDiff) <= 3 && inning >= 7) {
-    return [...pool].sort((a, b) => (b.overall - b.fatigue * 0.6) - (a.overall - a.fatigue * 0.6))[0];
+    if (inning === 8) {
+      const su = pool.filter((p) => p.bullpenRole === 'SU' && p.fatigue < 75);
+      if (su.length > 0) return [...su].sort((a, b) => (b.overall - b.fatigue * 0.5) - (a.overall - a.fatigue * 0.5))[0];
+    }
+    const hi = pool.filter((p) => (p.bullpenRole === 'HI' || p.bullpenRole === 'SU') && p.fatigue < 75);
+    if (hi.length > 0) return [...hi].sort((a, b) => (b.overall - b.fatigue * 0.5) - (a.overall - a.fatigue * 0.5))[0];
+    const nonLr = pool.filter((p) => p.bullpenRole !== 'LR');
+    const levPool = nonLr.length > 0 ? nonLr : pool;
+    return [...levPool].sort((a, b) => (b.overall - b.fatigue * 0.6) - (a.overall - a.fatigue * 0.6))[0];
   }
-  // Early/blowout situations -> spread innings to rested / lower-usage relievers
-  return [...pool].sort((a, b) => (a.fatigue + a.stats.ipOuts * 0.25) - (b.fatigue + b.stats.ipOuts * 0.25))[0];
+
+  // Early/blowout situations -> protect SU/HI arms, prefer LR or rested AUTO relievers
+  const lr = pool.filter((p) => p.bullpenRole === 'LR');
+  if (lr.length > 0) {
+    return [...lr].sort((a, b) => (a.fatigue + a.stats.ipOuts * 0.25) - (b.fatigue + b.stats.ipOuts * 0.25))[0];
+  }
+  const nonHigh = pool.filter((p) => p.bullpenRole !== 'SU' && p.bullpenRole !== 'HI');
+  const mopPool = nonHigh.length > 0 ? nonHigh : pool;
+  return [...mopPool].sort((a, b) => (a.fatigue + a.stats.ipOuts * 0.25) - (b.fatigue + b.stats.ipOuts * 0.25))[0];
 }
 
 interface BaseRunner {

@@ -996,6 +996,7 @@ export default function App() {
                 const p = next.players.find((x) => x.id === playerId);
                 if (!p) return;
                 p.preferredRole = role;
+                if (role !== 'RP') p.bullpenRole = 'AUTO';
                 p.rosterLevel = 1;
                 p.position = role === 'SP' ? 'SP' : 'RP';
                 t.rotationIds = t.rotationIds.filter((id) => id !== playerId);
@@ -1007,6 +1008,14 @@ export default function App() {
                   t.closerId = playerId;
                 }
                 commit(next, `${p.name} 역할 변경: ${role === 'SP' ? '선발' : role === 'CL' ? '마무리' : '중간'}`);
+              }}
+              onSetBullpenRole={(playerId, bullpenRole) => {
+                const next = structuredClone(state);
+                const p = next.players.find((x) => x.id === playerId);
+                if (!p) return;
+                p.bullpenRole = bullpenRole;
+                const label = bullpenRole === 'SU' ? '셋업맨(8회)' : bullpenRole === 'HI' ? '필승조' : bullpenRole === 'LR' ? '추격조' : '감독판단';
+                commit(next, `${p.name} 불펜 보직: ${label}`);
               }}
               onMoveRotation={(index, dir) => {
                 const next = structuredClone(state);

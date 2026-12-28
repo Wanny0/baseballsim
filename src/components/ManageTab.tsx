@@ -97,7 +97,8 @@ export const ManageTab: React.FC<Props> = ({
   const cd = userTeam.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
   const famousCount = userPlayers.filter((p) => p.rosterLevel === 1 && (p.fame ?? 30) >= 60).length;
   const injuredForRehab = userPlayers.filter((p) => p.injuryDays >= 4 && !p.emergencyRehabUsed);
-  const specialUsed = userTeam.specialTrainingsUsedYear === state.year ? (userTeam.specialTrainingsCount ?? 0) : 0;
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+  const specialUsed = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -354,7 +355,7 @@ export const ManageTab: React.FC<Props> = ({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-sky-300">해외 스프링캠프 (시즌당 1회)</h3>
               <span className="text-[10px] font-bold text-slate-400">
-                {userTeam.springCampYear === state.year
+                {userTeam.springCampYear === targetYear
                   ? `완료 (${userTeam.springCampTier === 'arizona' ? '애리조나' : userTeam.springCampTier === 'okinawa' ? '오키나와' : '국내'})`
                   : state.phase === 'offseason' || state.day <= 1
                   ? '진행 가능 (시즌 시작 전)'
@@ -371,7 +372,7 @@ export const ManageTab: React.FC<Props> = ({
                 { tier: 'arizona' as const, label: '애리조나', cost: SPRING_CAMP_COSTS.arizona, desc: '유망주+2~3 · 부상-20%' },
               ].map((camp) => {
                 const canRun =
-                  userTeam.springCampYear !== state.year &&
+                  userTeam.springCampYear !== targetYear &&
                   (state.phase === 'offseason' || state.day <= 1) &&
                   userTeam.finances.cash >= camp.cost;
                 return (
@@ -398,8 +399,8 @@ export const ManageTab: React.FC<Props> = ({
           {/* 1:1 Special Training / Secondary Position */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-emerald-300">선수 1:1 개인 특훈 · 부포지션 습득</h3>
-              <span className="text-[10px] font-bold text-amber-300">이번 시즌 {specialUsed}/2회</span>
+              <h3 className="text-xs font-bold text-emerald-300">선수 1:1 개인 특훈 · 보직/포지션 전환</h3>
+              <span className="text-[10px] font-bold text-amber-300">이번 시즌 {specialUsed}/5회</span>
             </div>
             {(() => {
               const chosenPlayer = userPlayers.find((p) => p.id === trainPlayerId) ?? userPlayers[0];
@@ -457,11 +458,11 @@ export const ManageTab: React.FC<Props> = ({
                   ? 'RP'
                   : 'SP';
               const cost = effMode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
-              const alreadyTrained = chosenPlayer?.specialTrainedYear === state.year;
+              const alreadyTrained = chosenPlayer?.specialTrainedYear === targetYear;
               const canTrain =
                 Boolean(chosenPlayer) &&
                 !alreadyTrained &&
-                specialUsed < 2 &&
+                specialUsed < 5 &&
                 userTeam.finances.cash >= cost &&
                 Boolean(effTarget);
 
@@ -477,7 +478,7 @@ export const ManageTab: React.FC<Props> = ({
                   >
                     {userPlayers.map((p) => (
                       <option key={p.id} value={p.id}>
-                        [{p.position}] {p.name} ({p.age}세 · OVR {p.overall}){p.specialTrainedYear === state.year ? ' · 완료' : ''}
+                        [{p.position}] {p.name} ({p.age}세 · OVR {p.overall}){p.specialTrainedYear === targetYear ? ' · 완료' : ''}
                       </option>
                     ))}
                   </select>
@@ -595,8 +596,8 @@ export const ManageTab: React.FC<Props> = ({
                   >
                     {alreadyTrained
                       ? '해당 선수는 올해 특훈 완료'
-                      : specialUsed >= 2
-                      ? '올해 팀 특훈 한도(2회) 도달'
+                      : specialUsed >= 5
+                      ? '올해 팀 특훈 한도(5회) 도달'
                       : `특훈 진행 (${cost}억)`}
                   </button>
                 </div>

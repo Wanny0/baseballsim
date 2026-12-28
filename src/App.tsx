@@ -5,6 +5,7 @@ import {
   SPORTS_SCIENCE_COSTS,
   TRAVEL_UPGRADE_COSTS,
   advanceAiDraftPicks,
+  advanceOffseasonMonth,
   advancePostseason,
   applyAiRosterAutoFix,
   applyEmergencyRehab,
@@ -541,6 +542,11 @@ export default function App() {
                   playSound('win');
                 }
                 commit(next);
+              }}
+              onAdvanceOffseasonMonth={() => {
+                const next = advanceOffseasonMonth(structuredClone(state));
+                const m = next.offseasonMonthsDone ?? 1;
+                commit(next, `스토브리그 ${m}/2개월 진행 완료`);
               }}
               onStartNextSeason={() => {
                 const next = startNextSeason(structuredClone(state));

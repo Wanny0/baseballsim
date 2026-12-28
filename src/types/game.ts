@@ -651,4 +651,5 @@ export interface GameState {
   hofCandidates?: HofCandidate[];
   faCompOffers?: FaCompOffer[];
   allTimeRecords?: LeagueAllTimeRecords;
+  offseasonMonthsDone?: number; // 스토브리그 월간 진행 횟수 (0 -> 1 -> 2)
 }

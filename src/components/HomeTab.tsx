@@ -11,6 +11,7 @@ interface Props {
   userTeam: Team;
   onSimDays: (days: number) => void;
   onAdvancePostseason: () => void;
+  onAdvanceOffseasonMonth: () => void;
   onStartNextSeason: () => void;
   onGoTab: (tab: 'home' | 'manage' | 'roster' | 'market' | 'records') => void;
   onAutoFixRoster: () => void;
@@ -31,6 +32,7 @@ export const HomeTab: React.FC<Props> = ({
   userTeam,
   onSimDays,
   onAdvancePostseason,
+  onAdvanceOffseasonMonth,
   onStartNextSeason,
   onGoTab,
   onAutoFixRoster,
@@ -763,20 +765,27 @@ export const HomeTab: React.FC<Props> = ({
       )}
 
       {/* Offseason Panel */}
-      {state.phase === 'offseason' && (
+      {state.phase === 'offseason' && (() => {
+        const monthsDone = state.offseasonMonthsDone ?? 0;
+        return (
         <section className="bg-gradient-to-br from-emerald-500/20 to-slate-900 border border-emerald-500/40 rounded-2xl p-4 space-y-3">
-          <div>
-            <h3 className="font-bold text-emerald-300">{state.year} 스토브리그 (오프시즌)</h3>
-            <p className="text-xs text-slate-300 mt-1">
-              {state.archives[0]?.summary}
-            </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-bold text-emerald-300">{state.year} 스토브리그 (오프시즌)</h3>
+              <p className="text-xs text-slate-300 mt-1">
+                {state.archives[0]?.summary}
+              </p>
+            </div>
+            <span className="shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-400/40 text-sky-200">
+              {monthsDone} / 2개월
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <button
               onClick={() => onGoTab('manage')}
               className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 font-semibold"
             >
-              1. 스폰서 · 시설 계약
+              1. 스폰서 · 캠프 · 특훈
             </button>
             <button
               onClick={() => onGoTab('market')}
@@ -785,14 +794,24 @@ export const HomeTab: React.FC<Props> = ({
               2. 드래프트 · FA 영입
             </button>
           </div>
-          <button
-            onClick={onStartNextSeason}
-            className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm active:scale-[0.99] transition"
-          >
-            {state.year + 1} 시즌 개막하기
-          </button>
+          {monthsDone < 2 ? (
+            <button
+              onClick={onAdvanceOffseasonMonth}
+              className="w-full py-3 rounded-xl bg-sky-400 text-slate-950 font-bold text-sm active:scale-[0.99] transition"
+            >
+              스토브리그 1달 진행 ({monthsDone + 1}/2개월)
+            </button>
+          ) : (
+            <button
+              onClick={onStartNextSeason}
+              className="w-full py-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm active:scale-[0.99] transition"
+            >
+              {state.year + 1} 시즌 개막하기
+            </button>
+          )}
         </section>
-      )}
+        );
+      })()}
 
       {/* Mini Standings Top 5 */}
       <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3">

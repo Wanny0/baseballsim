@@ -2276,6 +2276,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
   for (const t of state.teams) {
     t.springCampTier = undefined;
+    t.campaignCooldowns = { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
   }
 
   // Refresh coach market every offseason while preserving retired legend coaches
@@ -2287,6 +2288,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
   state.phase = 'offseason';
   state.offseasonStep = 'summary';
+  state.offseasonMonthsDone = 0;
   state.coachPoachOffers = [];
   maybeGenerateCoachPoachOffer(state, state.day);
   state.notifications.unshift({
@@ -2867,6 +2869,31 @@ export function advanceAiDraftPicks(state: GameState): void {
   }
 }
 
+export function advanceOffseasonMonth(state: GameState): GameState {
+  if (state.phase !== 'offseason') return state;
+  const done = state.offseasonMonthsDone ?? 0;
+  if (done >= 2) return state;
+
+  state.offseasonMonthsDone = done + 1;
+  state.day += 30;
+  for (const p of state.players) {
+    p.fatigue = 0;
+    if (p.injuryDays > 0) p.injuryDays = Math.max(0, p.injuryDays - 30);
+  }
+  assignAiBidsToFaPool(state);
+  if (state.foreignPool.length < 12) {
+    state.foreignPool = generateForeignPool();
+  }
+  const label = state.offseasonMonthsDone === 1 ? '1차(11~12월)' : '2차(1~2월)';
+  state.notifications.unshift({
+    id: uid('n'),
+    day: state.day,
+    text: `스토브리그 ${label} 1달이 지났습니다. (부상 회복 · 마케팅 쿨다운 초기화 · FA 시장 갱신)`,
+    type: 'info',
+  });
+  return { ...state };
+}
+
 export function startNextSeason(state: GameState): GameState {
   // AI teams auto draft remaining picks if user skipped
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
@@ -3362,8 +3389,9 @@ export function runSpringCamp(
   if (state.phase !== 'offseason' && state.day > 1) {
     return { ok: false, message: '스프링캠프는 시즌 시작 전(오프시즌 또는 개막일)에만 가능합니다.' };
   }
-  if (userTeam.springCampYear === state.year) {
-    return { ok: false, message: '올해 스프링캠프는 이미 완료했습니다.' };
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+  if (userTeam.springCampYear === targetYear) {
+    return { ok: false, message: `${targetYear} 시즌 스프링캠프는 이미 완료했습니다.` };
   }
   const cost = SPRING_CAMP_COSTS[tier];
   if (userTeam.finances.cash < cost) {
@@ -3372,7 +3400,7 @@ export function runSpringCamp(
 
   userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
   userTeam.springCampTier = tier;
-  userTeam.springCampYear = state.year;
+  userTeam.springCampYear = targetYear;
 
   const teamPlayers = state.players.filter((p) => p.teamId === userTeam.id);
   const condDelta = tier === 'arizona' ? 15 : tier === 'okinawa' ? 8 : 3;
@@ -3426,14 +3454,15 @@ export function applySpecialTraining(
 ): { ok: boolean; message: string } {
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
-  const usedCount = userTeam.specialTrainingsUsedYear === state.year ? (userTeam.specialTrainingsCount ?? 0) : 0;
-  if (usedCount >= 2) {
-    return { ok: false, message: '이번 시즌 팀 개인 특훈 한도(2회)를 모두 사용했습니다.' };
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+  const usedCount = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
+  if (usedCount >= 5) {
+    return { ok: false, message: '이번 시즌 팀 개인 특훈 한도(5회)를 모두 사용했습니다.' };
   }
   const p = state.players.find((x) => x.id === playerId && x.teamId === userTeam.id);
   if (!p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
-  if (p.specialTrainedYear === state.year) {
-    return { ok: false, message: `${p.name} 선수는 이미 올해 개인 특훈을 마쳤습니다.` };
+  if (p.specialTrainedYear === targetYear) {
+    return { ok: false, message: `${p.name} 선수는 이미 ${targetYear} 시즌 개인 특훈을 마쳤습니다.` };
   }
 
   const cost = mode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
@@ -3508,9 +3537,9 @@ export function applySpecialTraining(
   }
 
   userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
-  userTeam.specialTrainingsUsedYear = state.year;
+  userTeam.specialTrainingsUsedYear = targetYear;
   userTeam.specialTrainingsCount = usedCount + 1;
-  p.specialTrainedYear = state.year;
+  p.specialTrainedYear = targetYear;
   p.morale = clamp(p.morale + 5, 15, 99);
 
   pushMediaArticle(state, state.day, 'board', `[해외 특훈] ${userTeam.branding.shortName} ${p.name}, 개인 특훈 완료 (${detail})`, 'pos');

@@ -158,7 +158,7 @@ export function calcPositionConversionAdjustment(
 export function getEffectiveDefense(
   p: Pick<
     Player,
-    'isPitcher' | 'batter' | 'position' | 'primaryPosition' | 'secondaryPositions' | 'naturalPosition' | 'naturalSecondaries'
+    'isPitcher' | 'batter' | 'position' | 'primaryPosition' | 'primaryPositions' | 'secondaryPositions' | 'naturalPosition' | 'naturalSecondaries'
   >,
   overridePos?: BatterPosition,
 ): { base: number; effective: number; kind: 'primary' | 'converted' | 'secondary' | 'out'; note?: string } {
@@ -167,7 +167,7 @@ export function getEffectiveDefense(
   if (p.isPitcher || pos === 'DH') return { base, effective: base, kind: 'primary' };
   const natPos = (p.naturalPosition ?? p.primaryPosition ?? pos) as BatterPosition;
   const natSec = p.naturalSecondaries ?? p.secondaryPositions ?? [];
-  if (pos === natPos) return { base, effective: base, kind: 'primary' };
+  if (pos === natPos || p.primaryPositions?.includes(pos)) return { base, effective: base, kind: 'primary' };
   if (overridePos !== undefined || pos === p.primaryPosition) {
     const conv = calcPositionConversionAdjustment(natPos, pos, natSec.includes(pos));
     return {

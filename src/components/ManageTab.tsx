@@ -29,7 +29,7 @@ interface Props {
   ) => void;
   onChangeParkFactor: (parkFactor: 'balanced' | 'hitter' | 'pitcher') => void;
   onRunSpringCamp: (tier: 'domestic' | 'okinawa' | 'arizona') => void;
-  onSpecialTraining: (playerId: string, mode: 'stat' | 'position', target: string) => void;
+  onSpecialTraining: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
   onEmergencyRehab: (playerId: string) => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
   onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent' | 'farmClinic') => void;
@@ -86,7 +86,7 @@ export const ManageTab: React.FC<Props> = ({
     userTeam.facilities.parkFactor ?? 'balanced',
   );
   const [trainPlayerId, setTrainPlayerId] = useState<string>('');
-  const [trainMode, setTrainMode] = useState<'stat' | 'position'>('stat');
+  const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole'>('stat');
   const [trainTarget, setTrainTarget] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
   const userPlayers = state.players
@@ -356,13 +356,13 @@ export const ManageTab: React.FC<Props> = ({
               <span className="text-[10px] font-bold text-slate-400">
                 {userTeam.springCampYear === state.year
                   ? `완료 (${userTeam.springCampTier === 'arizona' ? '애리조나' : userTeam.springCampTier === 'okinawa' ? '오키나와' : '국내'})`
-                  : state.phase === 'offseason' || state.day <= 15
-                  ? '진행 가능'
-                  : '시즌 초/오프시즌 가능'}
+                  : state.phase === 'offseason' || state.day <= 1
+                  ? '진행 가능 (시즌 시작 전)'
+                  : '시즌 개막 후 불가'}
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              오프시즌 또는 개막 15일 이내에 전지훈련지를 선택해 컨디션·사기·유망주 성장·부상 저항 보너스를 받습니다.
+              시즌 시작 전(오프시즌 또는 개막일)에만 전지훈련지를 선택해 컨디션·사기·유망주 성장·부상 저항 보너스를 받습니다.
             </p>
             <div className="grid grid-cols-3 gap-1.5">
               {[
@@ -372,7 +372,7 @@ export const ManageTab: React.FC<Props> = ({
               ].map((camp) => {
                 const canRun =
                   userTeam.springCampYear !== state.year &&
-                  (state.phase === 'offseason' || state.day <= 15) &&
+                  (state.phase === 'offseason' || state.day <= 1) &&
                   userTeam.finances.cash >= camp.cost;
                 return (
                   <button
@@ -419,22 +419,43 @@ export const ManageTab: React.FC<Props> = ({
                     { id: 'defense', label: '수비' },
                   ];
               const allPos: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+              const primList = chosenPlayer
+                ? chosenPlayer.primaryPositions ?? ((chosenPlayer.primaryPosition ?? chosenPlayer.position) ? [(chosenPlayer.primaryPosition ?? chosenPlayer.position) as BatterPosition] : [])
+                : [];
               const posOpts = chosenPlayer && !isPitcher
                 ? allPos.filter(
-                    (pos) =>
-                      pos !== (chosenPlayer.primaryPosition ?? chosenPlayer.position) &&
-                      !(chosenPlayer.secondaryPositions ?? []).includes(pos),
+                    (pos) => !primList.includes(pos) && !(chosenPlayer.secondaryPositions ?? []).includes(pos),
                   )
                 : [];
-              const effMode: 'stat' | 'position' = !isPitcher && trainMode === 'position' && posOpts.length > 0 ? 'position' : 'stat';
+              const promoteOpts = chosenPlayer && !isPitcher
+                ? (chosenPlayer.secondaryPositions ?? []).filter((pos) => !primList.includes(pos))
+                : [];
+              const effMode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' =
+                isPitcher
+                  ? trainMode === 'pitcherRole'
+                    ? 'pitcherRole'
+                    : 'stat'
+                  : trainMode === 'position' && posOpts.length > 0
+                  ? 'position'
+                  : trainMode === 'promotePrimary' && promoteOpts.length > 0
+                  ? 'promotePrimary'
+                  : 'stat';
               const effTarget =
                 effMode === 'stat'
                   ? statOpts.some((s) => s.id === trainTarget)
                     ? trainTarget
                     : statOpts[0].id
-                  : posOpts.includes(trainTarget as BatterPosition)
-                  ? trainTarget
-                  : posOpts[0] ?? '';
+                  : effMode === 'position'
+                  ? posOpts.includes(trainTarget as BatterPosition)
+                    ? trainTarget
+                    : posOpts[0] ?? ''
+                  : effMode === 'promotePrimary'
+                  ? promoteOpts.includes(trainTarget as BatterPosition)
+                    ? trainTarget
+                    : promoteOpts[0] ?? ''
+                  : chosenPlayer?.position === 'SP' || chosenPlayer?.preferredRole === 'SP'
+                  ? 'RP'
+                  : 'SP';
               const cost = effMode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
               const alreadyTrained = chosenPlayer?.specialTrainedYear === state.year;
               const canTrain =
@@ -473,20 +494,51 @@ export const ManageTab: React.FC<Props> = ({
                     >
                       능력치 특훈 (+3~5 · {SPECIAL_TRAINING_STAT_COST}억)
                     </button>
+                    {!isPitcher ? (
+                      <button
+                        type="button"
+                        disabled={posOpts.length === 0}
+                        onClick={() => {
+                          setTrainMode('position');
+                          setTrainTarget('');
+                        }}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border disabled:opacity-40 ${
+                          effMode === 'position' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        부포지션 습득 ({SPECIAL_TRAINING_POS_COST}억)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrainMode('pitcherRole');
+                          setTrainTarget('');
+                        }}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border ${
+                          effMode === 'pitcherRole' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {chosenPlayer?.position === 'SP' || chosenPlayer?.preferredRole === 'SP'
+                          ? `선발→불펜 전환 (${SPECIAL_TRAINING_POS_COST}억)`
+                          : `불펜→선발 전환 (${SPECIAL_TRAINING_POS_COST}억)`}
+                      </button>
+                    )}
+                  </div>
+                  {!isPitcher && promoteOpts.length > 0 && (
                     <button
                       type="button"
-                      disabled={isPitcher || posOpts.length === 0}
                       onClick={() => {
-                        setTrainMode('position');
+                        setTrainMode('promotePrimary');
                         setTrainTarget('');
                       }}
-                      className={`py-1.5 rounded-lg text-[10px] font-bold border disabled:opacity-40 ${
-                        effMode === 'position' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-slate-950 border-slate-800 text-slate-400'
+                      className={`w-full py-1.5 rounded-lg text-[10px] font-bold border ${
+                        effMode === 'promotePrimary' ? 'bg-amber-500/20 border-amber-400 text-amber-300' : 'bg-slate-950 border-slate-800 text-slate-400'
                       }`}
                     >
-                      부포지션 습득 ({SPECIAL_TRAINING_POS_COST}억)
+                      보조→주포지션 승격 · 다중 주포지션 ({SPECIAL_TRAINING_POS_COST}억)
                     </button>
-                  </div>
+                  )}
                   <div className="flex gap-1 flex-wrap">
                     {effMode === 'stat'
                       ? statOpts.map((s) => (
@@ -501,7 +553,8 @@ export const ManageTab: React.FC<Props> = ({
                             {s.label}
                           </button>
                         ))
-                      : posOpts.map((pos) => (
+                      : effMode === 'position'
+                      ? posOpts.map((pos) => (
                           <button
                             key={pos}
                             type="button"
@@ -512,7 +565,25 @@ export const ManageTab: React.FC<Props> = ({
                           >
                             {pos}
                           </button>
-                        ))}
+                        ))
+                      : effMode === 'promotePrimary'
+                      ? promoteOpts.map((pos) => (
+                          <button
+                            key={pos}
+                            type="button"
+                            onClick={() => setTrainTarget(pos)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                              effTarget === pos ? 'bg-amber-400 border-amber-300 text-slate-950' : 'bg-slate-950 border-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {pos} 승격
+                          </button>
+                        ))
+                      : (
+                          <span className="text-[10px] text-amber-300">
+                            {effTarget === 'SP' ? '체력 +14 · 선발 투수(SP)로 전환됩니다.' : '구위+2·변화+1 · 불펜 투수(RP)로 전환됩니다.'}
+                          </span>
+                        )}
                   </div>
                   <button
                     type="button"
@@ -618,30 +689,30 @@ export const ManageTab: React.FC<Props> = ({
                 {
                   kind: 'cf' as const,
                   title: '유명도 60↑ 스타 군단 CF 광고',
-                  desc: `유명도 60↑ 1군 전원(${famousCount}명) 피로 +14 · 인원/유명도/팬심 비례 수익 · 20일 쿨다운`,
-                  ready: state.day - cd.cfDay >= 20 && famousCount > 0,
-                  wait: Math.max(0, 20 - (state.day - cd.cfDay)),
+                  desc: `유명도 60↑ 1군 전원(${famousCount}명) 피로 +14 · 인원/유명도/팬심 비례 수익 · 10일 쿨다운`,
+                  ready: state.day - cd.cfDay >= 10 && famousCount > 0,
+                  wait: Math.max(0, 10 - (state.day - cd.cfDay)),
                 },
                 {
                   kind: 'variety' as const,
                   title: '1군 간판 3인 야구 예능 출연',
-                  desc: '1군 유명도 TOP 3 피로 +12 · 유명도 +3 · 팬심 +2 · 즉시 수익 · 20일 쿨다운',
-                  ready: state.day - cd.varietyDay >= 20,
-                  wait: Math.max(0, 20 - (state.day - cd.varietyDay)),
+                  desc: '1군 유명도 TOP 3 피로 +12 · 유명도 +3 · 팬심 +2 · 즉시 수익 · 10일 쿨다운',
+                  ready: state.day - cd.varietyDay >= 10,
+                  wait: Math.max(0, 10 - (state.day - cd.varietyDay)),
                 },
                 {
                   kind: 'fanEvent' as const,
                   title: '1군 전체 팬 사인회 · 팝업스토어',
-                  desc: '초기투자 4억 · 1군 전원 피로 +5 · 팬심 +3 · 관중/팬심 비례 수익 · 25일 쿨다운',
-                  ready: state.day - cd.fanEventDay >= 25 && userTeam.finances.cash >= 4,
-                  wait: Math.max(0, 25 - (state.day - cd.fanEventDay)),
+                  desc: '초기투자 4억 · 1군 전원 피로 +5 · 팬심 +3 · 관중/팬심 비례 수익 · 12일 쿨다운',
+                  ready: state.day - cd.fanEventDay >= 12 && userTeam.finances.cash >= 4,
+                  wait: Math.max(0, 12 - (state.day - cd.fanEventDay)),
                 },
                 {
                   kind: 'farmClinic' as const,
                   title: '2군 전체 지역 유소년 클리닉',
-                  desc: '초기투자 1억 · 2군 전원 피로 +6 · 팬심 +2 · 지역 밀착 수익 · 20일 쿨다운',
-                  ready: state.day - (cd.farmClinicDay ?? -30) >= 20 && userTeam.finances.cash >= 1,
-                  wait: Math.max(0, 20 - (state.day - (cd.farmClinicDay ?? -30))),
+                  desc: '초기투자 1억 · 2군 전원 피로 +6 · 팬심 +2 · 지역 밀착 수익 · 10일 쿨다운',
+                  ready: state.day - (cd.farmClinicDay ?? -30) >= 10 && userTeam.finances.cash >= 1,
+                  wait: Math.max(0, 10 - (state.day - (cd.farmClinicDay ?? -30))),
                 },
               ].map((c) => (
                 <div key={c.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">

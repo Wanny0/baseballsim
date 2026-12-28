@@ -774,7 +774,7 @@ export default function App() {
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 const cd = t.campaignCooldowns ?? { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
                 const fanFactor = 0.65 + (t.fanLoyalty / 100) * 0.7;
-                if (kind === 'cf' && next.day - cd.cfDay >= 20) {
+                if (kind === 'cf' && next.day - cd.cfDay >= 10) {
                   const stars = next.players.filter((x) => x.teamId === t.id && x.rosterLevel === 1 && (x.fame ?? 30) >= 60);
                   if (stars.length === 0) return;
                   cd.cfDay = next.day;
@@ -786,7 +786,7 @@ export default function App() {
                   t.campaignCooldowns = cd;
                   pushMediaArticle(next, next.day, 'business', `[단체 CF] ${t.branding.shortName} 스타 ${stars.length}인 광고 수익 +${rev}억`, 'pos');
                   commit(next, `스타 ${stars.length}명 CF 촬영 완료 (+${rev}억, 피로 +14%)`);
-                } else if (kind === 'variety' && next.day - cd.varietyDay >= 20) {
+                } else if (kind === 'variety' && next.day - cd.varietyDay >= 10) {
                   const top3 = next.players
                     .filter((x) => x.teamId === t.id && x.rosterLevel === 1)
                     .sort((a, b) => (b.fame ?? 30) - (a.fame ?? 30))
@@ -804,7 +804,7 @@ export default function App() {
                   t.campaignCooldowns = cd;
                   pushMediaArticle(next, next.day, 'business', `[예능 출연] ${top3.map((s) => s.name).join('·')} 인기 예능 출연!`, 'pos');
                   commit(next, `간판 3인 예능 출연 완료 (+${rev}억, 유명도 +3, 팬심 +2)`);
-                } else if (kind === 'fanEvent' && next.day - cd.fanEventDay >= 25 && t.finances.cash >= 4) {
+                } else if (kind === 'fanEvent' && next.day - cd.fanEventDay >= 12 && t.finances.cash >= 4) {
                   cd.fanEventDay = next.day;
                   t.finances.cash = Math.round((t.finances.cash - 4) * 10) / 10;
                   next.players
@@ -817,7 +817,7 @@ export default function App() {
                   t.campaignCooldowns = cd;
                   pushMediaArticle(next, next.day, 'business', `[팬 페스타] ${t.branding.shortName} 1군 전원 팬 사인회 성황 (+${(rev - 4).toFixed(1)}억)`, 'pos');
                   commit(next, `팬 사인회·팝업 완료 (순수익 +${(rev - 4).toFixed(1)}억, 팬심 +3)`);
-                } else if (kind === 'farmClinic' && next.day - (cd.farmClinicDay ?? -30) >= 20 && t.finances.cash >= 1) {
+                } else if (kind === 'farmClinic' && next.day - (cd.farmClinicDay ?? -30) >= 10 && t.finances.cash >= 1) {
                   cd.farmClinicDay = next.day;
                   t.finances.cash = Math.round((t.finances.cash - 1) * 10) / 10;
                   next.players

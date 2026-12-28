@@ -1067,6 +1067,16 @@ export function simulateMatch(
       const fatigueFactor = trainingReduction * travelMult;
       const injuryFactor = trainingReduction * travelMult * campInjuryMult;
       for (const b of line) {
+        if (!b.isPitcher && b.position !== 'DH') {
+          const pos = b.position as BatterPosition;
+          b.posInnings = b.posInnings ?? {};
+          b.posInnings[pos] = (b.posInnings[pos] ?? 0) + 9;
+          const primList = b.primaryPositions ?? (b.primaryPosition ? [b.primaryPosition] : []);
+          if (!primList.includes(pos) && (b.posInnings[pos] ?? 0) >= 500) {
+            b.primaryPositions = [...primList, pos];
+            b.secondaryPositions = (b.secondaryPositions ?? []).filter((s) => s !== pos);
+          }
+        }
         b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * fatigueFactor, 0, 100);
         if (b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * injuryFactor) {
           b.injuryDays = Math.max(3, Math.round(randInt(4, 16) * injuryFactor));
@@ -2476,8 +2486,65 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
     }
   }
 
-  // Manager auto-sorts lineup & rotation, then injects forced starters
-  autoSetLineupAndRotation(team, state.players);
+  // Preserve user's manual lineup order, positions & rotation; only patch vacant/injured/demoted slots
+  const byId = new Map(tp.map((p) => [p.id, p]));
+  const healthyL1Batters = tp.filter((p) => !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
+  const healthyL1Pitchers = tp.filter((p) => p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
+  if (team.lineupIds.length === 9 && healthyL1Batters.length >= 9) {
+    const validLineup = team.lineupIds.filter((id) => {
+      const p = byId.get(id);
+      return Boolean(p && !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
+    });
+    if (validLineup.length < 9) {
+      const usedSet = new Set(validLineup);
+      const nextLineup: string[] = [];
+      for (const id of team.lineupIds) {
+        const p = byId.get(id);
+        if (p && !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0) {
+          nextLineup.push(id);
+        } else {
+          const wantedPos = p?.position;
+          const repl =
+            healthyL1Batters
+              .filter((x) => !usedSet.has(x.id))
+              .sort((a, b) => {
+                const aMatch = (a.primaryPosition ?? a.position) === wantedPos ? 10 : a.secondaryPositions?.includes(wantedPos as BatterPosition) ? 5 : 0;
+                const bMatch = (b.primaryPosition ?? b.position) === wantedPos ? 10 : b.secondaryPositions?.includes(wantedPos as BatterPosition) ? 5 : 0;
+                return b.overall + bMatch - (a.overall + aMatch);
+              })[0];
+          if (repl) {
+            if (wantedPos && !repl.isPitcher) repl.position = wantedPos;
+            usedSet.add(repl.id);
+            nextLineup.push(repl.id);
+          }
+        }
+      }
+      if (nextLineup.length === 9) team.lineupIds = nextLineup;
+      else autoSetLineupAndRotation(team, state.players);
+    }
+  } else {
+    autoSetLineupAndRotation(team, state.players);
+  }
+  if (team.rotationIds.length >= 5 && healthyL1Pitchers.length >= 5) {
+    const nextRot: string[] = [];
+    const usedRot = new Set<string>();
+    for (const id of team.rotationIds) {
+      const p = byId.get(id);
+      if (p && p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0) {
+        nextRot.push(id);
+        usedRot.add(id);
+      } else {
+        const repl = healthyL1Pitchers
+          .filter((x) => !usedRot.has(x.id) && x.id !== team.closerId)
+          .sort((a, b) => (b.preferredRole === 'SP' ? 6 : 0) + b.overall - ((a.preferredRole === 'SP' ? 6 : 0) + a.overall))[0];
+        if (repl) {
+          usedRot.add(repl.id);
+          nextRot.push(repl.id);
+        }
+      }
+    }
+    if (nextRot.length >= 5) team.rotationIds = nextRot.slice(0, 5);
+  }
   if (forced.size > 0) {
     let friction = false;
     for (const id of forced) {
@@ -2821,6 +2888,7 @@ export function startNextSeason(state: GameState): GameState {
   autoSetLineupAndRotation(userTeam, state.players);
   for (const t of state.teams) {
     t.record = { wins: 0, losses: 0, draws: 0, runsScored: 0, runsAllowed: 0, streak: 0, last10: [] };
+    t.campaignCooldowns = { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
     t.finances = {
       ...t.finances,
       ticketIncome: 0,
@@ -3291,8 +3359,8 @@ export function runSpringCamp(
 ): { ok: boolean; message: string } {
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
-  if (state.phase !== 'offseason' && state.day > 15) {
-    return { ok: false, message: '스프링캠프는 오프시즌 또는 개막 15일 이내에만 가능합니다.' };
+  if (state.phase !== 'offseason' && state.day > 1) {
+    return { ok: false, message: '스프링캠프는 시즌 시작 전(오프시즌 또는 개막일)에만 가능합니다.' };
   }
   if (userTeam.springCampYear === state.year) {
     return { ok: false, message: '올해 스프링캠프는 이미 완료했습니다.' };
@@ -3353,7 +3421,7 @@ export function runSpringCamp(
 export function applySpecialTraining(
   state: GameState,
   playerId: string,
-  mode: 'stat' | 'position',
+  mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole',
   target: string,
 ): { ok: boolean; message: string } {
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
@@ -3393,14 +3461,43 @@ export function applySpecialTraining(
     }
     p.overall = calcOverall(p);
     p.potential = Math.max(p.potential, p.overall);
+  } else if (mode === 'promotePrimary') {
+    if (p.isPitcher) return { ok: false, message: '투수는 주포지션 승격이 불가합니다.' };
+    const pos = target as BatterPosition;
+    const sec = p.secondaryPositions ?? [];
+    const primList = p.primaryPositions ?? (p.primaryPosition ? [p.primaryPosition] : []);
+    if (!sec.includes(pos) || primList.includes(pos)) {
+      return { ok: false, message: '승격 가능한 보조포지션을 선택하세요.' };
+    }
+    p.primaryPositions = [...primList, pos];
+    p.secondaryPositions = sec.filter((s) => s !== pos);
+    detail = `보조포지션 ${pos} → 주포지션 승격`;
+  } else if (mode === 'pitcherRole') {
+    if (!p.isPitcher || !p.pitcher) return { ok: false, message: '투수만 보직 전환 특훈이 가능합니다.' };
+    const isStarter = p.position === 'SP' || p.preferredRole === 'SP';
+    if (isStarter) {
+      p.position = 'RP';
+      p.preferredRole = 'RP';
+      p.pitcher.stuff = clamp(p.pitcher.stuff + 2, 25, 92);
+      p.pitcher.breaking = clamp(p.pitcher.breaking + 1, 25, 92);
+      detail = '선발(SP) → 불펜(RP) 전환';
+    } else {
+      p.position = 'SP';
+      p.preferredRole = 'SP';
+      p.pitcher.stamina = clamp(p.pitcher.stamina + 14, 52, 90);
+      detail = '불펜(RP) → 선발(SP) 전환';
+    }
+    p.overall = calcOverall(p);
+    p.potential = Math.max(p.potential, p.overall);
   } else {
     if (p.isPitcher) return { ok: false, message: '투수는 부포지션 습득이 불가합니다.' };
     const allowed: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
     const pos = target as BatterPosition;
     if (!allowed.includes(pos)) return { ok: false, message: '올바른 포지션을 선택하세요.' };
     const prim = p.primaryPosition ?? p.position;
+    const primList = p.primaryPositions ?? [prim as BatterPosition];
     const sec = p.secondaryPositions ?? [];
-    if (pos === prim || sec.includes(pos)) {
+    if (primList.includes(pos) || sec.includes(pos)) {
       return { ok: false, message: '이미 보유한 포지션입니다.' };
     }
     p.secondaryPositions = [...sec, pos];

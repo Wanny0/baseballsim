@@ -165,7 +165,9 @@ export const PlayerModal: React.FC<Props> = ({
               <p className="text-[11px] text-emerald-300 mt-0.5">
                 계약: 연 <b>{player.salary}억</b> × <b>{player.contractYears}년</b> (잔여 총액 <b>{(player.salary * player.contractYears).toFixed(1)}억</b>)
                 {player.isPitcher && player.preferredRole && ` · 선호역할: ${player.preferredRole === 'SP' ? '선발' : player.preferredRole === 'CL' ? '마무리' : '중간'}`}
-                {!player.isPitcher && player.primaryPosition && ` · 주포지션: ${player.primaryPosition}`}
+                {!player.isPitcher && (player.primaryPositions?.length || player.primaryPosition) && (
+                  ` · 주포지션: ${(player.primaryPositions ?? [player.primaryPosition!]).join(', ')}`
+                )}
               </p>
               {(player.awards ?? []).length > 0 && (
                 <div className="flex flex-wrap gap-1 mt-1.5">
@@ -233,7 +235,9 @@ export const PlayerModal: React.FC<Props> = ({
               <div className="text-[10px] text-slate-200 flex items-center justify-between gap-2 flex-wrap">
                 <span>{sr.isEstimatedStat ? '📊 ' : '📈 '}{sr.statLine}</span>
                 {!player.isPitcher && player.secondaryPositions && player.secondaryPositions.length > 0 && (
-                  <span className="text-slate-400">부포지션: {player.secondaryPositions.join('/')}</span>
+                  <span className="text-slate-400">
+                    부포지션: {player.secondaryPositions.map((sp) => `${sp}(${player.posInnings?.[sp] ?? 0}/500이닝)`).join(', ')}
+                  </span>
                 )}
               </div>
             </section>

@@ -373,7 +373,7 @@ export const MarketTab: React.FC<Props> = ({
               >
                 {myPlayers.map((p) => (
                   <option key={p.id} value={p.id}>
-                    교환 카드: [{p.position}] {p.name} (OVR {p.overall}, {p.age}세)
+                    {p.onTradeBlock ? '[블록] ' : ''}[{p.position}] {p.name} ({p.age}세 · OVR {p.overall} · 잠{displayScoutPotential(p, scoutRating)})
                   </option>
                 ))}
               </select>
@@ -1048,7 +1048,7 @@ export const MarketTab: React.FC<Props> = ({
                               onClick={() => setInspectPlayer(p)}
                               className="pl-2 pr-1.5 py-0.5 hover:bg-rose-500/20 transition"
                             >
-                              [{p.position}] {p.name} (OVR {p.overall} · {label})
+                              [{p.position}] {p.name} {p.onTradeBlock ? '[블록] ' : ''}({p.age}세 · OVR {p.overall} · 잠{displayScoutPotential(p, scoutRating)} · {label})
                             </button>
                             <button
                               type="button"
@@ -1072,7 +1072,7 @@ export const MarketTab: React.FC<Props> = ({
                       >
                         {availMyAdd.map((p) => (
                           <option key={p.id} value={p.id}>
-                            [{p.position}] {p.name} (OVR {p.overall}, 가치 {calcTradeValue(p, aiModeForPkg)})
+                            {p.onTradeBlock ? '[블록] ' : ''}[{p.position}] {p.name} ({p.age}세 · OVR {p.overall} · 잠{displayScoutPotential(p, scoutRating)} · 가치 {calcTradeValue(p, aiModeForPkg)})
                           </option>
                         ))}
                       </select>

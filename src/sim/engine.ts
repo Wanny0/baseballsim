@@ -509,6 +509,149 @@ function advanceBasesWithRunners(
   return { runs: scored.length, scorerPitchers: scored.map((s) => s.pitcher) };
 }
 
+function getMatchLineupWithBench(
+  team: Team,
+  players: Player[],
+  mgrStyle?: string,
+): { lineup: Player[]; bench: Player[] } {
+  const baseLineup = getTeamLineup(team, players);
+  const baseIds = new Set(baseLineup.map((p) => p.id));
+  let bench = players
+    .filter((p) => p.teamId === team.id && !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0 && !baseIds.has(p.id))
+    .sort((a, b) => b.overall - a.overall);
+
+  if (bench.length === 0 || baseLineup.length < 9) {
+    return { lineup: baseLineup, bench };
+  }
+
+  const fatThresh = mgrStyle === 'playersManager' ? 44 : mgrStyle === 'developer' ? 48 : mgrStyle === 'clutchMaster' ? 62 : 54;
+  const condThresh = mgrStyle === 'analytics' ? 56 : mgrStyle === 'playersManager' ? 52 : 48;
+  const lineup = [...baseLineup];
+  const forcedIds = new Set(team.forcedStarterIds ?? []);
+  let swaps = 0;
+
+  for (let i = 0; i < lineup.length && swaps < 2 && bench.length > 0; i++) {
+    const starter = lineup[i];
+    if (forcedIds.has(starter.id)) continue;
+    const needRest = starter.fatigue >= fatThresh || (starter.condition ?? 70) <= condThresh;
+    const devTry = mgrStyle === 'developer' && starter.fatigue >= 36 && Math.random() < 0.25;
+    if (!needRest && !devTry) continue;
+
+    const reqPos = starter.position as BatterPosition;
+    const cand = bench
+      .filter((b) => b.fatigue < 50 && (b.condition ?? 70) >= 55)
+      .sort((a, b) => {
+        const aPosFit = (a.primaryPositions?.includes(reqPos) || a.primaryPosition === reqPos) ? 14 : a.secondaryPositions?.includes(reqPos) ? 8 : reqPos === 'DH' ? 6 : 0;
+        const bPosFit = (b.primaryPositions?.includes(reqPos) || b.primaryPosition === reqPos) ? 14 : b.secondaryPositions?.includes(reqPos) ? 8 : reqPos === 'DH' ? 6 : 0;
+        const aDev = mgrStyle === 'developer' && a.age <= 24 ? 10 : 0;
+        const bDev = mgrStyle === 'developer' && b.age <= 24 ? 10 : 0;
+        return (b.overall + bPosFit + bDev + ((b.condition ?? 70) - 65) * 0.25) - (a.overall + aPosFit + aDev + ((a.condition ?? 70) - 65) * 0.25);
+      })[0];
+
+    if (cand && (cand.overall + 8 >= starter.overall || needRest)) {
+      lineup[i] = cand;
+      bench = [...bench.filter((x) => x.id !== cand.id), starter];
+      swaps += 1;
+    }
+  }
+  return { lineup, bench };
+}
+
+function tryPinchRunner(
+  bases: [BaseRunner | null, BaseRunner | null, BaseRunner | null],
+  lineup: Player[],
+  bench: Player[],
+  usedBench: Set<string>,
+  inning: number,
+  scoreDiff: number,
+  outs: number,
+  mgrStyle: string | undefined,
+  offStrat: Strategy,
+  recordStats: boolean,
+): void {
+  if (inning < 7 || outs >= 2 || Math.abs(scoreDiff) > 2) return;
+  const prob =
+    (mgrStyle === 'clutchMaster' ? 0.55 : mgrStyle === 'playersManager' ? 0.4 : 0.35) +
+    (offStrat.baserunning === 'aggressive' ? 0.15 : 0);
+  if (Math.random() > prob) return;
+  const baseIdx: 0 | 1 | null = bases[1] ? 1 : bases[0] ? 0 : null;
+  if (baseIdx === null) return;
+  const targetBase = bases[baseIdx];
+  if (!targetBase) return;
+  const curRunner = targetBase.runner;
+  const curSpd = curRunner.batter?.speed ?? 55;
+  if (curSpd >= 64) return;
+  const pr = bench
+    .filter((b) => !usedBench.has(b.id) && (b.batter?.speed ?? 50) >= curSpd + 10)
+    .sort((a, b) => (b.batter?.speed ?? 50) - (a.batter?.speed ?? 50))[0];
+  if (!pr) return;
+  usedBench.add(pr.id);
+  targetBase.runner = pr;
+  const lIdx = lineup.findIndex((x) => x.id === curRunner.id);
+  if (lIdx >= 0) lineup[lIdx] = pr;
+  if (recordStats) {
+    pr.stats.games += 1;
+    pr.careerStats.games += 1;
+  }
+}
+
+function tryPinchHitter(
+  batter: Player,
+  slotIdx: number,
+  lineup: Player[],
+  bench: Player[],
+  usedBench: Set<string>,
+  inning: number,
+  scoreDiff: number,
+  bases: [BaseRunner | null, BaseRunner | null, BaseRunner | null],
+  mgrStyle: string | undefined,
+  recordStats: boolean,
+): Player {
+  if (inning < 7 || scoreDiff > 3 || scoreDiff < -5) return batter;
+  const risp = Boolean(bases[1] || bases[2]);
+  if (!risp && slotIdx < 5 && batter.fatigue < 60 && (batter.condition ?? 70) >= 55) return batter;
+  const phChance =
+    mgrStyle === 'clutchMaster'
+      ? 0.65
+      : mgrStyle === 'developer'
+      ? 0.5
+      : mgrStyle === 'analytics'
+      ? 0.48
+      : 0.4;
+  if (Math.random() > phChance) return batter;
+
+  const ph = bench
+    .filter((b) => !usedBench.has(b.id))
+    .sort((a, b) => {
+      const aScore =
+        a.overall +
+        ((a.condition ?? 70) - 65) * 0.35 +
+        (mgrStyle === 'clutchMaster' ? (a.personality.clutch - 55) * 0.25 : 0) +
+        (mgrStyle === 'developer' && a.age <= 24 ? 6 : 0) +
+        (mgrStyle === 'analytics' ? ((a.batter?.power ?? 50) + (a.batter?.eye ?? 50) - 100) * 0.2 : 0);
+      const bScore =
+        b.overall +
+        ((b.condition ?? 70) - 65) * 0.35 +
+        (mgrStyle === 'clutchMaster' ? (b.personality.clutch - 55) * 0.25 : 0) +
+        (mgrStyle === 'developer' && b.age <= 24 ? 6 : 0) +
+        (mgrStyle === 'analytics' ? ((b.batter?.power ?? 50) + (b.batter?.eye ?? 50) - 100) * 0.2 : 0);
+      return bScore - aScore;
+    })[0];
+
+  if (!ph) return batter;
+  const batterEff = batter.overall - batter.fatigue * 0.25 + ((batter.condition ?? 70) - 65) * 0.3;
+  const phEff = ph.overall + ((ph.condition ?? 70) - 65) * 0.35 + (mgrStyle === 'developer' && ph.age <= 24 ? 4 : 0);
+  if (phEff < batterEff - 2) return batter;
+
+  usedBench.add(ph.id);
+  lineup[slotIdx] = ph;
+  if (recordStats) {
+    ph.stats.games += 1;
+    ph.careerStats.games += 1;
+  }
+  return ph;
+}
+
 export function simulateMatch(
   home: Team,
   away: Team,
@@ -516,8 +659,12 @@ export function simulateMatch(
   opts: { day: number; isDerby?: boolean; isPostseason?: boolean; seriesLabel?: string; recordStats?: boolean },
 ): GameLogSummary {
   const recordStats = opts.recordStats !== false;
-  const hLineup = getTeamLineup(home, players);
-  const aLineup = getTeamLineup(away, players);
+  const hMgrStyleInit = home.coaches.find((c) => c.role === 'manager')?.style;
+  const aMgrStyleInit = away.coaches.find((c) => c.role === 'manager')?.style;
+  const { lineup: hLineup, bench: hBench } = getMatchLineupWithBench(home, players, hMgrStyleInit);
+  const { lineup: aLineup, bench: aBench } = getMatchLineupWithBench(away, players, aMgrStyleInit);
+  const hUsedBench = new Set<string>();
+  const aUsedBench = new Set<string>();
   const hNum = home.record.wins + home.record.losses + home.record.draws;
   const aNum = away.record.wins + away.record.losses + away.record.draws;
   const hStarter = getTeamStarter(home, players, hNum);
@@ -744,9 +891,12 @@ export function simulateMatch(
         }
       }
 
-      const batter = aLineup[aIdx % aLineup.length];
+      tryPinchRunner(bases, aLineup, aBench, aUsedBench, inning, aScore - hScore, outs, aMgrStyle, aStrat.strategy, recordStats);
+      const aSlotIdx = aIdx % aLineup.length;
+      const baseBatter = aLineup[aSlotIdx];
       aIdx += 1;
-      if (!batter || !hCurrentP) break;
+      if (!baseBatter || !hCurrentP) break;
+      const batter = tryPinchHitter(baseBatter, aSlotIdx, aLineup, aBench, aUsedBench, inning, aScore - hScore, bases, aMgrStyle, recordStats);
       const wear = getPitchWear(hCurrentP, hPitchCount, hCurrentP === hStarter);
       const out = resolvePlateAppearance(batter, hCurrentP, aStrat.strategy, hStrat.strategy, aHitB, hPitB, aStrat.synergy, hStrat.synergy, Boolean(opts.isPostseason), hDefAvg, wear, home.facilities.parkFactor ?? 'balanced');
       hPitchCount += out.pitches;
@@ -901,9 +1051,12 @@ export function simulateMatch(
         }
       }
 
-      const batter = hLineup[hIdx % hLineup.length];
+      tryPinchRunner(bases, hLineup, hBench, hUsedBench, inning, hScore - aScore, outs, hMgrStyle, hStrat.strategy, recordStats);
+      const hSlotIdx = hIdx % hLineup.length;
+      const baseBatter = hLineup[hSlotIdx];
       hIdx += 1;
-      if (!batter || !aCurrentP) break;
+      if (!baseBatter || !aCurrentP) break;
+      const batter = tryPinchHitter(baseBatter, hSlotIdx, hLineup, hBench, hUsedBench, inning, hScore - aScore, bases, hMgrStyle, recordStats);
       const wear = getPitchWear(aCurrentP, aPitchCount, aCurrentP === aStarter);
       const out = resolvePlateAppearance(batter, aCurrentP, hStrat.strategy, aStrat.strategy, hHitB, aPitB, hStrat.synergy, aStrat.synergy, Boolean(opts.isPostseason), aDefAvg, wear, home.facilities.parkFactor ?? 'balanced');
       aPitchCount += out.pitches;
@@ -1963,7 +2116,13 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         : p.age <= 24 && team?.springCampTier === 'okinawa'
         ? 0.2
         : 0;
-    const devBoost = (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) + youthStyleBonus + academyBonus + campBonus;
+    const playExpBonus =
+      p.age <= 27
+        ? p.isPitcher
+          ? Math.min(0.65, (p.stats.ipOuts / 3) * 0.012)
+          : Math.min(0.65, p.stats.pa * 0.0025)
+        : 0;
+    const devBoost = (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) + youthStyleBonus + academyBonus + campBonus + playExpBonus;
     const ethicBoost = (p.personality.workEthic - 55) * 0.02;
     const capGap = p.potential - p.overall;
 

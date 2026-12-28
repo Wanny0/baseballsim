@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
 import { calcExtensionSalary, calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince, sortCoachesByRole } from '../sim/engine';
-import { ChevronUp, ChevronDown, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
+import { ChevronUp, ChevronDown, GripVertical, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { DepthChartCard } from './DepthChartCard';
 
@@ -15,6 +15,8 @@ interface Props {
   onToggleRosterLevel: (playerId: string) => void;
   onHireCoach: (coach: Coach) => void;
   onMoveLineup: (index: number, dir: -1 | 1) => void;
+  onMoveLineupTo?: (fromIndex: number, toIndex: number) => void;
+  onReplaceLineupSlot?: (slotIndex: number, benchPlayerId: string) => void;
   onSwapIntoLineup: (playerId: string) => void;
   onChangeBatterPosition: (playerId: string, pos: BatterPosition) => void;
   onSetPitcherRole: (playerId: string, role: 'SP' | 'RP' | 'CL') => void;
@@ -119,6 +121,8 @@ export const RosterTab: React.FC<Props> = ({
   onToggleRosterLevel,
   onHireCoach,
   onMoveLineup,
+  onMoveLineupTo,
+  onReplaceLineupSlot,
   onSwapIntoLineup,
   onChangeBatterPosition,
   onSetPitcherRole,
@@ -154,6 +158,8 @@ export const RosterTab: React.FC<Props> = ({
   const [compactView, setCompactView] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [dragPayload, setDragPayload] = useState<{ kind: 'starter'; index: number } | { kind: 'bench'; playerId: string } | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   const myPlayers = state.players.filter((p) => p.teamId === userTeam.id);
   const byId = new Map(myPlayers.map((p) => [p.id, p]));
@@ -649,14 +655,49 @@ export const RosterTab: React.FC<Props> = ({
         </section>
       )}
 
-      {sub === 'batters' && (
+      {sub === 'batters' && (() => {
+        const applyDropToSlot = (targetIdx: number) => {
+          if (!dragPayload) return;
+          if (dragPayload.kind === 'starter') {
+            onMoveLineupTo?.(dragPayload.index, targetIdx);
+          } else if (dragPayload.kind === 'bench') {
+            onReplaceLineupSlot?.(targetIdx, dragPayload.playerId);
+          }
+          setDragPayload(null);
+          setDragOverIdx(null);
+        };
+        const handleTouchMoveDrag = (e: React.TouchEvent) => {
+          if (!dragPayload) return;
+          const touch = e.touches[0];
+          const el = document.elementFromPoint(touch.clientX, touch.clientY)?.closest('[data-lineup-slot]') as HTMLElement | null;
+          if (el) {
+            const idxVal = Number(el.dataset.lineupSlot);
+            if (!Number.isNaN(idxVal)) setDragOverIdx(idxVal);
+          } else {
+            setDragOverIdx(null);
+          }
+        };
+        const handleTouchEndDrag = () => {
+          if (dragPayload && dragOverIdx !== null) {
+            applyDropToSlot(dragOverIdx);
+          } else {
+            setDragPayload(null);
+            setDragOverIdx(null);
+          }
+        };
+        return (
         <div className="space-y-3">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-bold text-emerald-300">
-              선발 타순 (1~9번 · {state.options?.allowManualLineup ? '직접 수정' : '감독 전권'})
-            </span>
+          <div className="flex items-center justify-between px-1 gap-2">
+            <div>
+              <span className="text-xs font-bold text-emerald-300">
+                선발 타순 (1~9번 · {state.options?.allowManualLineup ? '드래그/직접 수정' : '감독 전권'})
+              </span>
+              {state.options?.allowManualLineup && (
+                <div className="text-[10px] text-slate-400">핸들(⋮⋮)을 드래그해 타순 변경 및 1군 후보↔선발 교체 가능</div>
+              )}
+            </div>
             {state.options?.allowManualLineup ? (
-              <button onClick={onAutoLineup} className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300 font-semibold flex items-center gap-1">
+              <button onClick={onAutoLineup} className="shrink-0 text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 text-amber-300 font-semibold flex items-center gap-1">
                 <Sparkles className="w-3 h-3" /> 최적 정렬
               </button>
             ) : (
@@ -667,13 +708,53 @@ export const RosterTab: React.FC<Props> = ({
             {lineupPlayers.map((p, idx) => {
               const dupCount = lineupPlayers.filter((x) => x.position === p.position).length;
               const defInfo = getEffectiveDefense(p);
+              const isDropTarget = dragOverIdx === idx;
               return (
-                <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 flex items-center gap-2 text-xs ${dupCount > 1 ? 'border-rose-500/60' : 'border-slate-800'}`}>
+                <div
+                  key={p.id}
+                  data-lineup-slot={idx}
+                  draggable={Boolean(state.options?.allowManualLineup)}
+                  onDragStart={() => setDragPayload({ kind: 'starter', index: idx })}
+                  onDragOver={(e) => {
+                    if (!state.options?.allowManualLineup || !dragPayload) return;
+                    e.preventDefault();
+                    setDragOverIdx(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverIdx === idx) setDragOverIdx(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    applyDropToSlot(idx);
+                  }}
+                  onDragEnd={() => {
+                    setDragPayload(null);
+                    setDragOverIdx(null);
+                  }}
+                  className={`bg-slate-900 border rounded-xl p-2 flex items-center gap-2 text-xs transition ${
+                    isDropTarget
+                      ? 'border-emerald-400 bg-emerald-500/15 ring-1 ring-emerald-400/50'
+                      : dupCount > 1
+                      ? 'border-rose-500/60'
+                      : 'border-slate-800'
+                  }`}
+                >
                   {state.options?.allowManualLineup ? (
-                    <div className="flex flex-col items-center w-5 shrink-0">
-                      <button onClick={() => onMoveLineup(idx, -1)} disabled={idx === 0} className="text-slate-400 disabled:opacity-20"><ChevronUp className="w-3.5 h-3.5" /></button>
-                      <span className="text-[11px] font-black text-emerald-400">{idx + 1}</span>
-                      <button onClick={() => onMoveLineup(idx, 1)} disabled={idx === lineupPlayers.length - 1} className="text-slate-400 disabled:opacity-20"><ChevronDown className="w-3.5 h-3.5" /></button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span
+                        onTouchStart={() => setDragPayload({ kind: 'starter', index: idx })}
+                        onTouchMove={handleTouchMoveDrag}
+                        onTouchEnd={handleTouchEndDrag}
+                        className="touch-none cursor-grab active:cursor-grabbing text-slate-500 hover:text-emerald-300 p-0.5"
+                        title="드래그하여 순번 이동"
+                      >
+                        <GripVertical className="w-4 h-4" />
+                      </span>
+                      <div className="flex flex-col items-center w-4">
+                        <button onClick={() => onMoveLineup(idx, -1)} disabled={idx === 0} className="text-slate-400 disabled:opacity-20"><ChevronUp className="w-3.5 h-3.5" /></button>
+                        <span className="text-[11px] font-black text-emerald-400">{idx + 1}</span>
+                        <button onClick={() => onMoveLineup(idx, 1)} disabled={idx === lineupPlayers.length - 1} className="text-slate-400 disabled:opacity-20"><ChevronDown className="w-3.5 h-3.5" /></button>
+                      </div>
                     </div>
                   ) : (
                     <span className="w-5 text-center text-[11px] font-black text-emerald-400 shrink-0">{idx + 1}</span>
@@ -715,8 +796,30 @@ export const RosterTab: React.FC<Props> = ({
 
           <div className="text-xs font-bold text-slate-300 px-1 pt-1">후보 / 2군 타자 ({benchBatters.length}명)</div>
           <section className="space-y-1.5">
-            {benchBatters.map((p) => (
-              <div key={p.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs">
+            {benchBatters.map((p) => {
+              const canDragBench = Boolean(state.options?.allowManualLineup && p.rosterLevel === 1);
+              return (
+              <div
+                key={p.id}
+                draggable={canDragBench}
+                onDragStart={() => canDragBench && setDragPayload({ kind: 'bench', playerId: p.id })}
+                onDragEnd={() => {
+                  setDragPayload(null);
+                  setDragOverIdx(null);
+                }}
+                className="bg-slate-900/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs"
+              >
+                {canDragBench && (
+                  <span
+                    onTouchStart={() => setDragPayload({ kind: 'bench', playerId: p.id })}
+                    onTouchMove={handleTouchMoveDrag}
+                    onTouchEnd={handleTouchEndDrag}
+                    className="touch-none cursor-grab active:cursor-grabbing text-slate-500 hover:text-emerald-300 p-0.5 shrink-0"
+                    title="선발 타순으로 드래그하여 교체"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </span>
+                )}
                 <button className="flex-1 min-w-0 text-left" onClick={() => setSelectedPlayerId(p.id)}>
                   <div className="font-bold flex items-center gap-1 flex-wrap">
                     <span className="text-[9px] px-1 py-0.5 rounded bg-slate-800">{p.rosterLevel}군</span>
@@ -743,10 +846,12 @@ export const RosterTab: React.FC<Props> = ({
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </section>
         </div>
-      )}
+        );
+      })()}
 
       {sub === 'pitchers' && (
         <div className="space-y-3">

@@ -947,6 +947,30 @@ export default function App() {
                 t.lineupIds = arr;
                 commit(next);
               }}
+              onMoveLineupTo={(fromIndex, toIndex) => {
+                if (fromIndex === toIndex) return;
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                if (fromIndex < 0 || toIndex < 0 || fromIndex >= t.lineupIds.length || toIndex >= t.lineupIds.length) return;
+                const arr = [...t.lineupIds];
+                const [moved] = arr.splice(fromIndex, 1);
+                arr.splice(toIndex, 0, moved);
+                t.lineupIds = arr;
+                commit(next, `타순 변경 (${fromIndex + 1}번 → ${toIndex + 1}번)`);
+              }}
+              onReplaceLineupSlot={(slotIndex, benchPlayerId) => {
+                const next = structuredClone(state);
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                const benchP = next.players.find((x) => x.id === benchPlayerId);
+                if (!benchP || slotIndex < 0 || slotIndex >= t.lineupIds.length) return;
+                const oldStarter = next.players.find((x) => x.id === t.lineupIds[slotIndex]);
+                benchP.rosterLevel = 1;
+                if (oldStarter && oldStarter.position !== 'DH') {
+                  benchP.position = oldStarter.position;
+                }
+                t.lineupIds[slotIndex] = benchPlayerId;
+                commit(next, `${slotIndex + 1}번 타순 교체: ${oldStarter?.name ?? '기존'} ↔ ${benchP.name}`);
+              }}
               onSwapIntoLineup={(playerId) => {
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GameLogSummary, GameState, Player, Team } from '../types/game';
+import { BatterPosition, GameLogSummary, GameState, Player, Team } from '../types/game';
 import { getOwnerMissionProgress, getStandings } from '../sim/engine';
 import { Play, FastForward, Trophy, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
@@ -23,6 +23,7 @@ interface Props {
   onResolveFaComp: (offerId: string, pickedPlayerId: string | null) => void;
   onGoTradePlayer?: (playerId: string) => void;
   onEmergencyRehab?: (playerId: string) => void;
+  onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -42,6 +43,7 @@ export const HomeTab: React.FC<Props> = ({
   onResolveFaComp,
   onGoTradePlayer,
   onEmergencyRehab,
+  onChangePrimaryPosition,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -904,23 +906,27 @@ export const HomeTab: React.FC<Props> = ({
         />
       )}
 
-      {inspectPlayer && (
-        <PlayerModal
-          player={inspectPlayer}
-          teamName={userTeam.branding.fullName}
-          primaryColor={userTeam.branding.primaryColor}
-          secondaryColor={userTeam.branding.secondaryColor}
-          userRegionId={userTeam.regionId}
-          isUserPlayer
-          scoutRating={scoutCoach?.rating ?? 55}
-          scoutStyle={scoutCoach?.style}
-          isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
-          teamCash={userTeam.finances.cash}
-          onEmergencyRehab={onEmergencyRehab}
-          onGoTrade={onGoTradePlayer}
-          onClose={() => setInspectPlayer(null)}
-        />
-      )}
+      {inspectPlayer && (() => {
+        const liveInspect = state.players.find((x) => x.id === inspectPlayer.id) ?? inspectPlayer;
+        return (
+          <PlayerModal
+            player={liveInspect}
+            teamName={userTeam.branding.fullName}
+            primaryColor={userTeam.branding.primaryColor}
+            secondaryColor={userTeam.branding.secondaryColor}
+            userRegionId={userTeam.regionId}
+            isUserPlayer
+            scoutRating={scoutCoach?.rating ?? 55}
+            scoutStyle={scoutCoach?.style}
+            isForcedStarter={userTeam.forcedStarterIds?.includes(liveInspect.id)}
+            teamCash={userTeam.finances.cash}
+            onEmergencyRehab={onEmergencyRehab}
+            onGoTrade={onGoTradePlayer}
+            onChangePrimaryPosition={onChangePrimaryPosition}
+            onClose={() => setInspectPlayer(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

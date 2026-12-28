@@ -30,6 +30,7 @@ interface Props {
   onBulkRelease: (playerIds: string[]) => void;
   onEmergencyRehab?: (playerId: string) => void;
   onGoTradePlayer?: (playerId: string) => void;
+  onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
   onRefreshCoachPool: () => void;
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
 }
@@ -133,6 +134,7 @@ export const RosterTab: React.FC<Props> = ({
   onBulkRelease,
   onEmergencyRehab,
   onGoTradePlayer,
+  onChangePrimaryPosition,
   onRefreshCoachPool,
   onRespondRetiredCoach,
 }) => {
@@ -664,6 +666,7 @@ export const RosterTab: React.FC<Props> = ({
           <section className="space-y-1.5">
             {lineupPlayers.map((p, idx) => {
               const dupCount = lineupPlayers.filter((x) => x.position === p.position).length;
+              const defInfo = getEffectiveDefense(p);
               return (
                 <div key={p.id} className={`bg-slate-900 border rounded-xl p-2 flex items-center gap-2 text-xs ${dupCount > 1 ? 'border-rose-500/60' : 'border-slate-800'}`}>
                   {state.options?.allowManualLineup ? (
@@ -696,6 +699,9 @@ export const RosterTab: React.FC<Props> = ({
                       <span>{p.name}</span>
                       {renderQuickStatus(p)}
                       {dupCount > 1 && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">중복</span>}
+                      {defInfo.kind === 'converted' && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">전환</span>}
+                      {defInfo.kind === 'secondary' && <span className="text-[9px] px-1 rounded bg-amber-500/15 text-amber-200">부</span>}
+                      {defInfo.kind === 'out' && <span className="text-[9px] px-1 rounded bg-rose-500/20 text-rose-300">비적성</span>}
                       {forcedIds.includes(p.id) && <span className="text-[9px] px-1 rounded bg-sky-500/25 text-sky-300">선발지시</span>}
                       {p.isForeign && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외</span>}
                       {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
@@ -1087,6 +1093,7 @@ export const RosterTab: React.FC<Props> = ({
           onToggleForcedStarter={onToggleForcedStarter}
           onEmergencyRehab={onEmergencyRehab}
           onGoTrade={onGoTradePlayer}
+          onChangePrimaryPosition={onChangePrimaryPosition}
         />
       )}
     </div>

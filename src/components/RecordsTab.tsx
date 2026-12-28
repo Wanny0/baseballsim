@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GameState } from '../types/game';
+import { BatterPosition, GameState } from '../types/game';
 import { getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamPowerRatings, getTeamStatsSummary } from '../sim/engine';
 import { Trophy, Award } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
@@ -10,9 +10,10 @@ interface Props {
   state: GameState;
   onClaimAchievement?: (id: string) => void;
   onGoTradePlayer?: (playerId: string) => void;
+  onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
 }
 
-export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTradePlayer }) => {
+export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTradePlayer, onChangePrimaryPosition }) => {
   const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'rank' | 'history'>('standings');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [teamSub, setTeamSub] = useState<'power' | 'stats'>('power');
@@ -675,16 +676,21 @@ export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTra
         </div>
       )}
 
-      {modalPlayer && (
-        <PlayerModal
-          player={modalPlayer}
-          teamName={teamById.get(modalPlayer.teamId ?? '')?.branding.fullName ?? 'FA'}
-          primaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.primaryColor}
-          secondaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.secondaryColor}
-          onGoTrade={onGoTradePlayer}
-          onClose={() => setSelectedPlayerId(null)}
-        />
-      )}
+      {modalPlayer && (() => {
+        const isUserP = Boolean(state.teams.find((t) => t.id === modalPlayer.teamId)?.isUser);
+        return (
+          <PlayerModal
+            player={modalPlayer}
+            teamName={teamById.get(modalPlayer.teamId ?? '')?.branding.fullName ?? 'FA'}
+            primaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.primaryColor}
+            secondaryColor={teamById.get(modalPlayer.teamId ?? '')?.branding.secondaryColor}
+            isUserPlayer={isUserP}
+            onGoTrade={onGoTradePlayer}
+            onChangePrimaryPosition={isUserP ? onChangePrimaryPosition : undefined}
+            onClose={() => setSelectedPlayerId(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

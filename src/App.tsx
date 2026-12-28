@@ -14,6 +14,7 @@ import {
   calcExtensionSalary,
   calcShortTermTradePenalty,
   calcSigningBonus,
+  changePrimaryPosition,
   checkManagerRequestFulfillment,
   claimAchievementReward,
   dismissHofCandidate,
@@ -123,6 +124,14 @@ export default function App() {
   const handleGoTradeWithPlayer = (playerId: string) => {
     setTradePreset({ playerId, nonce: Date.now() });
     navigateTab('market');
+  };
+
+  const handleChangePrimaryPosition = (playerId: string, pos: BatterPosition) => {
+    if (!state) return;
+    const next = structuredClone(state);
+    const res = changePrimaryPosition(next, playerId, pos);
+    playSound(res.ok ? 'click' : 'alert');
+    commit(next, res.message);
   };
 
   useEffect(() => {
@@ -587,6 +596,7 @@ export default function App() {
                 commit(next, msg);
               }}
               onGoTradePlayer={handleGoTradeWithPlayer}
+              onChangePrimaryPosition={handleChangePrimaryPosition}
               onEmergencyRehab={(playerId) => {
                 const next = structuredClone(state);
                 const res = applyEmergencyRehab(next, playerId);
@@ -1095,6 +1105,7 @@ export default function App() {
                 commit(next, res.message);
               }}
               onGoTradePlayer={handleGoTradeWithPlayer}
+              onChangePrimaryPosition={handleChangePrimaryPosition}
               onRefreshCoachPool={() => {
                 const next = structuredClone(state);
                 const res = refreshCoachMarket(next);
@@ -1115,6 +1126,7 @@ export default function App() {
               state={state}
               userTeam={userTeam}
               onGoTradePlayer={handleGoTradeWithPlayer}
+              onChangePrimaryPosition={handleChangePrimaryPosition}
               tradePreset={tradePreset}
               onClearTradePreset={() => setTradePreset(null)}
               onDraftPlayer={(playerId) => {
@@ -1474,6 +1486,7 @@ export default function App() {
             <RecordsTab
               state={state}
               onGoTradePlayer={handleGoTradeWithPlayer}
+              onChangePrimaryPosition={handleChangePrimaryPosition}
               onClaimAchievement={(achId) => {
                 const next = structuredClone(state);
                 const res = claimAchievementReward(next, achId);

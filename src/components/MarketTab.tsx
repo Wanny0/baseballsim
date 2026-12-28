@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { GameState, Player, Position, Team } from '../types/game';
+import { BatterPosition, GameState, Player, Position, Team } from '../types/game';
 import {
   calcFaCompAmounts,
   calcFaGrade,
@@ -36,6 +36,7 @@ interface Props {
   onRespondOffer: (offerId: string, accept: boolean) => void;
   onEmergencyRehab?: (playerId: string) => void;
   onGoTradePlayer?: (playerId: string) => void;
+  onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
   tradePreset?: { playerId: string; nonce: number } | null;
   onClearTradePreset?: () => void;
 }
@@ -55,6 +56,7 @@ export const MarketTab: React.FC<Props> = ({
   onRespondOffer,
   onEmergencyRehab,
   onGoTradePlayer,
+  onChangePrimaryPosition,
   tradePreset,
   onClearTradePreset,
 }) => {
@@ -90,6 +92,23 @@ export const MarketTab: React.FC<Props> = ({
     rightTeamName: string;
     aiMode: Team['aiMode'];
   } | null>(null);
+
+  const toggleAiPkg = (aiP: Player) => {
+    if (!aiP.teamId) return;
+    if (pkgAiTeamId && pkgAiTeamId !== aiP.teamId) {
+      setPkgAiTeamId(aiP.teamId);
+      setPkgAiIds([aiP.id]);
+      return;
+    }
+    if (pkgAiIds.includes(aiP.id)) {
+      const nextIds = pkgAiIds.filter((id) => id !== aiP.id);
+      setPkgAiIds(nextIds);
+      if (nextIds.length === 0) setPkgAiTeamId(null);
+    } else if (pkgAiIds.length < 3) {
+      setPkgAiTeamId(aiP.teamId);
+      setPkgAiIds([...pkgAiIds, aiP.id]);
+    }
+  };
 
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -346,17 +365,27 @@ export const MarketTab: React.FC<Props> = ({
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
             <h3 className="text-xs font-bold text-sky-300">타팀 트레이드 매물 (쉽게 영입 가능)</h3>
             {!mySel && <div className="text-[11px] text-slate-500">내 선수가 없습니다.</div>}
-            <select
-              value={mySel?.id ?? ''}
-              onChange={(e) => setSelectedMyId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
-            >
-              {myPlayers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  교환 카드: [{p.position}] {p.name} (OVR {p.overall}, {p.age}세)
-                </option>
-              ))}
-            </select>
+            <div className="flex gap-1.5">
+              <select
+                value={mySel?.id ?? ''}
+                onChange={(e) => setSelectedMyId(e.target.value)}
+                className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
+              >
+                {myPlayers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    교환 카드: [{p.position}] {p.name} (OVR {p.overall}, {p.age}세)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!mySel}
+                onClick={() => mySel && setInspectPlayer(mySel)}
+                className="shrink-0 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 font-bold text-[11px] disabled:opacity-40"
+              >
+                정보
+              </button>
+            </div>
             {mySel && calcShortTermTradePenalty(mySel, state.year) > 0 && (
               <div className="text-[10px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2 py-1">
                 ⚠️ {mySel.name} 단기 트레이드 위약금: <b>-{calcShortTermTradePenalty(mySel, state.year)}억</b> (케미 -4 · 팬심 -3)
@@ -950,23 +979,6 @@ export const MarketTab: React.FC<Props> = ({
           }
         };
 
-        const toggleAiPkg = (aiP: Player) => {
-          if (!aiP.teamId) return;
-          if (pkgAiTeamId && pkgAiTeamId !== aiP.teamId) {
-            setPkgAiTeamId(aiP.teamId);
-            setPkgAiIds([aiP.id]);
-            return;
-          }
-          if (pkgAiIds.includes(aiP.id)) {
-            const nextIds = pkgAiIds.filter((id) => id !== aiP.id);
-            setPkgAiIds(nextIds);
-            if (nextIds.length === 0) setPkgAiTeamId(null);
-          } else if (pkgAiIds.length < 3) {
-            setPkgAiTeamId(aiP.teamId);
-            setPkgAiIds([...pkgAiIds, aiP.id]);
-          }
-        };
-
         const availMyAdd = myPlayers.filter((p) => !pkgMyIds.includes(p.id));
         const selectedAddId = availMyAdd.some((p) => p.id === addMyId) ? addMyId : availMyAdd[0]?.id ?? '';
         const primaryLeft = pkgMyPlayers[0] ?? mySel;
@@ -982,8 +994,11 @@ export const MarketTab: React.FC<Props> = ({
             <>
               {/* 3:3 Package Builder */}
               <section className="bg-slate-900 border border-slate-700/80 rounded-2xl p-3 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3 · 현금 포함)</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3 · 현금 포함)</div>
+                    <div className="text-[10px] text-slate-400">선수 클릭 시 능력치·상세 정보 확인</div>
+                  </div>
                   {(pkgMyIds.length > 0 || pkgAiIds.length > 0 || pkgCashOffer > 0 || pkgAiCashOffer > 0 || Boolean(pkgAiTeamId)) && (
                     <button
                       type="button"
@@ -994,7 +1009,7 @@ export const MarketTab: React.FC<Props> = ({
                         setPkgCashOffer(0);
                         setPkgAiCashOffer(0);
                       }}
-                      className="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300"
+                      className="shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300"
                     >
                       초기화
                     </button>
@@ -1024,14 +1039,26 @@ export const MarketTab: React.FC<Props> = ({
                             ? `${bd.raw}→${bd.weighted}`
                             : `${bd?.weighted ?? calcTradeValue(p, aiModeForPkg)}`;
                         return (
-                          <button
+                          <div
                             key={p.id}
-                            type="button"
-                            onClick={() => setPkgMyIds((prev) => prev.filter((id) => id !== p.id))}
-                            className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 flex items-center gap-1"
+                            className="text-[10px] rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 flex items-center overflow-hidden"
                           >
-                            [{p.position}] {p.name} ({label}) ×
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setInspectPlayer(p)}
+                              className="pl-2 pr-1.5 py-0.5 hover:bg-rose-500/20 transition"
+                            >
+                              [{p.position}] {p.name} (OVR {p.overall} · {label})
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`${p.name} 제외`}
+                              onClick={() => setPkgMyIds((prev) => prev.filter((id) => id !== p.id))}
+                              className="pr-2 pl-1 py-0.5 border-l border-rose-400/30 hover:bg-rose-500/30 transition font-bold"
+                            >
+                              ×
+                            </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -1049,6 +1076,17 @@ export const MarketTab: React.FC<Props> = ({
                           </option>
                         ))}
                       </select>
+                      <button
+                        type="button"
+                        disabled={!selectedAddId}
+                        onClick={() => {
+                          const target = availMyAdd.find((p) => p.id === selectedAddId);
+                          if (target) setInspectPlayer(target);
+                        }}
+                        className="shrink-0 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[10px] border border-slate-700 disabled:opacity-40"
+                      >
+                        정보
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1131,7 +1169,7 @@ export const MarketTab: React.FC<Props> = ({
                     </select>
                   )}
                   {pkgAiPlayers.length === 0 ? (
-                    <div className="text-[10px] text-slate-500">아래 목록에서 <b>+ 담기</b>하거나 상대 현금만 요구해 선수를 팔 수 있습니다.</div>
+                    <div className="text-[10px] text-slate-500">아래 목록에서 <b>+ 담기</b>하거나 선수 클릭 후 <b>트레이드 대상 지목</b>을 누르세요.</div>
                   ) : (
                     <div className="flex flex-wrap gap-1">
                       {pkgAiPlayers.map((p) => {
@@ -1139,14 +1177,26 @@ export const MarketTab: React.FC<Props> = ({
                         const bd = pkgEval.aiBreakdown.find((b) => b.playerId === p.id);
                         const dispVal = bd?.weighted ?? (p.onTradeBlock ? Math.max(1, Math.round(rawVal * 0.85)) : rawVal);
                         return (
-                          <button
+                          <div
                             key={p.id}
-                            type="button"
-                            onClick={() => toggleAiPkg(p)}
-                            className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 flex items-center gap-1"
+                            className="text-[10px] rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 flex items-center overflow-hidden"
                           >
-                            [{p.position}] {p.name} ({dispVal < rawVal ? `${rawVal}→${dispVal}` : dispVal}) ×
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => setInspectPlayer(p)}
+                              className="pl-2 pr-1.5 py-0.5 hover:bg-sky-500/20 transition"
+                            >
+                              [{p.position}] {p.name} (OVR {p.overall} · {dispVal < rawVal ? `${rawVal}→${dispVal}` : dispVal})
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`${p.name} 제외`}
+                              onClick={() => toggleAiPkg(p)}
+                              className="pr-2 pl-1 py-0.5 border-l border-sky-400/30 hover:bg-sky-500/30 transition font-bold"
+                            >
+                              ×
+                            </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -1397,33 +1447,60 @@ export const MarketTab: React.FC<Props> = ({
         );
       })()}
 
-      {inspectPlayer && (
-        <PlayerModal
-          player={inspectPlayer}
-          teamName={
-            inspectPlayer.teamId
-              ? teamById.get(inspectPlayer.teamId)?.branding.fullName ?? '소속 미정'
-              : state.faPool.some((x) => x.id === inspectPlayer.id)
-              ? 'FA 시장'
-              : state.draftPool.some((x) => x.id === inspectPlayer.id)
-              ? '신인 드래프트'
-              : '외국인 후보'
-          }
-          primaryColor={inspectPlayer.teamId ? teamById.get(inspectPlayer.teamId)?.branding.primaryColor : undefined}
-          secondaryColor={inspectPlayer.teamId ? teamById.get(inspectPlayer.teamId)?.branding.secondaryColor : undefined}
-          userRegionId={userTeam.regionId}
-          isUserPlayer={inspectPlayer.teamId === userTeam.id}
-          scoutRating={scoutRating}
-          scoutStyle={scoutStyle}
-          isForcedStarter={userTeam.forcedStarterIds?.includes(inspectPlayer.id)}
-          teamCash={userTeam.finances.cash}
-          onClose={() => setInspectPlayer(null)}
-          onToggleTradeBlock={inspectPlayer.teamId === userTeam.id ? onToggleTradeBlock : undefined}
-          onReleasePlayer={inspectPlayer.teamId === userTeam.id ? onReleasePlayer : undefined}
-          onEmergencyRehab={inspectPlayer.teamId === userTeam.id ? onEmergencyRehab : undefined}
-          onGoTrade={onGoTradePlayer}
-        />
-      )}
+      {inspectPlayer && (() => {
+        const liveInspect =
+          state.players.find((x) => x.id === inspectPlayer.id) ??
+          state.faPool.find((x) => x.id === inspectPlayer.id) ??
+          state.draftPool.find((x) => x.id === inspectPlayer.id) ??
+          state.foreignPool.find((x) => x.id === inspectPlayer.id) ??
+          inspectPlayer;
+        const isOppPlayer = Boolean(liveInspect.teamId && liveInspect.teamId !== userTeam.id);
+        const oppOwner = liveInspect.teamId ? teamById.get(liveInspect.teamId) : undefined;
+        const untouchReason = isOppPlayer ? getTradeUntouchableReason(liveInspect, oppOwner, state.players) : null;
+        const inOppPkg = pkgAiIds.includes(liveInspect.id);
+        const oppPkgFull = !inOppPkg && pkgAiTeamId === liveInspect.teamId && pkgAiIds.length >= 3;
+        return (
+          <PlayerModal
+            player={liveInspect}
+            teamName={
+              liveInspect.teamId
+                ? oppOwner?.branding.fullName ?? '소속 미정'
+                : state.faPool.some((x) => x.id === liveInspect.id)
+                ? 'FA 시장'
+                : state.draftPool.some((x) => x.id === liveInspect.id)
+                ? '신인 드래프트'
+                : '외국인 후보'
+            }
+            primaryColor={liveInspect.teamId ? oppOwner?.branding.primaryColor : undefined}
+            secondaryColor={liveInspect.teamId ? oppOwner?.branding.secondaryColor : undefined}
+            userRegionId={userTeam.regionId}
+            isUserPlayer={liveInspect.teamId === userTeam.id}
+            scoutRating={scoutRating}
+            scoutStyle={scoutStyle}
+            isForcedStarter={userTeam.forcedStarterIds?.includes(liveInspect.id)}
+            teamCash={userTeam.finances.cash}
+            onClose={() => setInspectPlayer(null)}
+            onToggleTradeBlock={liveInspect.teamId === userTeam.id ? onToggleTradeBlock : undefined}
+            onReleasePlayer={liveInspect.teamId === userTeam.id ? onReleasePlayer : undefined}
+            onEmergencyRehab={liveInspect.teamId === userTeam.id ? onEmergencyRehab : undefined}
+            onChangePrimaryPosition={liveInspect.teamId === userTeam.id ? onChangePrimaryPosition : undefined}
+            onGoTrade={onGoTradePlayer}
+            tradeTargetAction={
+              isOppPlayer && !tradeLocked
+                ? {
+                    inPackage: inOppPkg,
+                    disabled: oppPkgFull || Boolean(untouchReason),
+                    disabledReason: untouchReason ? `핵심 선수 (${untouchReason})` : '상대 패키지 정원(3명) 초과',
+                    onToggle: () => {
+                      setSub('trade');
+                      toggleAiPkg(liveInspect);
+                    },
+                  }
+                : undefined
+            }
+          />
+        );
+      })()}
     </div>
   );
 };

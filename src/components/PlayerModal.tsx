@@ -1,9 +1,24 @@
 import React, { useState } from 'react';
-import { Player } from '../types/game';
-import { displayScoutPotential, formatIP, formatPersonalityGrade, getEffectiveDefense, getEmergencyRehabCost, getPlayerBattingMetrics, getPlayerJerseyNumber, getPlayerPitchingMetrics, getRegionName, getScoutReport, isSameProvince } from '../sim/engine';
-import { X, ArrowLeftRight, Star, Megaphone } from 'lucide-react';
+import { BatterPosition, Player } from '../types/game';
+import {
+  displayScoutPotential,
+  formatIP,
+  formatPersonalityGrade,
+  getEffectiveDefense,
+  getEmergencyRehabCost,
+  getPlayerBattingMetrics,
+  getPlayerJerseyNumber,
+  getPlayerPitchingMetrics,
+  getRegionName,
+  getScoutReport,
+  isSameProvince,
+  previewPrimaryPositionChange,
+} from '../sim/engine';
+import { X, ArrowLeftRight, Star, Megaphone, Shuffle } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
 import { useBackHandler } from '../utils/backNav';
+
+const BATTER_POSITION_LIST: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
 
 interface Props {
   player: Player;
@@ -24,6 +39,13 @@ interface Props {
   onToggleForcedStarter?: (playerId: string) => void;
   onEmergencyRehab?: (playerId: string) => void;
   onGoTrade?: (playerId: string) => void;
+  onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
+  tradeTargetAction?: {
+    inPackage: boolean;
+    disabled?: boolean;
+    disabledReason?: string;
+    onToggle: () => void;
+  };
 }
 
 export const PlayerModal: React.FC<Props> = ({
@@ -45,16 +67,26 @@ export const PlayerModal: React.FC<Props> = ({
   onToggleForcedStarter,
   onEmergencyRehab,
   onGoTrade,
+  onChangePrimaryPosition,
+  tradeTargetAction,
 }) => {
   useBackHandler(true, onClose);
   const grades = formatPersonalityGrade(player);
   const isLocal = Boolean(userRegionId && isSameProvince(player, userRegionId));
   const [statView, setStatView] = useState<'season' | 'career' | 'farm'>('season');
+  const [posPanelOpen, setPosPanelOpen] = useState(false);
+  const [selectedPos, setSelectedPos] = useState<BatterPosition>(
+    ((player.primaryPosition ?? player.position) as BatterPosition) || 'DH',
+  );
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);
   const pCareer = getPlayerPitchingMetrics(player.careerStats);
   const def = getEffectiveDefense(player);
+  const curPrimary = (player.primaryPosition ?? player.position) as BatterPosition;
+  const natPos = (player.naturalPosition ?? curPrimary) as BatterPosition;
+  const natSec = player.naturalSecondaries ?? player.secondaryPositions ?? [];
+  const isConverted = Boolean(!player.isPitcher && player.naturalPosition && player.naturalPosition !== curPrimary);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
@@ -75,6 +107,11 @@ export const PlayerModal: React.FC<Props> = ({
                 <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
                   {player.preferredRole ?? player.position}
                 </span>
+                {isConverted && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                    원: {player.naturalPosition} · 전환
+                  </span>
+                )}
                 {!player.isPitcher && player.secondaryPositions && player.secondaryPositions.length > 0 && (
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
                     부포지션: {player.secondaryPositions.join('/')}
@@ -320,6 +357,9 @@ export const PlayerModal: React.FC<Props> = ({
                         <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full ${g.bar}`} style={{ width: `${pct}%` }} />
                         </div>
+                        {it.label === '수비' && def.kind !== 'primary' && def.note && (
+                          <div className="text-[9px] text-amber-300/90 text-right">{def.note}</div>
+                        )}
                       </div>
                     );
                   })}
@@ -494,7 +534,32 @@ export const PlayerModal: React.FC<Props> = ({
           )}
         </section>
 
-        {onGoTrade && player.teamId !== null && (
+        {tradeTargetAction && !isUserPlayer && (
+          <button
+            type="button"
+            disabled={!tradeTargetAction.inPackage && Boolean(tradeTargetAction.disabled)}
+            onClick={() => {
+              tradeTargetAction.onToggle();
+              if (!tradeTargetAction.inPackage) onClose();
+            }}
+            className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+              tradeTargetAction.inPackage
+                ? 'bg-sky-500/20 border-sky-400 text-sky-200 hover:bg-sky-500/30'
+                : tradeTargetAction.disabled
+                ? 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                : 'bg-sky-500 text-slate-950 border-sky-400 hover:bg-sky-400'
+            }`}
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            {tradeTargetAction.inPackage
+              ? '트레이드 대상 해제 (패키지에서 빼기)'
+              : tradeTargetAction.disabled
+              ? tradeTargetAction.disabledReason ?? '트레이드 대상 지정 불가'
+              : '트레이드 대상 지목 (+ 패키지에 담기)'}
+          </button>
+        )}
+
+        {onGoTrade && player.teamId !== null && !tradeTargetAction && (
           <button
             onClick={() => {
               onGoTrade(player.id);
@@ -505,6 +570,105 @@ export const PlayerModal: React.FC<Props> = ({
             <ArrowLeftRight className="w-3.5 h-3.5" />
             {isUserPlayer ? '이 선수로 트레이드 제안하기' : '이 선수 트레이드 영입 시도'}
           </button>
+        )}
+
+        {isUserPlayer && !player.isPitcher && onChangePrimaryPosition && (
+          <section className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPos(curPrimary);
+                setPosPanelOpen((v) => !v);
+              }}
+              className="w-full flex items-center justify-between text-xs font-bold text-slate-200"
+            >
+              <span className="flex items-center gap-1.5">
+                <Shuffle className="w-3.5 h-3.5 text-amber-300" />
+                주포지션 변경 (수비 보정)
+              </span>
+              <span className="text-[10px] text-amber-300">
+                현재 {curPrimary} {posPanelOpen ? '▲' : '▼'}
+              </span>
+            </button>
+
+            {posPanelOpen && (() => {
+              const preview = previewPrimaryPositionChange(player, selectedPos);
+              const changed = selectedPos !== curPrimary;
+              const defDelta = preview.nextEffectiveDefense - preview.currentEffectiveDefense;
+              const ovrDelta = preview.nextOvr - preview.currentOvr;
+              return (
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-5 gap-1">
+                    {BATTER_POSITION_LIST.map((pos) => {
+                      const isCur = pos === curPrimary;
+                      const isNat = pos === natPos;
+                      const isNatSec = natSec.includes(pos) && !isNat;
+                      const isSel = pos === selectedPos;
+                      return (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => setSelectedPos(pos)}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold border transition flex flex-col items-center justify-center leading-tight ${
+                            isSel
+                              ? 'bg-amber-400 border-amber-300 text-slate-950'
+                              : isCur
+                              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                              : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <span>{pos}</span>
+                          <span className={`text-[8px] ${isSel ? 'text-slate-800' : 'text-slate-400'}`}>
+                            {isCur ? '현재' : isNat ? '원' : isNatSec ? '부' : '전환'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {changed && (
+                    <div className="bg-slate-900 border border-slate-700 rounded-lg p-2 text-[11px] space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-amber-300 font-bold">
+                          {curPrimary} → {selectedPos} · {preview.isRevertToNatural ? '원포지션 복귀' : preview.label}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-[10px] text-slate-300">
+                        <span>
+                          실효 수비:{' '}
+                          <b className={defDelta < 0 ? 'text-rose-300' : defDelta > 0 ? 'text-emerald-300' : 'text-slate-100'}>
+                            {selectedPos === 'DH' ? '없음' : `${preview.currentEffectiveDefense} → ${preview.nextEffectiveDefense} (${defDelta >= 0 ? `+${defDelta}` : defDelta})`}
+                          </b>
+                        </span>
+                        <span>
+                          OVR:{' '}
+                          <b className={ovrDelta < 0 ? 'text-rose-300' : ovrDelta > 0 ? 'text-emerald-300' : 'text-slate-100'}>
+                            {preview.currentOvr} → {preview.nextOvr} ({ovrDelta >= 0 ? `+${ovrDelta}` : ovrDelta})
+                          </b>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!changed}
+                    onClick={() => {
+                      onChangePrimaryPosition(player.id, selectedPos);
+                      setPosPanelOpen(false);
+                    }}
+                    className={`w-full py-2 rounded-lg text-[11px] font-bold transition ${
+                      changed
+                        ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {changed ? `주포지션 ${selectedPos}(으)로 변경 적용` : '변경할 포지션을 선택하세요'}
+                  </button>
+                </div>
+              );
+            })()}
+          </section>
         )}
 
         {isUserPlayer && (

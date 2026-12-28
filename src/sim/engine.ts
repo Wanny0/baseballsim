@@ -31,6 +31,7 @@ import { REGIONS } from '../data/world';
 import {
   autoSetLineupAndRotation,
   calcOverall,
+  calcPositionConversionAdjustment,
   calcSuggestedSalary,
   clamp,
   emptyStats,
@@ -42,10 +43,13 @@ import {
   generatePlayer,
   generateSchedule,
   generateSponsorOffers,
+  getEffectiveDefense,
   rand,
   randInt,
   uid,
 } from './generator';
+
+export { calcPositionConversionAdjustment, getEffectiveDefense };
 
 export const LUXURY_TAX_RATE = 0.4;
 
@@ -3400,6 +3404,9 @@ export function applySpecialTraining(
       return { ok: false, message: '이미 보유한 포지션입니다.' };
     }
     p.secondaryPositions = [...sec, pos];
+    if (p.naturalSecondaries && !p.naturalSecondaries.includes(pos)) {
+      p.naturalSecondaries = [...p.naturalSecondaries, pos];
+    }
     detail = `부포지션 ${pos} 습득`;
   }
 
@@ -3567,14 +3574,115 @@ export function getTeamFame(team: Team, players: Player[]): number {
   return Math.min(99, top.reduce((a, b) => a + b, 0) / top.length + retiredBonus);
 }
 
-export function getEffectiveDefense(p: Player): { base: number; effective: number; kind: 'primary' | 'secondary' | 'out' } {
-  const base = p.batter?.defense ?? 50;
-  if (p.isPitcher || !p.primaryPosition || p.position === 'DH') return { base, effective: base, kind: 'primary' };
-  if (p.position === p.primaryPosition) return { base, effective: base, kind: 'primary' };
-  if (p.secondaryPositions?.includes(p.position as any)) {
-    return { base, effective: Math.round(base * 0.88), kind: 'secondary' };
+export function previewPrimaryPositionChange(
+  p: Player,
+  targetPos: BatterPosition,
+): {
+  naturalPos: BatterPosition;
+  currentPrimary: BatterPosition;
+  targetPos: BatterPosition;
+  baseDefense: number;
+  currentEffectiveDefense: number;
+  nextEffectiveDefense: number;
+  currentOvr: number;
+  nextOvr: number;
+  multiplier: number;
+  label: string;
+  isRevertToNatural: boolean;
+  isNaturalSecondary: boolean;
+} {
+  const currentPrimary = (p.primaryPosition ?? p.position) as BatterPosition;
+  const naturalPos = (p.naturalPosition ?? currentPrimary) as BatterPosition;
+  const naturalSecondaries = p.naturalSecondaries ?? p.secondaryPositions ?? [];
+  const isNaturalSecondary = naturalSecondaries.includes(targetPos);
+  const conv = calcPositionConversionAdjustment(naturalPos, targetPos, isNaturalSecondary);
+  const baseDefense = p.batter?.defense ?? 50;
+  const currentEffectiveDefense = getEffectiveDefense(p, currentPrimary).effective;
+  const nextEffectiveDefense =
+    targetPos === 'DH' || targetPos === naturalPos
+      ? baseDefense
+      : clamp(Math.round(baseDefense * conv.multiplier), 20, 95);
+  const nextOvr = calcOverall({
+    ...p,
+    primaryPosition: targetPos,
+    position: targetPos,
+    naturalPosition: naturalPos,
+    naturalSecondaries,
+  });
+
+  return {
+    naturalPos,
+    currentPrimary,
+    targetPos,
+    baseDefense,
+    currentEffectiveDefense,
+    nextEffectiveDefense,
+    currentOvr: p.overall,
+    nextOvr,
+    multiplier: conv.multiplier,
+    label: conv.label,
+    isRevertToNatural: targetPos === naturalPos,
+    isNaturalSecondary,
+  };
+}
+
+export function changePrimaryPosition(
+  state: GameState,
+  playerId: string,
+  newPos: BatterPosition,
+): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  const p = state.players.find((x) => x.id === playerId && x.teamId === userTeam.id);
+  if (!p) return { ok: false, message: '소속 선수를 찾을 수 없습니다.' };
+  if (p.isPitcher) return { ok: false, message: '투수는 야수 주포지션으로 변경할 수 없습니다.' };
+
+  const allowed: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'];
+  if (!allowed.includes(newPos)) {
+    return { ok: false, message: '올바른 포지션을 선택하세요.' };
   }
-  return { base, effective: Math.round(base * 0.68), kind: 'out' };
+
+  const prevPrimary = (p.primaryPosition ?? p.position) as BatterPosition;
+  if (prevPrimary === newPos) {
+    return { ok: false, message: `이미 주포지션이 ${newPos}입니다.` };
+  }
+
+  const beforeDef = getEffectiveDefense(p, prevPrimary).effective;
+  const beforeOvr = p.overall;
+
+  if (!p.naturalPosition) {
+    p.naturalPosition = prevPrimary;
+  }
+  if (!p.naturalSecondaries) {
+    p.naturalSecondaries = [...(p.secondaryPositions ?? [])];
+  }
+
+  const nextSec: BatterPosition[] = [];
+  const pushUnique = (pos: BatterPosition) => {
+    if (pos !== newPos && pos !== 'DH' && !nextSec.includes(pos)) {
+      nextSec.push(pos);
+    }
+  };
+  if (prevPrimary !== 'DH') pushUnique(prevPrimary);
+  if (p.naturalPosition && p.naturalPosition !== 'DH') pushUnique(p.naturalPosition);
+  for (const s of p.naturalSecondaries) pushUnique(s);
+  p.secondaryPositions = nextSec.slice(0, 3);
+
+  p.primaryPosition = newPos;
+  p.position = newPos;
+  p.overall = calcOverall(p);
+  p.potential = Math.max(p.potential, p.overall);
+
+  const afterDef = getEffectiveDefense(p, newPos).effective;
+  const afterOvr = p.overall;
+
+  autoSetLineupAndRotation(userTeam, state.players);
+
+  const defNote = newPos === 'DH' ? '수비 없음' : `수비 ${beforeDef}→${afterDef}`;
+  return {
+    ok: true,
+    message: `${p.name} 주포지션 변경: ${prevPrimary} → ${newPos} (${defNote}, OVR ${beforeOvr}→${afterOvr})`,
+  };
 }
 
 export function simulateAiToAiTrade(state: GameState, day: number): void {

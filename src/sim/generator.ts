@@ -94,7 +94,111 @@ export function emptyStats(): PlayerSeasonStats {
   };
 }
 
-export function calcOverall(p: Pick<Player, 'isPitcher' | 'batter' | 'pitcher' | 'position'>): number {
+const POS_DIFFICULTY: Record<BatterPosition, number> = {
+  C: 92,
+  SS: 86,
+  CF: 78,
+  '2B': 72,
+  '3B': 68,
+  RF: 60,
+  LF: 54,
+  '1B': 45,
+  DH: 0,
+};
+
+function posGroup(pos: BatterPosition): 'C' | 'DH' | 'OF' | 'IF' {
+  if (pos === 'C') return 'C';
+  if (pos === 'DH') return 'DH';
+  if (pos === 'LF' || pos === 'CF' || pos === 'RF') return 'OF';
+  return 'IF';
+}
+
+export function calcPositionConversionAdjustment(
+  naturalPos: BatterPosition,
+  targetPos: BatterPosition,
+  isNaturalSecondary: boolean,
+): { multiplier: number; label: string } {
+  if (targetPos === 'DH' || targetPos === naturalPos) {
+    return {
+      multiplier: 1.0,
+      label: targetPos === 'DH' ? '지명타자 (수비 없음)' : '원포지션 (보정 없음)',
+    };
+  }
+  const diff = POS_DIFFICULTY[targetPos] - POS_DIFFICULTY[naturalPos];
+  if (isNaturalSecondary) {
+    return diff <= 0
+      ? { multiplier: 0.96, label: '부포지션 전환 (수비 -4%)' }
+      : { multiplier: 0.91, label: '부포지션 상향 전환 (수비 -9%)' };
+  }
+  const crossGroup = posGroup(naturalPos) !== posGroup(targetPos);
+  if (diff <= -15) {
+    const multiplier = crossGroup ? 0.84 : 0.88;
+    return {
+      multiplier,
+      label: crossGroup ? '하향 포지션 전환 (수비 -16%)' : '하향 포지션 전환 (수비 -12%)',
+    };
+  }
+  if (diff <= 10) {
+    const multiplier = crossGroup ? 0.78 : 0.84;
+    return {
+      multiplier,
+      label: crossGroup ? '타포지션 전환 (수비 -22%)' : '유사 포지션 전환 (수비 -16%)',
+    };
+  }
+  const hardStep = Math.min(0.16, (diff - 10) * 0.004);
+  const catcherPenalty = targetPos === 'C' ? 0.08 : 0;
+  const multiplier = clamp(0.82 - hardStep - (crossGroup ? 0.05 : 0) - catcherPenalty, 0.55, 0.84);
+  const pct = Math.round((1 - multiplier) * 100);
+  return {
+    multiplier,
+    label: targetPos === 'C' ? `포수 전환 (수비 -${pct}%)` : `상향 포지션 전환 (수비 -${pct}%)`,
+  };
+}
+
+export function getEffectiveDefense(
+  p: Pick<
+    Player,
+    'isPitcher' | 'batter' | 'position' | 'primaryPosition' | 'secondaryPositions' | 'naturalPosition' | 'naturalSecondaries'
+  >,
+  overridePos?: BatterPosition,
+): { base: number; effective: number; kind: 'primary' | 'converted' | 'secondary' | 'out'; note?: string } {
+  const base = p.batter?.defense ?? 50;
+  const pos = (overridePos ?? p.position) as BatterPosition;
+  if (p.isPitcher || pos === 'DH') return { base, effective: base, kind: 'primary' };
+  const natPos = (p.naturalPosition ?? p.primaryPosition ?? pos) as BatterPosition;
+  const natSec = p.naturalSecondaries ?? p.secondaryPositions ?? [];
+  if (pos === natPos) return { base, effective: base, kind: 'primary' };
+  if (overridePos !== undefined || pos === p.primaryPosition) {
+    const conv = calcPositionConversionAdjustment(natPos, pos, natSec.includes(pos));
+    return {
+      base,
+      effective: clamp(Math.round(base * conv.multiplier), 20, 95),
+      kind: 'converted',
+      note: conv.label,
+    };
+  }
+  if (p.secondaryPositions?.includes(pos)) {
+    return {
+      base,
+      effective: clamp(Math.round(base * 0.88), 20, 95),
+      kind: 'secondary',
+      note: '부포지션 출전 (-12%)',
+    };
+  }
+  return {
+    base,
+    effective: clamp(Math.round(base * 0.68), 20, 95),
+    kind: 'out',
+    note: '비적성 포지션 (-32%)',
+  };
+}
+
+export function calcOverall(
+  p: Pick<
+    Player,
+    'isPitcher' | 'batter' | 'pitcher' | 'position' | 'primaryPosition' | 'secondaryPositions' | 'naturalPosition' | 'naturalSecondaries'
+  >,
+): number {
   if (p.isPitcher && p.pitcher) {
     const { stuff, control, breaking, stamina } = p.pitcher;
     if (p.position === 'SP') {
@@ -103,13 +207,15 @@ export function calcOverall(p: Pick<Player, 'isPitcher' | 'batter' | 'pitcher' |
     return Math.round(stuff * 0.42 + control * 0.28 + breaking * 0.24 + stamina * 0.06);
   }
   if (p.batter) {
-    const { contact, power, eye, speed, defense } = p.batter;
-    const defWeight = p.position === 'C' || p.position === 'SS' || p.position === 'CF' ? 0.2 : 0.1;
-    const powWeight = p.position === 'DH' || p.position === '1B' ? 0.32 : 0.24;
+    const { contact, power, eye, speed } = p.batter;
+    const primaryPos = (p.primaryPosition ?? p.position) as BatterPosition;
+    const effDef = getEffectiveDefense(p, primaryPos).effective;
+    const defWeight = primaryPos === 'C' || primaryPos === 'SS' || primaryPos === 'CF' ? 0.2 : 0.1;
+    const powWeight = primaryPos === 'DH' || primaryPos === '1B' ? 0.32 : 0.24;
     const conWeight = 0.36;
     const eyeWeight = 0.2;
     const spdWeight = Math.max(0.05, 1 - (defWeight + powWeight + conWeight + eyeWeight));
-    return Math.round(contact * conWeight + power * powWeight + eye * eyeWeight + speed * spdWeight + defense * defWeight);
+    return Math.round(contact * conWeight + power * powWeight + eye * eyeWeight + speed * spdWeight + effDef * defWeight);
   }
   return 50;
 }
@@ -868,29 +974,47 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
   // 4-pass defensive assignment: keep primary-position players at their natural positions
   // (avoiding swaps like 2B ↔ 3B), and only promote unused bench players to upgrade clearly weak slots.
   const defensivePositions: BatterPosition[] = ['C', 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF'];
+  const forcedIds = new Set(team.forcedStarterIds ?? []);
   const slotPlayer = new Map<BatterPosition, Player>();
   const usedIds = new Set<string>();
 
-  // Pass 1: Primary positions first
+  // Pass 1: Primary positions first (forced starters win ties / within 4 OVR)
   for (const reqPos of defensivePositions) {
     const primaryMatch = bPool
       .filter((p) => !usedIds.has(p.id) && (p.primaryPosition ?? p.position) === reqPos)
-      .sort((a, b) => b.overall - a.overall)[0];
+      .sort((a, b) => {
+        const aScore = a.overall + (forcedIds.has(a.id) ? 4.5 : 0);
+        const bScore = b.overall + (forcedIds.has(b.id) ? 4.5 : 0);
+        return bScore - aScore;
+      })[0];
     if (primaryMatch) {
       slotPlayer.set(reqPos, primaryMatch);
       usedIds.add(primaryMatch.id);
     }
   }
 
-  // Pass 2: Fill empty defensive positions
+  // Pass 2: Fill empty defensive positions using effective defense and position groups
   for (const reqPos of defensivePositions) {
     if (slotPlayer.has(reqPos)) continue;
     const secondaryMatch = bPool
       .filter((p) => !usedIds.has(p.id) && p.secondaryPositions?.includes(reqPos))
-      .sort((a, b) => b.overall - a.overall)[0];
+      .sort((a, b) => {
+        const aDhPen = (a.primaryPosition ?? a.position) === 'DH' ? -15 : 0;
+        const bDhPen = (b.primaryPosition ?? b.position) === 'DH' ? -15 : 0;
+        const aScore = a.overall + aDhPen + (getEffectiveDefense(a, reqPos).effective - 55) * 0.25;
+        const bScore = b.overall + bDhPen + (getEffectiveDefense(b, reqPos).effective - 55) * 0.25;
+        return bScore - aScore;
+      })[0];
+    const reqGroup = posGroup(reqPos);
+    const fallbackScore = (p: Player) => {
+      const prim = (p.primaryPosition ?? p.position) as BatterPosition;
+      const sameGrp = posGroup(prim) === reqGroup ? 6 : 0;
+      const dhPen = prim === 'DH' ? -15 : 0;
+      return p.overall + sameGrp + dhPen + (getEffectiveDefense(p, reqPos).effective - 55) * 0.25;
+    };
     const fallbackMatch = bPool
       .filter((p) => !usedIds.has(p.id))
-      .sort((a, b) => b.overall - a.overall)[0];
+      .sort((a, b) => fallbackScore(b) - fallbackScore(a))[0];
     const chosen = secondaryMatch ?? fallbackMatch;
     if (chosen) {
       slotPlayer.set(reqPos, chosen);
@@ -898,14 +1022,19 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
     }
   }
 
-  // Pass 3: Upgrade weak primary starters ONLY from unused bench players with secondary position
+  // Pass 3: Upgrade clearly weak primary starters ONLY from unused bench players with secondary position (never pull primary DH)
   for (const reqPos of defensivePositions) {
     const cur = slotPlayer.get(reqPos);
-    if (!cur) continue;
+    if (!cur || forcedIds.has(cur.id)) continue;
     const cand = bPool
-      .filter((p) => !usedIds.has(p.id) && p.secondaryPositions?.includes(reqPos))
+      .filter(
+        (p) =>
+          !usedIds.has(p.id) &&
+          (p.primaryPosition ?? p.position) !== 'DH' &&
+          p.secondaryPositions?.includes(reqPos),
+      )
       .sort((a, b) => b.overall - a.overall)[0];
-    const penalty = reqPos === 'C' || reqPos === 'SS' ? 5 : 3.5;
+    const penalty = reqPos === 'C' || reqPos === 'SS' ? 8 : reqPos === 'CF' || reqPos === '2B' || reqPos === '3B' ? 6 : 5;
     if (cand && cand.overall - penalty > cur.overall) {
       slotPlayer.set(reqPos, cand);
       usedIds.add(cand.id);
@@ -913,15 +1042,17 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
     }
   }
 
-  // Pass 4: Finalize defensive positions, assign DH from remaining batters, and restore bench positions
+  // Pass 4: Finalize defensive positions, assign DH from remaining batters (preferring primary DH), and restore bench positions
   const assigned: Player[] = [];
   for (const [reqPos, p] of slotPlayer.entries()) {
     p.position = reqPos;
     assigned.push(p);
   }
 
-  const offScore = (p: Player) =>
-    p.batter ? p.batter.contact * 0.35 + p.batter.power * 0.4 + p.batter.eye * 0.25 : p.overall;
+  const offScore = (p: Player) => {
+    const base = p.batter ? p.batter.contact * 0.35 + p.batter.power * 0.4 + p.batter.eye * 0.25 : p.overall;
+    return base + ((p.primaryPosition ?? p.position) === 'DH' ? 12 : 0);
+  };
   const dhCandidate = bPool
     .filter((p) => !usedIds.has(p.id))
     .sort((a, b) => offScore(b) - offScore(a))[0];

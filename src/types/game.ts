@@ -137,8 +137,10 @@ export interface Player {
   fame?: number; // 0..100 인기도/유명도
   condition?: number; // 0..100 컨디션
   favorite?: boolean; // 즐겨찾기
-  primaryPosition?: BatterPosition; // 원래 주포지션
+  primaryPosition?: BatterPosition; // 현재 주포지션
   secondaryPositions?: BatterPosition[]; // 멀티포지션(부포지션)
+  naturalPosition?: BatterPosition; // 타고난 원포지션 (수동 주포지션 변경 시 최초 기록)
+  naturalSecondaries?: BatterPosition[]; // 타고난 부포지션(+특훈 습득) 목록
   tradeRequested?: boolean; // 불만/출전 부족으로 트레이드 요청
   aiBidTeamId?: string;
   aiBidSalary?: number;

@@ -1104,6 +1104,100 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
   team.closerId = bestRP ? bestRP.id : null;
 }
 
+/**
+ * 유저가 지정한 타순·포지션·선발 로테이션·마무리 순번을 절대 초기화하지 않고,
+ * 부상/방출/트레이드 등으로 비어 있는 슬롯만 최소한으로 보충한다.
+ */
+export function preserveAndPatchLineupAndRotation(team: Team, players: Player[]): void {
+  const tp = players.filter((p) => p.teamId === team.id);
+  const byId = new Map(tp.map((p) => [p.id, p]));
+  const healthyL1Batters = tp.filter((p) => !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
+  const fallbackBatters = tp.filter((p) => !p.isPitcher && p.injuryDays === 0);
+  const bPool = healthyL1Batters.length >= 9 ? healthyL1Batters : fallbackBatters;
+
+  if ((team.lineupIds ?? []).length === 0) {
+    autoSetLineupAndRotation(team, players);
+    return;
+  }
+
+  // 1) Preserve valid healthy 1군 batters in their exact batting order & field position
+  const nextLineup: string[] = [];
+  const usedBat = new Set<string>();
+  const missingPositions: { idx: number; pos?: BatterPosition }[] = [];
+
+  for (let i = 0; i < Math.min(9, team.lineupIds.length); i++) {
+    const id = team.lineupIds[i];
+    const p = byId.get(id);
+    if (p && !p.isPitcher && p.injuryDays === 0 && (p.rosterLevel === 1 || healthyL1Batters.length < 9) && !usedBat.has(id)) {
+      nextLineup.push(id);
+      usedBat.add(id);
+    } else {
+      nextLineup.push('');
+      missingPositions.push({ idx: i, pos: p && !p.isPitcher ? (p.position as BatterPosition) : undefined });
+    }
+  }
+  while (nextLineup.length < 9) {
+    missingPositions.push({ idx: nextLineup.length, pos: undefined });
+    nextLineup.push('');
+  }
+
+  for (const miss of missingPositions) {
+    const repl = bPool
+      .filter((x) => !usedBat.has(x.id))
+      .sort((a, b) => {
+        const aFit = miss.pos && (a.primaryPositions?.includes(miss.pos) || a.primaryPosition === miss.pos) ? 10 : miss.pos && a.secondaryPositions?.includes(miss.pos) ? 5 : 0;
+        const bFit = miss.pos && (b.primaryPositions?.includes(miss.pos) || b.primaryPosition === miss.pos) ? 10 : miss.pos && b.secondaryPositions?.includes(miss.pos) ? 5 : 0;
+        return b.overall + bFit - (a.overall + aFit);
+      })[0];
+    if (repl) {
+      if (miss.pos) repl.position = miss.pos;
+      usedBat.add(repl.id);
+      nextLineup[miss.idx] = repl.id;
+    }
+  }
+  team.lineupIds = nextLineup.filter(Boolean);
+
+  // 2) Preserve valid healthy 1군 starters in exact rotation order
+  const healthyL1Pitchers = tp.filter((p) => p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
+  const fallbackPitchers = tp.filter((p) => p.isPitcher && p.injuryDays === 0);
+  const pPool = healthyL1Pitchers.length >= 5 ? healthyL1Pitchers : fallbackPitchers;
+
+  const nextRot: string[] = [];
+  const usedPit = new Set<string>();
+  const oldRot = team.rotationIds ?? [];
+  for (let i = 0; i < Math.min(5, oldRot.length); i++) {
+    const id = oldRot[i];
+    const p = byId.get(id);
+    if (p && p.isPitcher && p.injuryDays === 0 && (p.rosterLevel === 1 || healthyL1Pitchers.length < 5) && !usedPit.has(id)) {
+      nextRot.push(id);
+      usedPit.add(id);
+    } else {
+      nextRot.push('');
+    }
+  }
+  while (nextRot.length < 5) nextRot.push('');
+  for (let i = 0; i < 5; i++) {
+    if (nextRot[i]) continue;
+    const repl = pPool
+      .filter((x) => !usedPit.has(x.id) && x.id !== team.closerId)
+      .sort((a, b) => (b.preferredRole === 'SP' ? 6 : 0) + b.overall - ((a.preferredRole === 'SP' ? 6 : 0) + a.overall))[0];
+    if (repl) {
+      usedPit.add(repl.id);
+      nextRot[i] = repl.id;
+    }
+  }
+  team.rotationIds = nextRot.filter(Boolean);
+
+  // 3) Preserve closer if valid
+  const curCloser = team.closerId ? byId.get(team.closerId) : undefined;
+  if (!curCloser || !curCloser.isPitcher || curCloser.injuryDays > 0 || (curCloser.rosterLevel !== 1 && healthyL1Pitchers.length >= 6)) {
+    const bestRP = pPool
+      .filter((p) => !usedPit.has(p.id))
+      .sort((a, b) => b.overall - a.overall)[0];
+    team.closerId = bestRP ? bestRP.id : null;
+  }
+}
+
 export function createNewGame(config: {
   regionId: string;
   baseName: string;

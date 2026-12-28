@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
-import { autoSetLineupAndRotation, clamp, createNewGame, uid } from './sim/generator';
+import { autoSetLineupAndRotation, clamp, createNewGame, preserveAndPatchLineupAndRotation, uid } from './sim/generator';
 import {
   SPORTS_SCIENCE_COSTS,
   TRAVEL_UPGRADE_COSTS,
@@ -925,7 +925,7 @@ export default function App() {
                   p.rosterLevel = 2;
                 }
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
-                autoSetLineupAndRotation(t, next.players);
+                preserveAndPatchLineupAndRotation(t, next.players);
                 const fulfilled = p.rosterLevel === 1 ? checkManagerRequestFulfillment(next, p) : false;
                 commit(next, `${p.name}: ${p.rosterLevel === 1 ? '1군 콜업' : '2군 말소'}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
@@ -1050,7 +1050,7 @@ export default function App() {
                 t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + deadPay) * 10) / 10;
                 t.finances.cash = Math.round((t.finances.cash - deadPay) * 10) / 10;
                 next.players = next.players.filter((x) => x.id !== playerId);
-                autoSetLineupAndRotation(t, next.players);
+                preserveAndPatchLineupAndRotation(t, next.players);
                 next.notifications.unshift({
                   id: uid('n'),
                   day: next.day,
@@ -1133,7 +1133,7 @@ export default function App() {
                 t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + deadSum) * 10) / 10;
                 t.finances.cash = Math.round((t.finances.cash - deadSum) * 10) / 10;
                 next.players = next.players.filter((p) => !idSet.has(p.id));
-                autoSetLineupAndRotation(t, next.players);
+                preserveAndPatchLineupAndRotation(t, next.players);
                 playSound('alert');
                 commit(next, `${playerIds.length}명 일괄 방출 (연봉 ${deadSum}억 지급)`);
               }}
@@ -1243,7 +1243,7 @@ export default function App() {
                   next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.08, 0, 0.25);
                   pushMediaArticle(next, next.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 (계약금 ${bonus}억) 전격 영입!`, 'pos');
                 }
-                autoSetLineupAndRotation(t, next.players);
+                preserveAndPatchLineupAndRotation(t, next.players);
                 const fulfilled = checkManagerRequestFulfillment(next, p);
                 playSound('deal');
                 commit(next, `FA 영입: ${p.name} (연 ${p.salary}억 · 계약금 ${bonus}억${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`);
@@ -1293,7 +1293,7 @@ export default function App() {
                   next.starSigningsThisYear = (next.starSigningsThisYear ?? 0) + 1;
                   next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.06, 0, 0.25);
                 }
-                autoSetLineupAndRotation(t, next.players);
+                preserveAndPatchLineupAndRotation(t, next.players);
                 const fulfilled = checkManagerRequestFulfillment(next, p);
                 playSound('deal');
                 const slotLabel = convertedToReg ? '외국인(일반 슬롯 전환)' : p.isAsianQuota ? '아시아쿼터' : '외국인';
@@ -1308,7 +1308,7 @@ export default function App() {
                 t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + deadPay) * 10) / 10;
                 t.finances.cash = Math.round((t.finances.cash - deadPay) * 10) / 10;
                 next.players = next.players.filter((x) => x.id !== playerId);
-                autoSetLineupAndRotation(t, next.players);
+                preserveAndPatchLineupAndRotation(t, next.players);
                 playSound('alert');
                 commit(next, `${p.name} 방출 (연봉 ${deadPay}억 지급)`);
               }}
@@ -1344,7 +1344,7 @@ export default function App() {
                   aTeam.forcedStarterIds = aTeam.forcedStarterIds.filter((id) => id !== aiP.id);
                 }
                 sanitizeGameState(next);
-                autoSetLineupAndRotation(uTeam, next.players);
+                preserveAndPatchLineupAndRotation(uTeam, next.players);
                 autoSetLineupAndRotation(aTeam, next.players);
                 const rivalHit = applyRivalTransferPenalty(next, myP, aiTeamId);
                 const fulfilled = checkManagerRequestFulfillment(next, aiP);
@@ -1423,7 +1423,7 @@ export default function App() {
                 if (uTeam.forcedStarterIds) uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => !myIdSet.has(id));
                 if (aTeam.forcedStarterIds) aTeam.forcedStarterIds = aTeam.forcedStarterIds.filter((id) => !aiIdSet.has(id));
                 sanitizeGameState(next);
-                autoSetLineupAndRotation(uTeam, next.players);
+                preserveAndPatchLineupAndRotation(uTeam, next.players);
                 autoSetLineupAndRotation(aTeam, next.players);
                 let rivalHit = false;
                 for (const p of myPs) {

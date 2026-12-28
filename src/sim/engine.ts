@@ -44,6 +44,7 @@ import {
   generateSchedule,
   generateSponsorOffers,
   getEffectiveDefense,
+  preserveAndPatchLineupAndRotation,
   rand,
   randInt,
   uid,
@@ -144,7 +145,7 @@ export function sanitizeGameState(state: GameState): GameState {
       rotation.some((id) => !myIds.has(id)) || new Set(rotation).size !== rotation.length;
     const hasInvalidCloser = Boolean(userTeam.closerId && !myIds.has(userTeam.closerId));
     if (hasInvalidLineup || hasInvalidRotation || hasInvalidCloser) {
-      autoSetLineupAndRotation(userTeam, state.players);
+      preserveAndPatchLineupAndRotation(userTeam, state.players);
     }
 
     // 6. Prune stale player demands & coach poaching offers
@@ -1403,7 +1404,10 @@ export function applyAiRosterAutoFix(state: GameState, teamId: string): { demote
     pickP.rosterLevel = 1;
     calledUp += 1;
   }
-  if (team) autoSetLineupAndRotation(team, state.players);
+  if (team) {
+    if (team.isUser) preserveAndPatchLineupAndRotation(team, state.players);
+    else autoSetLineupAndRotation(team, state.players);
+  }
   return { demoted, calledUp };
 }
 
@@ -2626,9 +2630,10 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
     }
   }
 
-  // Demote injured or exhausted non-forced 1군 players
+  // Demote injured non-forced 1군 players (do NOT demote healthy lineup/rotation players for fatigue)
+  const protectedLineup = new Set([...team.lineupIds, ...team.rotationIds, ...(team.closerId ? [team.closerId] : [])]);
   for (const p of tp) {
-    if (p.rosterLevel === 1 && !forced.has(p.id) && (p.injuryDays > 0 || p.fatigue >= 82)) {
+    if (p.rosterLevel === 1 && !forced.has(p.id) && (p.injuryDays > 0 || (!protectedLineup.has(p.id) && p.fatigue >= 82))) {
       const sub = tp
         .filter((x) => x.rosterLevel === 2 && x.injuryDays === 0 && x.isPitcher === p.isPitcher && x.fatigue < 45)
         .sort((a, b) => b.overall - a.overall)[0];
@@ -2639,9 +2644,11 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
     }
   }
 
-  // Trim 1군 balanced at max 28 players (15 batters / 13 pitchers, protecting forced starters)
+  // Trim 1군 balanced at max 28 players (15 batters / 13 pitchers, protecting forced starters & user's lineup/rotation)
   const trimUserGroup = (isPit: boolean, maxCount: number) => {
-    const grp = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit && !forced.has(p.id)).sort((a, b) => a.overall - b.overall);
+    const grp = tp
+      .filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit && !forced.has(p.id) && !protectedLineup.has(p.id))
+      .sort((a, b) => a.overall - b.overall);
     let over = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit).length - maxCount;
     for (const p of grp) {
       if (over <= 0) break;
@@ -2653,7 +2660,9 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
   };
   trimUserGroup(false, 15);
   trimUserGroup(true, 13);
-  const level1 = tp.filter((p) => p.rosterLevel === 1 && !forced.has(p.id)).sort((a, b) => a.overall - b.overall);
+  const level1 = tp
+    .filter((p) => p.rosterLevel === 1 && !forced.has(p.id) && !protectedLineup.has(p.id))
+    .sort((a, b) => a.overall - b.overall);
   let totalL1 = tp.filter((p) => p.rosterLevel === 1).length;
   for (const p of level1) {
     if (totalL1 <= 28) break;
@@ -2663,65 +2672,8 @@ export function manageUserTeamByManager(state: GameState, day: number): void {
     }
   }
 
-  // Preserve user's manual lineup order, positions & rotation; only patch vacant/injured/demoted slots
-  const byId = new Map(tp.map((p) => [p.id, p]));
-  const healthyL1Batters = tp.filter((p) => !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
-  const healthyL1Pitchers = tp.filter((p) => p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
-  if (team.lineupIds.length === 9 && healthyL1Batters.length >= 9) {
-    const validLineup = team.lineupIds.filter((id) => {
-      const p = byId.get(id);
-      return Boolean(p && !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0);
-    });
-    if (validLineup.length < 9) {
-      const usedSet = new Set(validLineup);
-      const nextLineup: string[] = [];
-      for (const id of team.lineupIds) {
-        const p = byId.get(id);
-        if (p && !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0) {
-          nextLineup.push(id);
-        } else {
-          const wantedPos = p?.position;
-          const repl =
-            healthyL1Batters
-              .filter((x) => !usedSet.has(x.id))
-              .sort((a, b) => {
-                const aMatch = (a.primaryPosition ?? a.position) === wantedPos ? 10 : a.secondaryPositions?.includes(wantedPos as BatterPosition) ? 5 : 0;
-                const bMatch = (b.primaryPosition ?? b.position) === wantedPos ? 10 : b.secondaryPositions?.includes(wantedPos as BatterPosition) ? 5 : 0;
-                return b.overall + bMatch - (a.overall + aMatch);
-              })[0];
-          if (repl) {
-            if (wantedPos && !repl.isPitcher) repl.position = wantedPos;
-            usedSet.add(repl.id);
-            nextLineup.push(repl.id);
-          }
-        }
-      }
-      if (nextLineup.length === 9) team.lineupIds = nextLineup;
-      else autoSetLineupAndRotation(team, state.players);
-    }
-  } else {
-    autoSetLineupAndRotation(team, state.players);
-  }
-  if (team.rotationIds.length >= 5 && healthyL1Pitchers.length >= 5) {
-    const nextRot: string[] = [];
-    const usedRot = new Set<string>();
-    for (const id of team.rotationIds) {
-      const p = byId.get(id);
-      if (p && p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0) {
-        nextRot.push(id);
-        usedRot.add(id);
-      } else {
-        const repl = healthyL1Pitchers
-          .filter((x) => !usedRot.has(x.id) && x.id !== team.closerId)
-          .sort((a, b) => (b.preferredRole === 'SP' ? 6 : 0) + b.overall - ((a.preferredRole === 'SP' ? 6 : 0) + a.overall))[0];
-        if (repl) {
-          usedRot.add(repl.id);
-          nextRot.push(repl.id);
-        }
-      }
-    }
-    if (nextRot.length >= 5) team.rotationIds = nextRot.slice(0, 5);
-  }
+  // Preserve user's manual lineup order, positions & rotation; only patch vacant/injured slots
+  preserveAndPatchLineupAndRotation(team, state.players);
   if (forced.size > 0) {
     let friction = false;
     for (const id of forced) {
@@ -3087,7 +3039,7 @@ export function startNextSeason(state: GameState): GameState {
     }
   }
 
-  autoSetLineupAndRotation(userTeam, state.players);
+  preserveAndPatchLineupAndRotation(userTeam, state.players);
   for (const t of state.teams) {
     t.record = { wins: 0, losses: 0, draws: 0, runsScored: 0, runsAllowed: 0, streak: 0, last10: [] };
     t.campaignCooldowns = { cfDay: -30, varietyDay: -30, fanEventDay: -30, farmClinicDay: -30 };
@@ -3977,7 +3929,7 @@ export function changePrimaryPosition(
   const afterDef = getEffectiveDefense(p, newPos).effective;
   const afterOvr = p.overall;
 
-  autoSetLineupAndRotation(userTeam, state.players);
+  preserveAndPatchLineupAndRotation(userTeam, state.players);
 
   const defNote = newPos === 'DH' ? '수비 없음' : `수비 ${beforeDef}→${afterDef}`;
   return {
@@ -4629,7 +4581,7 @@ export function respondPlayerDemand(
     userTeam.forcedStarterIds = [p.id, ...existingForced].slice(0, 2);
     p.morale = clamp(p.morale + 12, 0, 100);
     p.tradeRequested = false;
-    autoSetLineupAndRotation(userTeam, state.players);
+    preserveAndPatchLineupAndRotation(userTeam, state.players);
     return `${p.name} 선수에게 1군 기용을 약속했습니다. (사기 +12, 고정 주전 반영)`;
   }
 
@@ -4843,7 +4795,7 @@ export function respondPostingRequest(state: GameState, reqId: string, approve: 
         originTeamId: userTeam.id,
       },
     ];
-    autoSetLineupAndRotation(userTeam, state.players);
+    preserveAndPatchLineupAndRotation(userTeam, state.players);
     const msg = `[포스팅 성사] ${p.name}, ${req.targetLeague} 진출! 포스팅비 +${req.postingFee}억 수령 (3~5년 뒤 복귀 예정)`;
     state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
     pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
@@ -5004,7 +4956,7 @@ export function resolveFaCompOffer(state: GameState, offerId: string, pickedPlay
       if (signingTeam) {
         signingTeam.finances.cash = Math.round(clamp(signingTeam.finances.cash - offer.cashWithPlayerAmount, -30, 800) * 10) / 10;
       }
-      autoSetLineupAndRotation(userTeam, state.players);
+      preserveAndPatchLineupAndRotation(userTeam, state.players);
       const msg = `[FA 보상선수 지명] ${offer.faPlayerName} 보상: ${picked.name}(${picked.position}, OVR ${picked.overall}) + 보상금 ${offer.cashWithPlayerAmount}억 수령!`;
       state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
       pushMediaArticle(state, state.day, 'transfer', msg, 'pos');

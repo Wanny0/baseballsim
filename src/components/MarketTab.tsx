@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { BatterPosition, DraftPickAsset, GameState, Player, Position, Team } from '../types/game';
 import {
+  CAP_DIET_PRESETS,
+  INTL_AMATEUR_SCOUT_COST,
+  calcCapDietTerms,
   calcDraftPickValue,
   calcFaCompAmounts,
   calcFaGrade,
@@ -18,6 +21,7 @@ import {
   getScoutReport,
   getTeamPositionDepth,
   getTradeUntouchableReason,
+  getYouthAcademyLevel,
   isSameProvince,
   listTradableTeamPicks,
 } from '../sim/engine';
@@ -30,7 +34,13 @@ interface Props {
   onDraftPlayer: (playerId: string) => void;
   onRegionalFirstPick: (playerId: string) => void;
   onRunDraftLottery: () => void;
-  onSignFA: (playerId: string, bidSalary?: number, bidYears?: number, compMode?: 'player' | 'cash') => void;
+  onSignFA: (
+    playerId: string,
+    bidSalary?: number,
+    bidYears?: number,
+    compMode?: 'player' | 'cash',
+    extraUpfrontBonus?: number,
+  ) => void;
   onSignForeign: (playerId: string, finalSalary?: number) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
@@ -50,6 +60,9 @@ interface Props {
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
   tradePreset?: { playerId: string; nonce: number } | null;
   onClearTradePreset?: () => void;
+  onScoutIntlAmateurs: () => void;
+  onSignIntlAmateur: (playerId: string) => void;
+  onBidVipOverseas: (bidAmount: number) => void;
 }
 
 export const MarketTab: React.FC<Props> = ({
@@ -70,6 +83,9 @@ export const MarketTab: React.FC<Props> = ({
   onChangePrimaryPosition,
   tradePreset,
   onClearTradePreset,
+  onScoutIntlAmateurs,
+  onSignIntlAmateur,
+  onBidVipOverseas,
 }) => {
   const tradeLocked = (state.phase === 'regular' && state.tradeDeadlinePassed) || state.phase === 'postseason';
   const [sub, setSub] = useState<'draft' | 'fa' | 'foreign' | 'block' | 'trade'>(
@@ -85,6 +101,8 @@ export const MarketTab: React.FC<Props> = ({
   const [faPos, setFaPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [faMinOvr, setFaMinOvr] = useState<number>(0);
   const [faReturnOnly, setFaReturnOnly] = useState<boolean>(false);
+  const [faExtraBonus, setFaExtraBonus] = useState<number>(0);
+  const [vipBid, setVipBid] = useState<number>(state.vipOverseasAuction?.minBid ?? 45);
   const [trSearch, setTrSearch] = useState('');
   const [trPos, setTrPos] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [trMinOvr, setTrMinOvr] = useState<number>(0);
@@ -465,11 +483,16 @@ export const MarketTab: React.FC<Props> = ({
               <span className="text-amber-300 font-bold">{state.draftRound}라운드 · {(state.draftPicksMade % 10) + 1}순위</span>
             )}
           </div>
-          {(state.options?.regionalFirstPick ?? true) && !state.regionalPickUsed && state.draftPool.length > 0 && (
+          {(state.options?.regionalFirstPick ?? true) && !state.regionalPickUsed && state.draftPool.length > 0 && (() => {
+            const academyLv = getYouthAcademyLevel(userTeam.facilities);
+            const firstPickLimit = academyLv >= 3 ? 5 : academyLv === 2 ? 4 : 3;
+            return (
             <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
-              <div className="text-xs font-bold text-emerald-300">연고지 1차 우선 지명 (도내 출신)</div>
+              <div className="text-xs font-bold text-emerald-300">
+                연고지 1차 우선 지명 (도내 출신 · 아카데미 Lv.{academyLv} 최대 {firstPickLimit}명)
+              </div>
               <p className="text-[10px] text-slate-300">추첨 전에 우리 도/권역 출신 유망주 1명을 우선 지명할 수 있습니다.</p>
-              {state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId)).slice(0, 3).map((p) => (
+              {state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId)).slice(0, firstPickLimit).map((p) => (
                 <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between text-xs gap-2">
                   <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                     <div className="font-bold truncate">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</div>
@@ -484,7 +507,8 @@ export const MarketTab: React.FC<Props> = ({
                 </div>
               ))}
             </div>
-          )}
+            );
+          })()}
           {state.draftPool.length === 0 ? (
             <div className="text-xs text-slate-500 text-center py-6 bg-slate-900 rounded-2xl border border-slate-800">
               신인 드래프트는 시즌 종료 후 스토브리그에서 열립니다.
@@ -698,6 +722,26 @@ export const MarketTab: React.FC<Props> = ({
                   </button>
                 </div>
                 {renderNeedChips()}
+                <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-slate-800/70">
+                  <span className="text-[10px] text-amber-300 font-bold shrink-0">계약금 선지급(캡↓):</span>
+                  {CAP_DIET_PRESETS.map((amt) => {
+                    const pctLabel = amt === 0 ? '기본' : amt === 15 ? '-20%' : amt === 30 ? '-28%' : '-35%';
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setFaExtraBonus(amt)}
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                          faExtraBonus === amt
+                            ? 'bg-amber-400 border-amber-300 text-slate-950'
+                            : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        +{amt}억({pctLabel})
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               {state.faPool
                 .filter((p) => matchPosFilter(p, faPos))
@@ -713,13 +757,16 @@ export const MarketTab: React.FC<Props> = ({
               const pref = getPlayerTeamPreference(p, userTeam, state);
               const finalAsk = Math.round(minBid * loyalDiscount * pref.askMultiplier * 10) / 10;
               const bidYears = p.aiBidYears ?? 3;
-              const bonus = calcSigningBonus(finalAsk, bidYears, false);
+              const baseBonus = calcSigningBonus(finalAsk, bidYears, false);
+              const capDiet = calcCapDietTerms(finalAsk, bidYears, faExtraBonus);
+              const bonus = Math.round((baseBonus + capDiet.extraBonus) * 10) / 10;
+              const effAnnual = capDiet.reducedSalary;
               const faGrade = p.faGrade ?? calcFaGrade(p);
               const needsComp = Boolean(p.faPrevTeamId && p.faPrevTeamId !== userTeam.id && (faGrade === 'A' || faGrade === 'B'));
               const comp = needsComp ? calcFaCompAmounts(p.salary, faGrade) : { cashOnly: 0, cashWithPlayer: 0 };
               const cantAffordBonus = userTeam.finances.cash < bonus + comp.cashWithPlayer;
               const cantAffordCashOnly = userTeam.finances.cash < bonus + comp.cashOnly;
-              const capAfter = calcPayrollAndTax(state, userTeam.id, finalAsk);
+              const capAfter = calcPayrollAndTax(state, userTeam.id, effAnnual);
               const scoutOvr = displayScoutOverall(p, scoutRating, scoutStyle);
               return (
                 <div
@@ -772,7 +819,14 @@ export const MarketTab: React.FC<Props> = ({
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-400 mt-1">
-                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 유명 {p.fame ?? 30} · 기준 {p.salary}억 · <b className="text-amber-300">계약금 {bonus}억</b>
+                        스카우트 OVR <b className="text-slate-100">{scoutOvr}</b> · 유명 {p.fame ?? 30} · 연봉{' '}
+                        <b className={capDiet.discountPct > 0 ? 'text-emerald-300' : 'text-slate-200'}>
+                          {effAnnual}억
+                        </b>
+                        {capDiet.discountPct > 0 && (
+                          <span className="text-emerald-300"> (캡-{capDiet.discountPct}%)</span>
+                        )}{' '}
+                        · <b className="text-amber-300">총 계약금 {bonus}억</b>
                         {aiBidder && (
                           <span className="text-rose-300"> · 경쟁: {aiBidder.branding.shortName} {p.aiBidSalary}억({p.aiBidYears}년)</span>
                         )}
@@ -789,32 +843,32 @@ export const MarketTab: React.FC<Props> = ({
                     {!needsComp ? (
                       <button
                         disabled={cantAffordBonus}
-                        onClick={() => onSignFA(p.id, finalAsk, bidYears, 'cash')}
+                        onClick={() => onSignFA(p.id, finalAsk, bidYears, 'cash', faExtraBonus)}
                         className={`shrink-0 px-3 py-1.5 rounded-lg font-bold text-[11px] ${
                           cantAffordBonus ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950'
                         }`}
                       >
-                        {cantAffordBonus ? '자금부족' : `${finalAsk}억 입찰`}
+                        {cantAffordBonus ? '자금부족' : `연${effAnnual}억 입찰`}
                       </button>
                     ) : (
                       <div className="shrink-0 flex flex-col gap-1">
                         <button
                           disabled={cantAffordCashOnly}
-                          onClick={() => onSignFA(p.id, finalAsk, bidYears, 'cash')}
+                          onClick={() => onSignFA(p.id, finalAsk, bidYears, 'cash', faExtraBonus)}
                           className={`px-2.5 py-1 rounded-lg font-bold text-[10px] ${
                             cantAffordCashOnly ? 'bg-slate-800 text-slate-500' : 'bg-amber-400 text-slate-950'
                           }`}
                         >
-                          {cantAffordCashOnly ? '보상금부족' : `보상금+${finalAsk}억`}
+                          {cantAffordCashOnly ? '보상금부족' : `보상금+연${effAnnual}억`}
                         </button>
                         <button
                           disabled={cantAffordBonus}
-                          onClick={() => onSignFA(p.id, finalAsk, bidYears, 'player')}
+                          onClick={() => onSignFA(p.id, finalAsk, bidYears, 'player', faExtraBonus)}
                           className={`px-2.5 py-1 rounded-lg font-bold text-[10px] ${
                             cantAffordBonus ? 'bg-slate-800 text-slate-500' : 'bg-sky-500 text-slate-950'
                           }`}
                         >
-                          {cantAffordBonus ? '자금부족' : `보상선수+${finalAsk}억`}
+                          {cantAffordBonus ? '자금부족' : `보상선수+연${effAnnual}억`}
                         </button>
                       </div>
                     )}
@@ -829,6 +883,161 @@ export const MarketTab: React.FC<Props> = ({
 
       {sub === 'foreign' && (
         <div className="space-y-3">
+          {/* VIP Overseas Star Sealed Auction */}
+          {state.vipOverseasAuction && (() => {
+            const auc = state.vipOverseasAuction;
+            const star = auc.player;
+            const winnerTeam = auc.winnerTeamId ? teamById.get(auc.winnerTeamId) : undefined;
+            const effectiveBid = Math.max(auc.minBid, Math.round(vipBid));
+            const regFull = auc.kind === 'vip_foreign' && myRegForeign.length >= 3;
+            const cantAfford = userTeam.finances.cash < effectiveBid;
+            return (
+              <section className="bg-gradient-to-r from-amber-500/15 via-slate-900 to-indigo-500/15 border border-amber-400/45 rounded-2xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-amber-300">
+                    VIP 해외 특급 스타 비공개 입찰전
+                  </h3>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/35 font-bold">
+                    {auc.kind === 'overseas_return' ? '해외파 특급 리턴 (국내)' : 'VIP 특급 용병'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectPlayer(star)}
+                  className="w-full text-left bg-slate-950/75 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">{star.position}</span>
+                      <span className="text-slate-100">{star.name} ({star.age}세)</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200">{star.nationality}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1">
+                      OVR <b className="text-amber-300">{star.overall}</b> · 잠재 {star.potential} · 연봉 {star.salary}억 · 경쟁 {auc.rivalCount}개 구단 · 최소 입찰 {auc.minBid}억
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-sky-300 shrink-0 font-bold">상세 ▸</span>
+                </button>
+                {auc.resolved ? (
+                  <div className="text-[11px] bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 text-slate-300">
+                    입찰 종료 · 낙찰 구단: <b className={auc.winnerTeamId === userTeam.id ? 'text-emerald-300' : 'text-rose-300'}>
+                      {winnerTeam?.branding.fullName ?? '타구단'}
+                    </b> ({auc.winningBid}억)
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[0, 15, 35, 60].map((add) => {
+                        const val = auc.minBid + add;
+                        return (
+                          <button
+                            key={add}
+                            type="button"
+                            onClick={() => setVipBid(val)}
+                            className={`px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                              effectiveBid === val
+                                ? 'bg-amber-400 border-amber-300 text-slate-950'
+                                : 'bg-slate-950 border-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {add === 0 ? `최소 ${val}억` : `${val}억`}
+                          </button>
+                        );
+                      })}
+                      <input
+                        type="number"
+                        min={auc.minBid}
+                        max={500}
+                        value={vipBid}
+                        onChange={(e) => setVipBid(Number(e.target.value))}
+                        className="w-20 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-right font-bold"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={cantAfford || regFull}
+                      onClick={() => onBidVipOverseas(effectiveBid)}
+                      className={`w-full py-2 rounded-xl text-xs font-bold ${
+                        cantAfford || regFull ? 'bg-slate-800 text-slate-500' : 'bg-amber-400 text-slate-950 active:scale-[0.99]'
+                      }`}
+                    >
+                      {regFull
+                        ? '일반 외인 슬롯(3/3) 만석'
+                        : cantAfford
+                        ? `자금 부족 (${effectiveBid}억 필요)`
+                        : `${effectiveBid}억 비공개 입찰 제출 (패배시 미차감)`}
+                    </button>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
+
+          {/* International Amateur Direct Scout */}
+          {(() => {
+            const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+            const scoutedThisYear = state.intlScoutYear === targetYear;
+            const signedThisYear = state.intlSignedYear === targetYear;
+            const pool = state.intlAmateurPool ?? [];
+            return (
+              <section className="bg-slate-900 border border-cyan-500/35 rounded-2xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-cyan-300">국제 아마추어 직영 스카우트</h3>
+                    <div className="text-[10px] text-slate-400">
+                      18~20세 해외 원석 3명 발굴 · 1명 2군 직영 계약 (외인 슬롯 미차감!)
+                    </div>
+                  </div>
+                  {!scoutedThisYear && (
+                    <button
+                      type="button"
+                      disabled={userTeam.finances.cash < INTL_AMATEUR_SCOUT_COST}
+                      onClick={onScoutIntlAmateurs}
+                      className={`shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-bold ${
+                        userTeam.finances.cash >= INTL_AMATEUR_SCOUT_COST
+                          ? 'bg-cyan-400 text-slate-950 active:scale-95'
+                          : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      파견 ({INTL_AMATEUR_SCOUT_COST}억)
+                    </button>
+                  )}
+                </div>
+                {signedThisYear ? (
+                  <div className="text-[10px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-2.5 py-1.5">
+                    올해 국제 아마추어 2군 직영 영입을 완료했습니다.
+                  </div>
+                ) : pool.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {pool.map((p) => (
+                      <div key={p.id} className="bg-slate-950/75 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2 text-xs">
+                        <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
+                          <div className="font-bold flex items-center gap-1 flex-wrap">
+                            <span className="text-[10px] px-1 rounded bg-slate-800">{p.position}</span>
+                            <span>{p.name} ({p.age}세 · {p.nationality})</span>
+                            <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">원석</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            OVR {p.overall} · 잠재 {displayScoutPotential(p, scoutRating)} · 계약금 없음 · 연 0.5억(4년)
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onSignIntlAmateur(p.id)}
+                          className="shrink-0 px-2.5 py-1.5 rounded-lg bg-cyan-400 text-slate-950 font-bold text-[10px]"
+                        >
+                          2군 영입
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : scoutedThisYear ? (
+                  <div className="text-[10px] text-slate-400">발굴된 해외 유망주가 없습니다.</div>
+                ) : null}
+              </section>
+            );
+          })()}
+
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-slate-300">보유 외국인 ({myRegForeign.length}/3) · 아시아쿼터 ({myAsiaForeign.length}/1)</h3>

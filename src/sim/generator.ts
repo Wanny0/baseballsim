@@ -507,7 +507,7 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   return roster;
 }
 
-export function generateDraftPool(year: number, userProvince?: string): Player[] {
+export function generateDraftPool(year: number, userProvince?: string, academyLevel = 0): Player[] {
   const positions: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   const pool: Player[] = [];
   const provRegions = userProvince ? REGIONS.filter((r) => r.province === userProvince) : [];
@@ -544,7 +544,14 @@ export function generateDraftPool(year: number, userProvince?: string): Player[]
       const reg = pick(provRegions);
       p.hometownRegionId = reg.id;
       p.hometownProvince = reg.province;
-      p.potential = clamp(p.overall + randInt(16, 34), 58, 91);
+      const acPotBoost = academyLevel >= 3 ? 4 : academyLevel >= 2 ? 2 : 0;
+      const acPotCap = academyLevel >= 3 ? 95 : academyLevel >= 2 ? 93 : 91;
+      p.potential = clamp(p.overall + randInt(16, 34) + acPotBoost, 58, acPotCap);
+      if (academyLevel >= 3) {
+        p.peakAge = clamp(p.peakAge + 2, 28, 33);
+      } else if (academyLevel >= 2) {
+        p.peakAge = clamp(p.peakAge + 1, 27, 32);
+      }
     } else {
       p.potential = clamp(p.overall + randInt(10, 28), 52, 88);
     }

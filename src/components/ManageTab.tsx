@@ -1,16 +1,30 @@
 import React, { useRef, useState } from 'react';
 import { BatterPosition, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
 import {
+  FUTURES_COMPLEX_COSTS,
+  LANDMARK_ANNUAL_INCOME,
+  LANDMARK_COSTS,
+  LANDMARK_STAGE_NAMES,
+  MAX_STATUES,
+  MENTAL_CARE_COSTS,
+  MENTAL_CARE_MAX_PER_YEAR,
+  MUSEUM_COSTS,
   SPECIAL_TRAINING_POS_COST,
   SPECIAL_TRAINING_STAT_COST,
   SPORTS_SCIENCE_COSTS,
   SPRING_CAMP_COSTS,
+  STATUE_COST,
   TRAVEL_UPGRADE_COSTS,
+  YOUTH_ACADEMY_COSTS,
   businessUpgradeCost,
+  formatPersonalityGrade,
   getClubTransferEligibility,
   getEmergencyRehabCost,
+  getFanLoyaltyFloor,
   getIncomeForecast,
   getSponsorGoalProgress,
+  getStadiumCapacity,
+  getYouthAcademyLevel,
   upgradeFacilityCost,
 } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
@@ -25,12 +39,26 @@ interface Props {
   onAcceptStadiumDeal: (deal: StadiumNamingDeal) => void;
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
   onUpgradeFacility: (
-    kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm' | 'travel' | 'superDome' | 'youthAcademy' | 'sportsScience',
+    kind:
+      | 'stadium'
+      | 'dome'
+      | 'amenities'
+      | 'training'
+      | 'farm'
+      | 'travel'
+      | 'superDome'
+      | 'youthAcademy'
+      | 'sportsScience'
+      | 'futuresComplex'
+      | 'museum'
+      | 'statue'
+      | 'landmark',
     parkFactor?: 'balanced' | 'hitter' | 'pitcher',
   ) => void;
   onChangeParkFactor: (parkFactor: 'balanced' | 'hitter' | 'pitcher') => void;
   onRunSpringCamp: (tier: 'domestic' | 'okinawa' | 'arizona') => void;
   onSpecialTraining: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
+  onMentalCare: (playerId: string, trait: 'clutch' | 'workEthic' | 'loyalty') => void;
   onEmergencyRehab: (playerId: string) => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
   onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent' | 'farmClinic') => void;
@@ -74,6 +102,7 @@ export const ManageTab: React.FC<Props> = ({
   onChangeParkFactor,
   onRunSpringCamp,
   onSpecialTraining,
+  onMentalCare,
   onEmergencyRehab,
   onUpgradeBusiness,
   onRunMediaCampaign,
@@ -91,6 +120,7 @@ export const ManageTab: React.FC<Props> = ({
   const [trainPlayerId, setTrainPlayerId] = useState<string>('');
   const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole'>('stat');
   const [trainTarget, setTrainTarget] = useState<string>('');
+  const [mentalPlayerId, setMentalPlayerId] = useState<string>('');
   const fileRef = useRef<HTMLInputElement>(null);
   const userPlayers = state.players
     .filter((p) => p.teamId === userTeam.id)
@@ -102,6 +132,7 @@ export const ManageTab: React.FC<Props> = ({
   const injuredForRehab = userPlayers.filter((p) => p.injuryDays >= 4 && !p.emergencyRehabUsed);
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const specialUsed = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
+  const mentalUsed = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -608,6 +639,77 @@ export const ManageTab: React.FC<Props> = ({
             })()}
           </section>
 
+          {/* Mental Care Center */}
+          <section className="bg-slate-900 border border-fuchsia-500/30 rounded-2xl p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-fuchsia-300">멘탈 케어 센터 (성격·소심 교정)</h3>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-500/15 text-fuchsia-200 border border-fuchsia-400/30">
+                올해 {mentalUsed}/{MENTAL_CARE_MAX_PER_YEAR}회
+              </span>
+            </div>
+            <p className="text-[10px] text-slate-400">
+              심리 상담·멘탈 코칭 투자로 소심·게으름·비즈니스 성향을 직접 교정합니다. (회당 +12~18 상승 · 사기 +8)
+            </p>
+            {(() => {
+              const sortedForMental = [...userPlayers].sort((a, b) => {
+                const aLow = (a.personality.clutch < 45 ? 0 : 1) + (a.personality.workEthic < 45 ? 0 : 1) + (a.personality.loyalty < 45 ? 0 : 1);
+                const bLow = (b.personality.clutch < 45 ? 0 : 1) + (b.personality.workEthic < 45 ? 0 : 1) + (b.personality.loyalty < 45 ? 0 : 1);
+                return aLow - bLow || b.overall - a.overall;
+              });
+              const chosen = sortedForMental.find((p) => p.id === mentalPlayerId) ?? sortedForMental[0];
+              if (!chosen) return null;
+              const grades = formatPersonalityGrade(chosen);
+              const traits: Array<{ id: 'clutch' | 'workEthic' | 'loyalty'; label: string; sub: string; val: number; grade: string }> = [
+                { id: 'clutch', label: '강심장 케어', sub: '소심→강심장', val: chosen.personality.clutch, grade: grades.clutch },
+                { id: 'workEthic', label: '성실도 케어', sub: '게으름→성실', val: chosen.personality.workEthic, grade: grades.ethic },
+                { id: 'loyalty', label: '충성심 케어', sub: '비즈니스→원클럽', val: chosen.personality.loyalty, grade: grades.loyalty },
+              ];
+              return (
+                <div className="space-y-2">
+                  <select
+                    value={chosen.id}
+                    onChange={(e) => setMentalPlayerId(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-xs"
+                  >
+                    {sortedForMental.map((p) => {
+                      const g = formatPersonalityGrade(p);
+                      return (
+                        <option key={p.id} value={p.id}>
+                          [{p.position}] {p.name} (OVR {p.overall}) · 큰경기:{g.clutch} / 훈련:{g.ethic} / 성향:{g.loyalty}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {traits.map((tr) => {
+                      const cost = MENTAL_CARE_COSTS[tr.id];
+                      const maxed = tr.val >= 92;
+                      const limitHit = mentalUsed >= MENTAL_CARE_MAX_PER_YEAR;
+                      const canCare = !maxed && !limitHit && userTeam.finances.cash >= cost;
+                      return (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          disabled={!canCare}
+                          onClick={() => onMentalCare(chosen.id, tr.id)}
+                          className={`p-2 rounded-xl border text-left transition ${
+                            canCare
+                              ? 'bg-fuchsia-500/15 border-fuchsia-400/45 text-fuchsia-100 active:scale-95'
+                              : 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          <div className="text-[10px] font-bold">{tr.label}</div>
+                          <div className="text-[9px] text-slate-300 mt-0.5">{tr.grade} ({tr.val})</div>
+                          <div className="text-[9px] text-fuchsia-300 font-bold mt-0.5">{maxed ? 'MAX' : `${cost}억`}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+          </section>
+
           {/* Emergency Overseas Rehab */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <h3 className="text-xs font-bold text-rose-300">부상 선수 긴급 해외 재활</h3>
@@ -748,7 +850,19 @@ export const ManageTab: React.FC<Props> = ({
           </div>
           <StadiumVisualCard team={userTeam} />
           {[
-            { kind: 'stadium' as const, title: '구장 좌석 증축', level: userTeam.facilities.stadiumLevel, max: 5, desc: '최대 관중 및 구장 스폰서 가치 상승' },
+            {
+              kind: 'stadium' as const,
+              title: '구장 좌석 증축',
+              level: userTeam.facilities.stadiumLevel,
+              max: 10,
+              desc:
+                userTeam.facilities.stadiumLevel >= 10
+                  ? `최대 규모 완공 (${getStadiumCapacity(userTeam.facilities).toLocaleString()}석)`
+                  : `현재 ${getStadiumCapacity(userTeam.facilities).toLocaleString()}석 → 다음 ${getStadiumCapacity({
+                      ...userTeam.facilities,
+                      stadiumLevel: userTeam.facilities.stadiumLevel + 1,
+                    }).toLocaleString()}석 (Lv.10+슈퍼돔=10만석)`,
+            },
             { kind: 'amenities' as const, title: '전광판 · 푸드 · 굿즈존', level: userTeam.facilities.amenitiesLevel, max: 5, desc: '객단가·굿즈 매출·팬 충성도 상승' },
             { kind: 'training' as const, title: '트레이닝 · 재활 센터', level: userTeam.facilities.trainingLevel, max: 5, desc: '체력 회복 증가, 부상 확률 감소' },
             { kind: 'farm' as const, title: '2군 육성 시설', level: userTeam.facilities.farmLevel, max: 5, desc: '신인·유망주 성장 속도 가속' },
@@ -760,7 +874,7 @@ export const ManageTab: React.FC<Props> = ({
               <div key={f.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
                 <div>
                   <div className="font-bold text-sm">
-                    {f.title} <span className="text-emerald-400 text-xs">Lv.{f.level}</span>
+                    {f.title} <span className="text-emerald-400 text-xs">Lv.{f.level}/{f.max}</span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">{f.desc}</div>
                 </div>
@@ -907,32 +1021,174 @@ export const ManageTab: React.FC<Props> = ({
             );
           })()}
 
-          {/* Youth Academy */}
+          {/* Youth Academy (3-tier) */}
           {(() => {
-            const hasAcademy = Boolean(userTeam.facilities.youthAcademy);
-            const canBuild = !hasAcademy && userTeam.finances.cash >= 180;
+            const academyLv = getYouthAcademyLevel(userTeam.facilities);
+            const maxed = academyLv >= 3;
+            const nextCost = maxed ? 0 : YOUTH_ACADEMY_COSTS[academyLv];
+            const canBuild = !maxed && userTeam.finances.cash >= nextCost;
+            const desc =
+              academyLv === 0
+                ? 'Lv.1 개설: 매년 연고지 유망주 1~2명 자체 배출 · 2군 성장 가속 (유지비 +5억/Lv)'
+                : academyLv === 1
+                ? 'Lv.2 증설: 매년 3명 배출 · 1차 지명 4명 · 성장곡선 +1년 · 잠재↑'
+                : academyLv === 2
+                ? 'Lv.3 최고급: 매년 5명 배출 · 1차 지명 5명 · 성장곡선 +2년 · 잠재 대폭↑'
+                : '최고 등급 운영 중: 매년 5명 자체 배출 · 1차 지명 5명 · 성장곡선 +2년 · 노화 완화';
             return (
               <div className="bg-gradient-to-r from-emerald-500/15 to-slate-950 border border-emerald-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
                 <div>
                   <div className="font-bold text-sm text-emerald-300">
-                    구단 유소년 아카데미 {hasAcademy ? '(운영중)' : ''}
+                    구단 유소년 아카데미 <span className="text-xs text-slate-200">Lv.{academyLv}/3</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    매 시즌 개막 시 연고지 유망주 1~2명 자체 배출 · 2군 성장 가속 (유지비 +6억/년)
-                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{desc}</div>
                 </div>
                 <button
                   disabled={!canBuild}
                   onClick={() => onUpgradeFacility('youthAcademy')}
                   className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
-                    hasAcademy
+                    maxed
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : canBuild
                       ? 'bg-emerald-400 text-slate-950 active:scale-95'
                       : 'bg-slate-800 text-slate-500'
                   }`}
                 >
-                  {hasAcademy ? '완료' : '180억'}
+                  {maxed ? 'MAX' : `${nextCost}억`}
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Futures Complex (2군 전용 돔 훈련장 & 퓨처스 복합 구장) */}
+          {(() => {
+            const futLv = userTeam.facilities.futuresComplexLevel ?? 0;
+            const maxed = futLv >= 2;
+            const nextCost = maxed ? 0 : FUTURES_COMPLEX_COSTS[futLv];
+            const canBuild = !maxed && userTeam.finances.cash >= nextCost;
+            const desc =
+              futLv === 0
+                ? 'Lv.1: 2군 성장 +25% · 2군 부상 -30% · 회복 가속 (유지비 +4억/Lv)'
+                : futLv === 1
+                ? 'Lv.2: 2군 성장 +45% · 2군 부상 -55% · 1군 콜업 시 컨디션 +12'
+                : '최고 등급 퓨처스 돔 복합구장 운영 중 (콜업 컨디션 +12 · 부상 -55%)';
+            return (
+              <div className="bg-gradient-to-r from-cyan-500/15 to-slate-950 border border-cyan-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-cyan-300">
+                    2군 전용 돔 · 퓨처스 복합구장 <span className="text-xs text-slate-200">Lv.{futLv}/2</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">{desc}</div>
+                </div>
+                <button
+                  disabled={!canBuild}
+                  onClick={() => onUpgradeFacility('futuresComplex')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                    maxed
+                      ? 'bg-cyan-500/20 text-cyan-300'
+                      : canBuild
+                      ? 'bg-cyan-400 text-slate-950 active:scale-95'
+                      : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  {maxed ? 'MAX' : `${nextCost}억`}
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* Museum & Legend Statues */}
+          {(() => {
+            const musLv = userTeam.facilities.museumLevel ?? 0;
+            const musMax = musLv >= 2;
+            const musCost = musMax ? 0 : MUSEUM_COSTS[musLv];
+            const statues = userTeam.facilities.statuesCount ?? 0;
+            const stMax = statues >= MAX_STATUES;
+            const loyaltyFloor = getFanLoyaltyFloor(userTeam);
+            return (
+              <div className="bg-gradient-to-r from-rose-500/15 to-slate-950 border border-rose-500/30 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-sm text-rose-300">
+                      구단 명예의 전당 박물관 <span className="text-xs text-slate-200">Lv.{musLv}/2</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      영구 팬 충성도 하한선 <b className="text-rose-200">{loyaltyFloor}</b> · 구단 명성·관중·굿즈 상승
+                    </div>
+                  </div>
+                  <button
+                    disabled={musMax || userTeam.finances.cash < musCost}
+                    onClick={() => onUpgradeFacility('museum')}
+                    className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                      musMax
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : userTeam.finances.cash >= musCost
+                        ? 'bg-rose-400 text-slate-950 active:scale-95'
+                        : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {musMax ? 'MAX' : `${musCost}억`}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
+                  <div>
+                    <div className="font-bold text-xs text-amber-200">
+                      레전드 동상 건립 ({statues}/{MAX_STATUES}기)
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      기당 팬 충성도 하한 +3 · 명성 +1.5 · 굿즈·관중 소폭 상승 (유지비 +0.5억)
+                    </div>
+                  </div>
+                  <button
+                    disabled={stMax || userTeam.finances.cash < STATUE_COST}
+                    onClick={() => onUpgradeFacility('statue')}
+                    className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold ${
+                      stMax
+                        ? 'bg-amber-500/20 text-amber-200'
+                        : userTeam.finances.cash >= STATUE_COST
+                        ? 'bg-amber-400 text-slate-950 active:scale-95'
+                        : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {stMax ? 'MAX' : `${STATUE_COST}억`}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Regional Landmark Complex */}
+          {(() => {
+            const stage = userTeam.facilities.landmarkStage ?? 0;
+            const maxed = stage >= 3;
+            const nextCost = maxed ? 0 : LANDMARK_COSTS[stage];
+            const canBuild = !maxed && userTeam.finances.cash >= nextCost;
+            const curIncome = LANDMARK_ANNUAL_INCOME[stage];
+            const nextIncome = maxed ? curIncome : LANDMARK_ANNUAL_INCOME[stage + 1];
+            return (
+              <div className="bg-gradient-to-r from-amber-500/20 via-indigo-500/10 to-slate-950 border border-amber-400/40 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-amber-300">
+                    연고지 랜드마크 복합단지 <span className="text-xs text-slate-200">{LANDMARK_STAGE_NAMES[stage]}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {maxed
+                      ? `연 사업수익 +${curIncome}억 · 관중 +15% · "리그 최고 명문" 칭호 획득!`
+                      : `다음 단계: ${LANDMARK_STAGE_NAMES[stage + 1]} (연 수익 +${nextIncome}억 · 관중 +${(stage + 1) * 5}%${stage === 2 ? ' · 명문 칭호!' : ''})`}
+                  </div>
+                </div>
+                <button
+                  disabled={!canBuild}
+                  onClick={() => onUpgradeFacility('landmark')}
+                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                    maxed
+                      ? 'bg-amber-500/20 text-amber-200'
+                      : canBuild
+                      ? 'bg-amber-400 text-slate-950 active:scale-95'
+                      : 'bg-slate-800 text-slate-500'
+                  }`}
+                >
+                  {maxed ? 'MAX' : `${nextCost}억`}
                 </button>
               </div>
             );

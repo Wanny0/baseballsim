@@ -1,6 +1,7 @@
 import React from 'react';
 import { Team } from '../types/game';
 import { clamp } from '../sim/generator';
+import { getStadiumCapacity, getYouthAcademyLevel } from '../sim/engine';
 
 interface Props {
   team: Team;
@@ -15,11 +16,15 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
     farmLevel,
     superDome,
     parkFactor,
-    youthAcademy,
     travelLevel = 0,
     sportsScienceLevel = 0,
+    futuresComplexLevel = 0,
+    museumLevel = 0,
+    statuesCount = 0,
+    landmarkStage = 0,
   } = team.facilities;
-  const capacity = 12000 + (stadiumLevel - 1) * 4500 + (dome ? 5000 : 0) + (superDome ? 9000 : 0);
+  const capacity = getStadiumCapacity(team.facilities);
+  const academyLv = getYouthAcademyLevel(team.facilities);
   const avgAtt = team.finances.avgAttendance ?? 0;
   const estOccupancy =
     avgAtt > 0 ? clamp(avgAtt / capacity, 0.15, 1) : clamp(0.35 + team.fanLoyalty * 0.0045, 0.3, 0.98);
@@ -30,10 +35,11 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
   const pfLabel = parkFactor === 'hitter' ? '타자친화' : parkFactor === 'pitcher' ? '투수친화' : '밸런스';
   const travelLabel = travelLevel >= 2 ? '구단 전용기' : travelLevel === 1 ? '리무진 버스' : '일반 버스';
 
-  // Grandstand height grows visibly with stadiumLevel (1..5)
-  const standHeight = 14 + stadiumLevel * 6.5;
+  // Grandstand height grows visibly with stadiumLevel (1..10) without clipping
+  const visualLv = Math.min(10, Math.max(1, stadiumLevel));
+  const standHeight = 14 + visualLv * 4.2;
   const standTopY = 92 - standHeight;
-  const sideMargin = 42 - stadiumLevel * 5.5;
+  const sideMargin = Math.max(8, 44 - visualLv * 3.6);
   const scoreboardW = 36 + amenitiesLevel * 8;
   const scoreboardH = 12 + amenitiesLevel * 2;
   const scoreboardX = 160 - scoreboardW / 2;
@@ -158,7 +164,7 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
           />
         </g>
 
-        {/* Grandstand Tiers (grows with stadiumLevel 1..5) */}
+        {/* Grandstand Tiers (grows with stadiumLevel 1..10) */}
         <path
           d={`M ${sideMargin} 98 L ${sideMargin + 12} ${standTopY} L ${320 - sideMargin - 12} ${standTopY} L ${320 - sideMargin} 98 Z`}
           fill={primary}
@@ -167,8 +173,8 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
           strokeOpacity="0.6"
           strokeWidth="1.2"
         />
-        {Array.from({ length: stadiumLevel }).map((_, i) => {
-          const y = 94 - (i + 1) * (standHeight / (stadiumLevel + 0.5));
+        {Array.from({ length: visualLv }).map((_, i) => {
+          const y = 94 - (i + 1) * (standHeight / (visualLv + 0.5));
           return (
             <line
               key={i}
@@ -178,7 +184,7 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
               y2={y}
               stroke="#0f172a"
               strokeOpacity="0.45"
-              strokeWidth="2"
+              strokeWidth={visualLv >= 8 ? '1.4' : '2'}
             />
           );
         })}
@@ -214,7 +220,10 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
 
       {/* Facility Level Pills */}
       <div className="flex flex-wrap gap-1">
-        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">좌석 Lv.{stadiumLevel}</span>
+        <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">좌석 Lv.{stadiumLevel}/10</span>
+        {capacity >= 100000 && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/50 text-amber-200 font-bold">10만 초대형</span>
+        )}
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">편의 Lv.{amenitiesLevel}</span>
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">트레이닝 Lv.{trainingLevel}</span>
         <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300">2군 Lv.{farmLevel}</span>
@@ -235,9 +244,35 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         }`}>
           {travelLabel}
         </span>
-        {youthAcademy && (
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">유소년 아카데미</span>
+        {academyLv > 0 && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-bold">
+            아카데미 Lv.{academyLv}/3
+          </span>
         )}
+        {futuresComplexLevel > 0 && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 font-bold">
+            2군 돔 Lv.{futuresComplexLevel}
+          </span>
+        )}
+        {museumLevel > 0 && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 font-bold">
+            박물관 Lv.{museumLevel}
+          </span>
+        )}
+        {statuesCount > 0 && (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-200 font-bold">
+            동상 {statuesCount}기
+          </span>
+        )}
+        {landmarkStage >= 3 ? (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500/30 to-yellow-400/30 border border-amber-300/60 text-amber-200 font-bold">
+            리그 최고 명문
+          </span>
+        ) : landmarkStage > 0 ? (
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 font-bold">
+            랜드마크 Lv.{landmarkStage}
+          </span>
+        ) : null}
         {sportsScienceLevel > 0 && (
           <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 border border-violet-400/40 text-violet-300 font-bold">
             안티에이징 Lv.{sportsScienceLevel}

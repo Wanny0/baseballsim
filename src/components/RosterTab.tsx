@@ -1,6 +1,24 @@
 import React, { useState } from 'react';
 import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
-import { calcExtensionSalary, calcPayrollAndTax, displayScoutPotential, formatIP, formatPersonalityGrade, getAiRosterRecommendations, getEffectiveDefense, getEffectiveStrategy, getPlayerBattingMetrics, getPlayerPitchingMetrics, getRegionName, isSameProvince, sortCoachesByRole } from '../sim/engine';
+import {
+  CAP_DIET_PRESETS,
+  COACH_MLB_TRAINING_COST,
+  calcCapDietTerms,
+  calcCoachBuyoutFee,
+  calcExtensionSalary,
+  calcPayrollAndTax,
+  displayScoutPotential,
+  formatIP,
+  formatPersonalityGrade,
+  getAiRosterRecommendations,
+  getEffectiveDefense,
+  getEffectiveStrategy,
+  getPlayerBattingMetrics,
+  getPlayerPitchingMetrics,
+  getRegionName,
+  isSameProvince,
+  sortCoachesByRole,
+} from '../sim/engine';
 import { ChevronUp, ChevronDown, GripVertical, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { DepthChartCard } from './DepthChartCard';
@@ -27,7 +45,7 @@ interface Props {
   onReleasePlayer: (playerId: string) => void;
   onRetirePlayer: (playerId: string) => void;
   onToggleForcedStarter: (playerId: string) => void;
-  onExtendContract: (playerId: string) => void;
+  onExtendContract: (playerId: string, extraUpfrontBonus?: number) => void;
   onBulkExtend: (playerIds: string[]) => void;
   onBulkRetire: (playerIds: string[]) => void;
   onBulkRelease: (playerIds: string[]) => void;
@@ -36,6 +54,8 @@ interface Props {
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
   onRefreshCoachPool: () => void;
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
+  onTrainCoachOverseas: (coachId: string) => void;
+  onBuyoutAiCoach: (fromTeamId: string, coachId: string) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -143,6 +163,8 @@ export const RosterTab: React.FC<Props> = ({
   onChangePrimaryPosition,
   onRefreshCoachPool,
   onRespondRetiredCoach,
+  onTrainCoachOverseas,
+  onBuyoutAiCoach,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -152,6 +174,7 @@ export const RosterTab: React.FC<Props> = ({
   const [viewMode, setViewMode] = useState<'ratings' | 'traits' | 'stats'>('ratings');
   const [favOnly, setFavOnly] = useState(false);
   const [expiringOnly, setExpiringOnly] = useState(false);
+  const [extendBonus, setExtendBonus] = useState<number>(0);
   const [searchText, setSearchText] = useState('');
   const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2>('all');
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
@@ -511,6 +534,26 @@ export const RosterTab: React.FC<Props> = ({
                   일괄 방출
                 </button>
               </div>
+              <div className="flex items-center gap-1 flex-wrap pt-1 border-t border-slate-800/70">
+                <span className="text-[10px] text-amber-300 font-bold shrink-0">연장 선지급(캡↓):</span>
+                {CAP_DIET_PRESETS.map((amt) => {
+                  const pctLabel = amt === 0 ? '기본' : amt === 15 ? '-20%' : amt === 30 ? '-28%' : '-35%';
+                  return (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => setExtendBonus(amt)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        extendBonus === amt
+                          ? 'bg-amber-400 border-amber-300 text-slate-950'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      +{amt}억({pctLabel})
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -626,14 +669,27 @@ export const RosterTab: React.FC<Props> = ({
                 </button>
               </div>
               <div className="flex items-center justify-end gap-1 pt-0.5 border-t border-slate-800/60">
-                <button
-                  onClick={() => onExtendContract(p.id)}
-                  className="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-bold"
-                >
-                  {p.isForeign
-                    ? `재계약(+1년 · 연${calcExtensionSalary(p)}억)`
-                    : `연장(+2년 · 연${calcExtensionSalary(p)}억)`}
-                </button>
+                {(() => {
+                  const extBase = calcExtensionSalary(p);
+                  const extYears = p.isForeign ? 1 : 2;
+                  const diet = calcCapDietTerms(extBase, extYears, extendBonus);
+                  const cantAffordBonus = extendBonus > 0 && userTeam.finances.cash < extendBonus;
+                  return (
+                    <button
+                      disabled={cantAffordBonus}
+                      onClick={() => onExtendContract(p.id, extendBonus)}
+                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                        cantAffordBonus
+                          ? 'bg-slate-800 border-slate-700 text-slate-500'
+                          : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                      }`}
+                    >
+                      {p.isForeign
+                        ? `재계약(+1년 · 연${diet.reducedSalary}억${diet.discountPct > 0 ? `↓` : ''})`
+                        : `연장(+2년 · 연${diet.reducedSalary}억${diet.discountPct > 0 ? `↓` : ''})`}
+                    </button>
+                  );
+                })()}
                 <button
                   onClick={() => {
                     if (window.confirm(`${p.name} 선수를 방출할까요? 올해 연봉 ${p.salary}억이 지급됩니다.`)) {
@@ -1078,6 +1134,16 @@ export const RosterTab: React.FC<Props> = ({
         const sortedTeamCoaches = sortCoachesByRole(userTeam.coaches);
         const sortedPoolCoaches = sortCoachesByRole(state.coachPool);
         const retiredOffers = state.retiredCoachOffers ?? [];
+        const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+        const mlbTrainedThisYear = userTeam.coachTrainingUsedYear === targetYear;
+        const aiEliteCoaches = state.teams
+          .filter((t) => !t.isUser)
+          .flatMap((t) =>
+            t.coaches
+              .filter((c) => c.rating >= 75)
+              .map((c) => ({ team: t, coach: c, fee: calcCoachBuyoutFee(c) })),
+          )
+          .sort((a, b) => b.coach.rating - a.coach.rating);
         return (
         <div className="space-y-3">
           {retiredOffers.length > 0 && (
@@ -1117,9 +1183,13 @@ export const RosterTab: React.FC<Props> = ({
               <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
                 <Shield className="w-3.5 h-3.5 text-emerald-400" /> 현재 코칭스태프
               </h3>
-              <span className="text-[10px] text-slate-500">감독 → 코치 순 고정</span>
+              <span className="text-[10px] text-slate-400">
+                MLB 연수: {mlbTrainedThisYear ? '올해 완료' : `가능(${COACH_MLB_TRAINING_COST}억)`}
+              </span>
             </div>
-            {sortedTeamCoaches.map((c) => (
+            {sortedTeamCoaches.map((c) => {
+              const canTrain = !mlbTrainedThisYear && c.rating < 95 && userTeam.finances.cash >= COACH_MLB_TRAINING_COST;
+              return (
               <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -1139,6 +1209,18 @@ export const RosterTab: React.FC<Props> = ({
                       style={{ width: `${Math.max(12, Math.min(100, ((c.rating - 30) / 60) * 100))}%` }}
                     />
                   </div>
+                  <button
+                    type="button"
+                    disabled={!canTrain}
+                    onClick={() => onTrainCoachOverseas(c.id)}
+                    className={`shrink-0 px-2 py-0.5 rounded-lg text-[9px] font-bold border ${
+                      canTrain
+                        ? 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {c.rating >= 95 ? 'MAX' : `MLB연수(${COACH_MLB_TRAINING_COST}억)`}
+                  </button>
                 </div>
                 {c.styleEffect && <div className="text-[10px] text-emerald-300/90">효과: {c.styleEffect}</div>}
                 {c.role === 'manager' && (
@@ -1147,7 +1229,53 @@ export const RosterTab: React.FC<Props> = ({
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
+          </section>
+
+          <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-amber-300">타구단 S급 코치 · 명장 바이아웃 (75+)</h3>
+              <span className="text-[10px] text-slate-400">{aiEliteCoaches.length}명</span>
+            </div>
+            {aiEliteCoaches.length === 0 ? (
+              <div className="text-[11px] text-slate-500">현재 타구단에 능력 75 이상 S급 코치가 없습니다.</div>
+            ) : (
+              aiEliteCoaches.map(({ team, coach, fee }) => {
+                const canBuy = userTeam.finances.cash >= fee;
+                return (
+                  <div key={`${team.id}_${coach.id}`} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-bold flex items-center gap-1 flex-wrap">
+                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(coach.role)}`}>
+                          {roleLabels[coach.role]}
+                        </span>
+                        <span>{coach.name}</span>
+                        <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-300">{team.branding.shortName}</span>
+                        <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {coach.styleLabel ?? '기본'} · {coach.styleEffect ?? '팀 전력 강화'} · 연 {coach.salary}억
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canBuy}
+                      onClick={() => {
+                        if (window.confirm(`${team.branding.fullName}의 ${coach.name}(${roleLabels[coach.role]} · ${coach.rating})를 이적료 ${fee}억에 바이아웃 영입할까요?`)) {
+                          onBuyoutAiCoach(team.id, coach.id);
+                        }
+                      }}
+                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                        canBuy ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
+                      }`}
+                    >
+                      {fee}억 영입
+                    </button>
+                  </div>
+                );
+              })
+            )}
           </section>
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">

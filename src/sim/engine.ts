@@ -4,6 +4,7 @@ import {
   CoachPoachOffer,
   CoachRole,
   DraftPickAsset,
+  Facilities,
   FaCompOffer,
   GameLogSummary,
   GameState,
@@ -27,6 +28,7 @@ import {
   SponsorGoalType,
   Strategy,
   Team,
+  VipOverseasAuction,
 } from '../types/game';
 import { REGIONS } from '../data/world';
 import {
@@ -54,6 +56,87 @@ import {
 export { calcPositionConversionAdjustment, getEffectiveDefense };
 
 export const LUXURY_TAX_RATE = 0.4;
+export const MAX_TEAM_CASH = 2000;
+export const YOUTH_ACADEMY_COSTS = [180, 110, 190] as const;
+export const FUTURES_COMPLEX_COSTS = [120, 220] as const;
+export const MUSEUM_COSTS = [60, 120] as const;
+export const STATUE_COST = 50;
+export const MAX_STATUES = 5;
+export const LANDMARK_COSTS = [120, 160, 200] as const;
+export const LANDMARK_ANNUAL_INCOME = [0, 15, 35, 65] as const;
+export const LANDMARK_STAGE_NAMES = ['미건립', '1단계: 호텔·쇼핑몰', '2단계: 복합 문화센터', '3단계: 야구 테마파크'] as const;
+export const INTL_AMATEUR_SCOUT_COST = 45;
+export const COACH_MLB_TRAINING_COST = 35;
+export const MENTAL_CARE_COSTS = { clutch: 20, workEthic: 18, loyalty: 15 } as const;
+export const MENTAL_CARE_MAX_PER_YEAR = 3;
+export const CAP_DIET_PRESETS = [0, 15, 30, 50] as const;
+
+export function getStadiumCapacity(f: Facilities): number {
+  const lv = clamp(f.stadiumLevel, 1, 10);
+  const base = lv <= 5 ? 12000 + (lv - 1) * 4500 : 30000 + (lv - 5) * 11200;
+  return base + (f.dome ? 5000 : 0) + (f.superDome ? 9000 : 0);
+}
+
+export function getYouthAcademyLevel(f: Facilities): number {
+  return clamp(f.youthAcademyLevel ?? (f.youthAcademy ? 1 : 0), 0, 3);
+}
+
+export function getFanLoyaltyFloor(team: Team): number {
+  const mus = team.facilities.museumLevel ?? 0;
+  const st = team.facilities.statuesCount ?? 0;
+  if (mus === 0 && st === 0) return 10;
+  return Math.min(75, 35 + mus * 10 + st * 3);
+}
+
+export function calcFacilityUpkeep(f: Facilities, biz?: Team['businessUpgrades']): number {
+  const stLv = clamp(f.stadiumLevel, 1, 10);
+  const stadiumUpkeep = stLv <= 5 ? stLv * 7.5 : 37.5 + (stLv - 5) * 5.5;
+  const academyLv = getYouthAcademyLevel(f);
+  const travelLv = f.travelLevel ?? 0;
+  const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
+  const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
+  return (
+    stadiumUpkeep +
+    (f.dome ? 12 : 0) +
+    (f.superDome ? 10 : 0) +
+    academyLv * 5 +
+    (f.sportsScienceLevel ?? 0) * 3 +
+    (f.futuresComplexLevel ?? 0) * 4 +
+    (f.museumLevel ?? 0) * 2 +
+    (f.statuesCount ?? 0) * 0.5 +
+    (f.landmarkStage ?? 0) * 3 +
+    travelUpkeep +
+    f.amenitiesLevel * 3.5 +
+    f.trainingLevel * 3.5 +
+    f.farmLevel * 2.5 +
+    bizUpkeep
+  );
+}
+
+export function calcCapDietTerms(
+  baseSalary: number,
+  years: number,
+  extraBonus: number,
+): { reducedSalary: number; discountPct: number; extraBonus: number } {
+  const bonus = Math.max(0, Math.round(extraBonus * 10) / 10);
+  if (bonus <= 0) {
+    return { reducedSalary: baseSalary, discountPct: 0, extraBonus: 0 };
+  }
+  const pct =
+    bonus >= 50
+      ? 0.35
+      : bonus >= 30
+      ? 0.28
+      : bonus >= 15
+      ? 0.20
+      : clamp(bonus / Math.max(15, baseSalary * Math.max(1, years) * 1.4), 0, 0.35);
+  const reducedSalary = Math.max(0.5, Math.round(baseSalary * (1 - pct) * 10) / 10);
+  return { reducedSalary, discountPct: Math.round(pct * 100), extraBonus: bonus };
+}
+
+export function calcCoachBuyoutFee(coach: Coach): number {
+  return Math.round(clamp(25 + Math.max(0, coach.rating - 75) * 2.4 + (coach.role === 'manager' ? 8 : 0), 25, 65));
+}
 
 export const COACH_ROLE_ORDER: Record<CoachRole, number> = {
   manager: 0,
@@ -1272,9 +1355,9 @@ export function simulateMatch(
     applyWear(away, aLineup, aStarter, aApps, true);
   }
 
-  // Calculate attendance & ticket/goods revenue for home team (includes Team Fame + Local Hometown Bonus!)
+  // Calculate attendance & ticket/goods revenue for home team (includes Team Fame + Local Hometown + Heritage/Landmark Bonus!)
   const homeRegion = REGIONS.find((r) => r.id === home.regionId) ?? REGIONS[0];
-  const capacity = 12000 + (home.facilities.stadiumLevel - 1) * 4500 + (home.facilities.dome ? 5000 : 0) + (home.facilities.superDome ? 9000 : 0);
+  const capacity = getStadiumCapacity(home.facilities);
   const derbyBoost = opts.isDerby ? 1.2 : 1.0;
   const winBoost = home.record.wins + home.record.losses > 10 ? 0.8 + (home.record.wins / (home.record.wins + home.record.losses)) * 0.55 : 1.0;
   const fameAvg = getTeamFame(home, players);
@@ -1284,8 +1367,19 @@ export function simulateMatch(
   ).length;
   const localBoost = 1 + Math.min(0.14, localCount * 0.02);
   const retiredBoost = 1 + Math.min(0.12, (home.retiredNumbers?.length ?? 0) * 0.015);
+  const heritageBoost = 1 + (home.facilities.museumLevel ?? 0) * 0.03 + (home.facilities.statuesCount ?? 0) * 0.015;
+  const landmarkBoost = 1 + (home.facilities.landmarkStage ?? 0) * 0.05;
   const fillRate = clamp(
-    (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) * homeRegion.marketScore * 0.72 * derbyBoost * winBoost * fameBoost * localBoost * retiredBoost,
+    (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) *
+      homeRegion.marketScore *
+      0.72 *
+      derbyBoost *
+      winBoost *
+      fameBoost *
+      localBoost *
+      retiredBoost *
+      heritageBoost *
+      landmarkBoost,
     0.22,
     1.0,
   );
@@ -1294,7 +1388,7 @@ export function simulateMatch(
     const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018 + (home.facilities.superDome ? 0.000025 : 0);
     home.finances.totalAttendance += attendance;
     home.finances.ticketIncome += attendance * ticketPrice;
-    home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018);
+    home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost;
     // Business upgrades revenue (scales with attendance, fan loyalty, winBoost, fame)
     const biz = home.businessUpgrades;
     if (biz) {
@@ -1425,7 +1519,8 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
     const medCoach = t?.coaches.find((c) => c.role === 'medical');
     const medRating = medCoach?.rating ?? 55;
     if (p.injuryDays > 0) {
-      const rehabChance = medCoach?.style === 'rehab' ? 0.65 : medRating >= 70 ? 0.35 : 0;
+      const futuresLv = p.rosterLevel === 2 ? (t?.facilities.futuresComplexLevel ?? 0) : 0;
+      const rehabChance = (medCoach?.style === 'rehab' ? 0.65 : medRating >= 70 ? 0.35 : 0) + futuresLv * 0.15;
       const extraHeal = Math.random() < rehabChance ? 1 : 0;
       p.injuryDays = Math.max(0, p.injuryDays - 1 - extraHeal);
       if (p.injuryDays === 0) {
@@ -1703,24 +1798,11 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
 
     const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
     const coachExp = t.coaches.reduce((acc, c) => acc + c.salary, 0);
-    const biz = t.businessUpgrades;
-    const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
-    const travelLv = t.facilities.travelLevel ?? 0;
-    const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
-    const upkeep =
-      t.facilities.stadiumLevel * 7.5 +
-      (t.facilities.dome ? 12 : 0) +
-      (t.facilities.superDome ? 10 : 0) +
-      (t.facilities.youthAcademy ? 6 : 0) +
-      (t.facilities.sportsScienceLevel ?? 0) * 3 +
-      travelUpkeep +
-      t.facilities.amenitiesLevel * 3.5 +
-      t.facilities.trainingLevel * 3.5 +
-      t.facilities.farmLevel * 2.5 +
-      bizUpkeep;
+    const upkeep = calcFacilityUpkeep(t.facilities, t.businessUpgrades);
     const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * LUXURY_TAX_RATE : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
-    const bizIncome = Math.round((t.finances.businessIncome ?? 0) * 10) / 10;
+    const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(t.facilities.landmarkStage ?? 0, 0, 3)];
+    const bizIncome = Math.round(((t.finances.businessIncome ?? 0) + landmarkIncome) * 10) / 10;
 
     t.finances.tvIncome = tvIncome;
     t.finances.sponsorIncome = Math.round(sponsorIncome * 10) / 10;
@@ -1742,7 +1824,10 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       (payroll + coachExp + upkeep + luxuryTax + deadCap);
     // deadCap was already deducted from cash immediately upon release/cancellation
     const cashDelta = net + deadCap;
-    t.finances.cash = Math.round(clamp(t.finances.cash + cashDelta, -60, 800) * 10) / 10;
+    t.finances.cash = Math.round(clamp(t.finances.cash + cashDelta, -60, MAX_TEAM_CASH) * 10) / 10;
+
+    // Enforce Museum/Statue permanent fan loyalty floor
+    t.fanLoyalty = clamp(t.fanLoyalty, getFanLoyaltyFloor(t), 100);
 
     // Board annual goal evaluation & trust for user team
     if (t.isUser) {
@@ -1765,7 +1850,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       if (achieved) {
         t.boardTrust = clamp(curTrust + 15, 0, 100);
         t.goalMissStreak = 0;
-        t.finances.cash = Math.round(clamp(t.finances.cash + 18, -60, 800) * 10) / 10;
+        t.finances.cash = Math.round(clamp(t.finances.cash + 18, -60, MAX_TEAM_CASH) * 10) / 10;
         pushMediaArticle(state, state.day, 'board', `[이사회] ${t.branding.shortName} 목표 달성! 특별 예산 +18억 배정`, 'pos');
       } else if (partialCredit) {
         const trustDip = goal === 'champion' ? 3 : 4;
@@ -1792,7 +1877,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       if (t.ownerMission) {
         const mp = getOwnerMissionProgress(state, t);
         if (mp?.achieved) {
-          t.finances.cash = Math.round(clamp(t.finances.cash + t.ownerMission.rewardCash, -60, 800) * 10) / 10;
+          t.finances.cash = Math.round(clamp(t.finances.cash + t.ownerMission.rewardCash, -60, MAX_TEAM_CASH) * 10) / 10;
           t.fanLoyalty = clamp(t.fanLoyalty + t.ownerMission.rewardLoyalty, 10, 100);
           t.boardTrust = clamp((t.boardTrust ?? 65) + t.ownerMission.rewardTrust, 0, 100);
           const msg = `[구단주 미션 달성] "${t.ownerMission.title}" 완료! 보너스 +${t.ownerMission.rewardCash}억 · 팬 충성도 +${t.ownerMission.rewardLoyalty}`;
@@ -2112,10 +2197,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const mgrStyle = team?.coaches.find((c) => c.role === 'manager')?.style;
     const youthStyleBonus = p.age <= 23 ? (devCoach?.style === 'youthFocus' ? 0.45 : 0) + (mgrStyle === 'developer' ? 0.35 : 0) : 0;
     const longevityBonus = p.age >= 30 && devCoach?.style === 'longevity' ? 0.65 : 0;
-    const academyBonus = team?.facilities.youthAcademy ? 0.35 : 0;
+    const academyLv = team ? getYouthAcademyLevel(team.facilities) : 0;
+    const academyBonus = p.age <= 25 ? (academyLv >= 3 ? 1.05 : academyLv === 2 ? 0.65 : academyLv === 1 ? 0.35 : 0) : 0;
+    const academyPeakBonus = academyLv >= 3 ? 2 : academyLv === 2 ? 1 : 0;
+    const futuresLv = team ? (team.facilities.futuresComplexLevel ?? 0) : 0;
+    const futuresBonus = p.rosterLevel === 2 || p.age <= 24 ? (futuresLv >= 2 ? 0.85 : futuresLv === 1 ? 0.45 : 0) : 0;
     const sciLv = team?.facilities.sportsScienceLevel ?? 0;
-    const effectivePeakAge = p.peakAge + sciLv;
-    const antiAgingBonus = sciLv * 0.45;
+    const effectivePeakAge = p.peakAge + sciLv + academyPeakBonus;
+    const antiAgingBonus = sciLv * 0.45 + (academyLv >= 3 ? 0.25 : 0);
     const campBonus =
       p.age <= 24 && team?.springCampTier === 'arizona'
         ? 0.45
@@ -2128,7 +2217,13 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           ? Math.min(0.65, (p.stats.ipOuts / 3) * 0.012)
           : Math.min(0.65, p.stats.pa * 0.0025)
         : 0;
-    const devBoost = (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) + youthStyleBonus + academyBonus + campBonus + playExpBonus;
+    const devBoost =
+      (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) +
+      youthStyleBonus +
+      academyBonus +
+      futuresBonus +
+      campBonus +
+      playExpBonus;
     const ethicBoost = (p.personality.workEthic - 55) * 0.02;
     const capGap = p.potential - p.overall;
 
@@ -2139,7 +2234,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         ? rand(-0.6, Math.min(2.0, 0.8 + capGap * 0.08)) + devBoost + ethicBoost
         : p.age <= effectivePeakAge + 2
         ? rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5 + antiAgingBonus * 0.65
-        : rand(-4.2, -1.0) + longevityBonus + antiAgingBonus;
+        : (rand(-4.2, -1.0) + longevityBonus + antiAgingBonus) * (academyLv >= 3 ? 0.88 : 1.0);
 
     if (p.isPitcher && p.pitcher) {
       p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff + delta), 25, 92);
@@ -2152,9 +2247,16 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       p.batter.speed = clamp(Math.round(p.batter.speed + (p.age > 28 ? -1.6 : delta * 0.3)), 20, 92);
     }
     p.overall = calcOverall(p);
-    // 잠재력 변동: 젊은 선수는 성장 결과에 따라 상/하향, 기량이 한계를 넘으면 상향
-    if (p.age <= 27) p.potential = clamp(Math.round(p.potential + rand(-1.6, 1.6)), 30, 99);
-    else if (p.age >= 31) p.potential = Math.max(p.overall, p.potential - 1);
+    // 잠재력 변동: 젊은 선수는 성장 결과 및 아카데미 단계에 따라 상/하향
+    if (p.age <= 25 && academyLv >= 2) {
+      const potLow = academyLv >= 3 ? -0.2 : -0.6;
+      const potHigh = academyLv >= 3 ? 3.0 : 2.2;
+      p.potential = clamp(Math.round(p.potential + rand(potLow, potHigh)), 30, 99);
+    } else if (p.age <= 27) {
+      p.potential = clamp(Math.round(p.potential + rand(-1.6, 1.6)), 30, 99);
+    } else if (p.age >= 31) {
+      p.potential = Math.max(p.overall, p.potential - 1);
+    }
     if (p.potential < p.overall) p.potential = p.overall;
     if (p.teamId !== null || p.stats.games > 0 || p.stats.ipOuts > 0 || (p.farmStats && p.farmStats.games > 0)) {
       p.seasonHistory = [
@@ -2369,7 +2471,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     if (originTeam) {
       const targetLeague: 'MLB' | 'NPB' = aiPostCand.overall >= 77 ? 'MLB' : 'NPB';
       const fee = Math.round(clamp((aiPostCand.overall - 65) * 12 + (aiPostCand.fame ?? 50) * 0.4, 35, 190) * (targetLeague === 'MLB' ? 1.25 : 1));
-      originTeam.finances.cash = Math.round(clamp(originTeam.finances.cash + fee, -30, 800) * 10) / 10;
+      originTeam.finances.cash = Math.round(clamp(originTeam.finances.cash + fee, -30, MAX_TEAM_CASH) * 10) / 10;
       postedIds.add(aiPostCand.id);
       state.postedPlayers = [
         ...(state.postedPlayers ?? []),
@@ -2445,12 +2547,13 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.foreignPool = generateForeignPool();
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
   const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
-  state.draftPool = generateDraftPool(state.year + 1, userRegion.province);
+  state.draftPool = generateDraftPool(state.year + 1, userRegion.province, getYouthAcademyLevel(userTeam.facilities));
   state.draftRound = 1;
   state.draftPicksMade = 0;
   state.draftOrder = undefined;
   state.draftLotteryBalls = undefined;
   state.regionalPickUsed = false;
+  state.vipOverseasAuction = generateVipOverseasAuction(state);
 
   // Prepare offers for user team
   state.offers = generateSponsorOffers(userTeam, userRegion, state.archives.length);
@@ -2578,8 +2681,8 @@ export function repairAiRosters(state: GameState): void {
           } else {
             const prevTeam = state.teams.find((x) => x.id === prevTeamId);
             if (prevTeam) {
-              t.finances.cash = Math.round(clamp(t.finances.cash - comp.cashOnly, -30, 800) * 10) / 10;
-              prevTeam.finances.cash = Math.round(clamp(prevTeam.finances.cash + comp.cashOnly, -30, 800) * 10) / 10;
+              t.finances.cash = Math.round(clamp(t.finances.cash - comp.cashOnly, -30, MAX_TEAM_CASH) * 10) / 10;
+              prevTeam.finances.cash = Math.round(clamp(prevTeam.finances.cash + comp.cashOnly, -30, MAX_TEAM_CASH) * 10) / 10;
             }
           }
         }
@@ -2781,11 +2884,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
 
   // Estimate 72 home games using playGame's exact formula
   const homeRegion = REGIONS.find((r) => r.id === team.regionId) ?? REGIONS[0];
-  const capacity =
-    12000 +
-    (team.facilities.stadiumLevel - 1) * 4500 +
-    (team.facilities.dome ? 5000 : 0) +
-    (team.facilities.superDome ? 9000 : 0);
+  const capacity = getStadiumCapacity(team.facilities);
   const gamesPlayed = team.record.wins + team.record.losses;
   const winBoost = state.phase !== 'offseason' && gamesPlayed > 10 ? 0.8 + (team.record.wins / gamesPlayed) * 0.55 : 1.0;
   const fameAvg = getTeamFame(team, state.players);
@@ -2794,13 +2893,19 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     (p) => p.rosterLevel === 1 && (p.hometownProvince ? p.hometownProvince === homeRegion.province : p.hometownRegionId === team.regionId),
   ).length;
   const localBoost = 1 + Math.min(0.14, localCount * 0.02);
+  const retiredBoost = 1 + Math.min(0.12, (team.retiredNumbers?.length ?? 0) * 0.015);
+  const heritageBoost = 1 + (team.facilities.museumLevel ?? 0) * 0.03 + (team.facilities.statuesCount ?? 0) * 0.015;
+  const landmarkBoost = 1 + (team.facilities.landmarkStage ?? 0) * 0.05;
   const fillRate = clamp(
     (0.30 + (team.fanLoyalty / 100) * 0.40 + (team.facilities.amenitiesLevel - 1) * 0.05) *
       homeRegion.marketScore *
       0.72 *
       winBoost *
       fameBoost *
-      localBoost,
+      localBoost *
+      retiredBoost *
+      heritageBoost *
+      landmarkBoost,
     0.22,
     1.0,
   );
@@ -2810,24 +2915,26 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     (team.facilities.amenitiesLevel - 1) * 0.000018 +
     (team.facilities.superDome ? 0.000025 : 0);
   const fallbackTicketGoods =
-    estAttPerGame * (ticketPrice + 0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * 72;
-  const fallbackBusiness = biz
-    ? (estAttPerGame * (biz.goodsShop * 0.000011 * (team.fanLoyalty / 100)) +
-        estAttPerGame * (biz.foodCourt * 0.000014) +
-        estAttPerGame * (biz.vipLounge * 0.000016 * winBoost) +
-        biz.ottChannel * 0.035 * (team.fanLoyalty / 70) * (fameAvg / 50)) *
-      72
-    : 0;
+    estAttPerGame * (ticketPrice + (0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost) * 72;
+  const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(team.facilities.landmarkStage ?? 0, 0, 3)];
+  const fallbackBusiness =
+    (biz
+      ? (estAttPerGame * (biz.goodsShop * 0.000011 * (team.fanLoyalty / 100)) +
+          estAttPerGame * (biz.foodCourt * 0.000014) +
+          estAttPerGame * (biz.vipLounge * 0.000016 * winBoost) +
+          biz.ottChannel * 0.035 * (team.fanLoyalty / 70) * (fameAvg / 50)) *
+        72
+      : 0) + landmarkIncome;
 
   let estTicketGoods: number;
   let estBusiness: number;
   if (state.phase === 'postseason') {
     estTicketGoods = team.finances.ticketIncome + team.finances.goodsIncome;
-    estBusiness = team.finances.businessIncome ?? 0;
+    estBusiness = (team.finances.businessIncome ?? 0) + landmarkIncome;
   } else if (state.phase === 'regular' && homeGamesPlayed >= 3) {
     const paceFactor = 72 / homeGamesPlayed;
     estTicketGoods = (team.finances.ticketIncome + team.finances.goodsIncome) * paceFactor;
-    estBusiness = (team.finances.businessIncome ?? 0) * paceFactor;
+    estBusiness = (team.finances.businessIncome ?? 0) * paceFactor + landmarkIncome;
   } else {
     estTicketGoods = fallbackTicketGoods;
     estBusiness = fallbackBusiness;
@@ -2869,20 +2976,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
 
   const tv = 34;
   const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
-  const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
-  const travelLv = team.facilities.travelLevel ?? 0;
-  const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
-  const upkeep =
-    team.facilities.stadiumLevel * 7.5 +
-    (team.facilities.dome ? 12 : 0) +
-    (team.facilities.superDome ? 10 : 0) +
-    (team.facilities.youthAcademy ? 6 : 0) +
-    (team.facilities.sportsScienceLevel ?? 0) * 3 +
-    travelUpkeep +
-    team.facilities.amenitiesLevel * 3.5 +
-    team.facilities.trainingLevel * 3.5 +
-    team.facilities.farmLevel * 2.5 +
-    bizUpkeep;
+  const upkeep = calcFacilityUpkeep(team.facilities, biz);
 
   const rows: IncomeForecastRow[] = [];
   let runningCash = team.finances.cash;
@@ -2908,7 +3002,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     const expense = Math.round((payroll + coachExp + upkeep + luxuryTax + deadCap) * 10) / 10;
     const net = Math.round((revenue - expense) * 10) / 10;
     // deadCap is already deducted from cash immediately on release/cancellation
-    runningCash = Math.round(clamp(runningCash + (net + deadCap), -30, 800) * 10) / 10;
+    runningCash = Math.round(clamp(runningCash + (net + deadCap), -30, MAX_TEAM_CASH) * 10) / 10;
     const targetYear = baseYear + offset;
     rows.push({
       label: isOffseason
@@ -3242,12 +3336,16 @@ export function startNextSeason(state: GameState): GameState {
     openingUserTeam.ownerMission = generateOwnerMission(state, openingUserTeam);
   }
 
-  // Youth Academy annual local prospect graduates
+  // Youth Academy annual local prospect graduates (Lv.1: 1-2명, Lv.2: 3명, Lv.3: 5명)
   const academyPositions: Position[] = ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   for (const t of state.teams) {
-    if (!t.facilities.youthAcademy) continue;
+    const academyLv = getYouthAcademyLevel(t.facilities);
+    if (academyLv <= 0) continue;
     const reg = REGIONS.find((r) => r.id === t.regionId) ?? REGIONS[0];
-    const gradCount = randInt(1, 2);
+    const gradCount = academyLv >= 3 ? 5 : academyLv === 2 ? 3 : randInt(1, 2);
+    const meanOvr = academyLv >= 3 ? 55 : academyLv === 2 ? 52 : 49;
+    const potMin = academyLv >= 3 ? 80 : academyLv === 2 ? 76 : 72;
+    const potMax = academyLv >= 3 ? 95 : academyLv === 2 ? 91 : 88;
     const names: string[] = [];
     for (let i = 0; i < gradCount; i += 1) {
       const pos = academyPositions[randInt(0, academyPositions.length - 1)];
@@ -3255,14 +3353,17 @@ export function startNextSeason(state: GameState): GameState {
         teamId: t.id,
         position: pos,
         age: randInt(18, 19),
-        meanOvr: 49,
+        meanOvr,
         stdOvr: 5,
         rosterLevel: 2,
         salary: 0.4,
       });
       grad.hometownRegionId = t.regionId;
       grad.hometownProvince = reg.province;
-      grad.potential = clamp(randInt(72, 88), grad.overall + 8, 92);
+      grad.potential = clamp(randInt(potMin, potMax), grad.overall + 8, potMax);
+      if (academyLv >= 2) {
+        grad.peakAge = randInt(academyLv >= 3 ? 29 : 28, academyLv >= 3 ? 32 : 31);
+      }
       grad.contractYears = 3;
       state.players.push(grad);
       names.push(`${grad.name}(${pos})`);
@@ -3271,13 +3372,16 @@ export function startNextSeason(state: GameState): GameState {
       state.notifications.unshift({
         id: uid('n'),
         day: 1,
-        text: `[유소년 아카데미] 자체 육성 유망주 ${names.join(', ')} 2군 합류!`,
+        text: `[유소년 아카데미 Lv.${academyLv}] 자체 육성 유망주 ${names.length}명 (${names.join(', ')}) 2군 합류!`,
         type: 'good',
       });
-      pushMediaArticle(state, 1, 'board', `[아카데미 배출] ${t.branding.shortName}, 유망주 ${names.join('·')} 1호 콜업 대기!`, 'pos');
+      pushMediaArticle(state, 1, 'board', `[아카데미 Lv.${academyLv} 배출] ${t.branding.shortName}, 유망주 ${names.join('·')} 2군 합류!`, 'pos');
     }
   }
 
+  if (!state.vipOverseasAuction) {
+    state.vipOverseasAuction = generateVipOverseasAuction(state);
+  }
   maybeCreateManagerRequest(state, 1);
   for (const p of state.players) {
     p.farmStats = undefined;
@@ -3661,6 +3765,9 @@ export function displayScoutPotential(p: Player, scoutRating: number, scoutStyle
 
 export function upgradeFacilityCost(kind: 'stadium' | 'dome' | 'amenities' | 'training' | 'farm', level: number): number {
   if (kind === 'dome') return 180;
+  if (kind === 'stadium' && level >= 5) {
+    return [130, 175, 230, 295, 370][clamp(level - 5, 0, 4)];
+  }
   return Math.round(22 + level * level * 14);
 }
 
@@ -4080,7 +4187,9 @@ export function getTeamFame(team: Team, players: Player[]): number {
     .slice(0, 10);
   if (top.length === 0) return 40;
   const retiredBonus = Math.min(16, (team.retiredNumbers?.length ?? 0) * 2);
-  return Math.min(99, top.reduce((a, b) => a + b, 0) / top.length + retiredBonus);
+  const heritageFame = (team.facilities.museumLevel ?? 0) * 3 + (team.facilities.statuesCount ?? 0) * 1.5;
+  const landmarkFame = (team.facilities.landmarkStage ?? 0) * 2;
+  return Math.min(99, top.reduce((a, b) => a + b, 0) / top.length + retiredBonus + heritageFame + landmarkFame);
 }
 
 export function previewPrimaryPositionChange(
@@ -4428,8 +4537,17 @@ export function proposeRetirement(state: GameState, playerId: string): { accepte
 }
 
 export function simulateFarmDay(state: GameState): void {
+  const byTeam = new Map(state.teams.map((t) => [t.id, t]));
   for (const p of state.players) {
     if (!p.teamId || p.rosterLevel !== 2 || p.injuryDays > 0) continue;
+    const team = byTeam.get(p.teamId);
+    const futuresLv = team?.facilities.futuresComplexLevel ?? 0;
+    const injuryMult = futuresLv >= 2 ? 0.45 : futuresLv === 1 ? 0.7 : 1.0;
+    if (Math.random() < 0.0022 * injuryMult) {
+      p.injuryDays = Math.max(2, randInt(3, 9));
+      p.injuryType = p.isPitcher ? '2군 투구 피로' : '2군 훈련 경미한 통증';
+      continue;
+    }
     const fs = p.farmStats ?? { games: 0, ab: 0, hits: 0, hr: 0, rbi: 0, ipOuts: 0, er: 0, so: 0 };
     if (!p.isPitcher && p.batter) {
       fs.games += 2;
@@ -5038,7 +5156,7 @@ export function respondPostingRequest(state: GameState, reqId: string, approve: 
   if (!p) return `${req.playerName} 선수를 찾을 수 없습니다.`;
 
   if (approve) {
-    userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + req.postingFee, -30, 800) * 10) / 10;
+    userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + req.postingFee, -30, MAX_TEAM_CASH) * 10) / 10;
     userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 2, 10, 100);
     state.players = state.players.filter((x) => x.id !== p.id);
     state.postedPlayers = [
@@ -5107,14 +5225,18 @@ export function signFreeAgentWithComp(
   bidSalary?: number,
   bidYears?: number,
   compMode: 'player' | 'cash' = 'cash',
+  extraUpfrontBonus = 0,
 ): { ok: boolean; message: string } {
   const p = state.faPool.find((x) => x.id === playerId);
   const t = state.teams.find((x) => x.id === state.userTeamId);
   if (!p || !t) return { ok: false, message: '선수를 찾을 수 없습니다.' };
 
-  const finalSal = bidSalary ?? p.salary;
+  const baseFinalSal = bidSalary ?? p.salary;
   const years = bidYears ?? 3;
-  const bonus = calcSigningBonus(finalSal, years, false);
+  const capDiet = calcCapDietTerms(baseFinalSal, years, extraUpfrontBonus);
+  const finalSal = capDiet.reducedSalary;
+  const baseBonus = calcSigningBonus(baseFinalSal, years, false);
+  const bonus = Math.round((baseBonus + capDiet.extraBonus) * 10) / 10;
   const prevTeamId = p.faPrevTeamId;
   const grade = p.faGrade ?? calcFaGrade(p);
   const needsComp = Boolean(prevTeamId && prevTeamId !== t.id && (grade === 'A' || grade === 'B'));
@@ -5143,7 +5265,7 @@ export function signFreeAgentWithComp(
   t.finances.cash = Math.round((t.finances.cash - totalCashNeeded) * 10) / 10;
   t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + totalCashNeeded) * 10) / 10;
   if (prevTeam && compCash > 0) {
-    prevTeam.finances.cash = Math.round(clamp(prevTeam.finances.cash + compCash, -30, 800) * 10) / 10;
+    prevTeam.finances.cash = Math.round(clamp(prevTeam.finances.cash + compCash, -30, MAX_TEAM_CASH) * 10) / 10;
   }
 
   let compNote = '';
@@ -5183,13 +5305,20 @@ export function signFreeAgentWithComp(
   if (isStar) {
     state.starSigningsThisYear = (state.starSigningsThisYear ?? 0) + 1;
     state.starBuzzBoost = clamp((state.starBuzzBoost ?? 0) + 0.08, 0, 0.25);
-    pushMediaArticle(state, state.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 (계약금 ${bonus}억) 전격 영입!`, 'pos');
+    pushMediaArticle(
+      state,
+      state.day,
+      'transfer',
+      `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 (계약금 ${bonus}억${capDiet.discountPct > 0 ? `, 캡 -${capDiet.discountPct}%` : ''}) 전격 영입!`,
+      'pos',
+    );
   }
-  autoSetLineupAndRotation(t, state.players);
+  preserveAndPatchLineupAndRotation(t, state.players);
   const fulfilled = checkManagerRequestFulfillment(state, p);
+  const dietNote = capDiet.discountPct > 0 ? ` · 연봉 ${capDiet.discountPct}%↓` : '';
   return {
     ok: true,
-    message: `FA 영입: ${p.name} (연 ${p.salary}억 · 계약금 ${bonus}억${compNote}${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`,
+    message: `FA 영입: ${p.name} (연 ${p.salary}억${dietNote} · 계약금 ${bonus}억${compNote}${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`,
   };
 }
 
@@ -5208,9 +5337,9 @@ export function resolveFaCompOffer(state: GameState, offerId: string, pickedPlay
       picked.teamId = userTeam.id;
       picked.rosterLevel = userFirstCount < 28 ? 1 : 2;
       picked.teamTenureYears = 0;
-      userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + offer.cashWithPlayerAmount, -30, 800) * 10) / 10;
+      userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + offer.cashWithPlayerAmount, -30, MAX_TEAM_CASH) * 10) / 10;
       if (signingTeam) {
-        signingTeam.finances.cash = Math.round(clamp(signingTeam.finances.cash - offer.cashWithPlayerAmount, -30, 800) * 10) / 10;
+        signingTeam.finances.cash = Math.round(clamp(signingTeam.finances.cash - offer.cashWithPlayerAmount, -30, MAX_TEAM_CASH) * 10) / 10;
       }
       preserveAndPatchLineupAndRotation(userTeam, state.players);
       const msg = `[FA 보상선수 지명] ${offer.faPlayerName} 보상: ${picked.name}(${picked.position}, OVR ${picked.overall}) + 보상금 ${offer.cashWithPlayerAmount}억 수령!`;
@@ -5220,9 +5349,9 @@ export function resolveFaCompOffer(state: GameState, offerId: string, pickedPlay
     }
   }
 
-  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + offer.cashOnlyAmount, -30, 800) * 10) / 10;
+  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + offer.cashOnlyAmount, -30, MAX_TEAM_CASH) * 10) / 10;
   if (signingTeam) {
-    signingTeam.finances.cash = Math.round(clamp(signingTeam.finances.cash - offer.cashOnlyAmount, -30, 800) * 10) / 10;
+    signingTeam.finances.cash = Math.round(clamp(signingTeam.finances.cash - offer.cashOnlyAmount, -30, MAX_TEAM_CASH) * 10) / 10;
   }
   const msg = `[FA 보상금 수령] ${offer.faPlayerName}(${offer.faGrade}등급) 이적 보상금 +${offer.cashOnlyAmount}억 수령`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
@@ -5501,7 +5630,7 @@ export function claimAchievementReward(state: GameState, achievementId: string):
   if (ach.claimed) return { ok: false, message: '이미 수령한 업적입니다.' };
   if (ach.cur < ach.goal) return { ok: false, message: '아직 달성하지 못한 업적입니다.' };
 
-  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + ach.rewardCash, -30, 800) * 10) / 10;
+  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + ach.rewardCash, -30, MAX_TEAM_CASH) * 10) / 10;
   userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + ach.rewardLoyalty, 10, 100);
   userTeam.claimedAchievements = [...(userTeam.claimedAchievements ?? []), ach.id];
   const titles = new Set(userTeam.clubTitles ?? []);
@@ -5513,6 +5642,377 @@ export function claimAchievementReward(state: GameState, achievementId: string):
   pushMediaArticle(state, state.day, 'board', msg, 'pos');
   return { ok: true, message: msg };
 }
+
+// ============================================================================
+// 5. Late-Game Cash Sinks, International Scout, Coach Buyout/MLB Training,
+//    VIP Overseas Star Auction & Mental Care
+// ============================================================================
+
+export function extendPlayerContract(
+  state: GameState,
+  playerId: string,
+  extraUpfrontBonus = 0,
+): { ok: boolean; message: string } {
+  const p = state.players.find((x) => x.id === playerId && x.teamId === state.userTeamId);
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!p || !t) return { ok: false, message: '선수를 찾을 수 없습니다.' };
+
+  const baseSal = calcExtensionSalary(p);
+  const addYears = p.isForeign ? 1 : 2;
+  const capDiet = calcCapDietTerms(baseSal, addYears, extraUpfrontBonus);
+
+  if (capDiet.extraBonus > 0 && t.finances.cash < capDiet.extraBonus) {
+    return {
+      ok: false,
+      message: `선지급 계약금 자금이 부족합니다. (필요 ${capDiet.extraBonus}억, 보유 ${t.finances.cash}억)`,
+    };
+  }
+
+  if (capDiet.extraBonus > 0) {
+    t.finances.cash = Math.round((t.finances.cash - capDiet.extraBonus) * 10) / 10;
+    t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + capDiet.extraBonus) * 10) / 10;
+    p.signingBonusPaid = Math.round(((p.signingBonusPaid ?? 0) + capDiet.extraBonus) * 10) / 10;
+    p.signedYear = state.year;
+  }
+
+  p.salary = capDiet.reducedSalary;
+  p.contractYears += addYears;
+  p.morale = clamp(p.morale + 8, 15, 99);
+
+  const bonusNote =
+    capDiet.extraBonus > 0 ? ` · 계약금 선지급 ${capDiet.extraBonus}억 (연봉 ${capDiet.discountPct}%↓)` : '';
+  return {
+    ok: true,
+    message: `${p.name} 계약 ${addYears}년 연장! (연 ${capDiet.reducedSalary}억 · 잔여 ${p.contractYears}년${bonusNote})`,
+  };
+}
+
+const INTL_NATIONALITIES = ['도미니카', '베네수엘라', '쿠바', '일본', '대만', '미국', '호주'] as const;
+const INTL_POSITIONS: Position[] = ['SP', 'SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+
+export function scoutInternationalAmateurs(state: GameState): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+
+  if (state.intlScoutYear === targetYear) {
+    return { ok: false, message: '올해 국제 아마추어 직영 스카우트는 이미 진행했습니다.' };
+  }
+  if (userTeam.finances.cash < INTL_AMATEUR_SCOUT_COST) {
+    return { ok: false, message: `자금이 부족합니다. (${INTL_AMATEUR_SCOUT_COST}억 필요)` };
+  }
+
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - INTL_AMATEUR_SCOUT_COST) * 10) / 10;
+  const pool: Player[] = [];
+  for (let i = 0; i < 3; i += 1) {
+    const pos = INTL_POSITIONS[randInt(0, INTL_POSITIONS.length - 1)];
+    const nat = INTL_NATIONALITIES[randInt(0, INTL_NATIONALITIES.length - 1)];
+    const p = generatePlayer({
+      teamId: null,
+      position: pos,
+      age: randInt(18, 20),
+      meanOvr: randInt(48, 54),
+      stdOvr: 4,
+      rosterLevel: 2,
+      salary: 0.5,
+      isForeign: false,
+    });
+    // Guarantee domestic quota exemption while keeping international origin identity
+    p.isForeign = false;
+    p.isAsianQuota = false;
+    p.isIntlAmateur = true;
+    p.nationality = nat;
+    p.overall = clamp(p.overall, 44, 58);
+    // High-variance boom/bust upside
+    const boom = Math.random() < 0.45 ? randInt(86, 93) : randInt(76, 86);
+    p.potential = clamp(boom, p.overall + 18, 93);
+    p.peakAge = randInt(28, 31);
+    p.salary = 0.5;
+    p.contractYears = 4;
+    p.scoutNoise = randInt(-9, 9);
+    pool.push(p);
+  }
+
+  state.intlAmateurPool = pool;
+  state.intlScoutYear = targetYear;
+  const msg = `[국제 스카우트] 해외 유망주 3명 발굴 완료! (-${INTL_AMATEUR_SCOUT_COST}억 · 1명을 2군 직영 영입 가능)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'transfer', `[국제 스카우트] ${userTeam.branding.shortName}, 해외 18~20세 유망주 3인 리포트 확보!`, 'pos');
+  return { ok: true, message: msg };
+}
+
+export function signInternationalAmateur(state: GameState, playerId: string): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+  if (state.intlSignedYear === targetYear) {
+    return { ok: false, message: '올해 국제 아마추어 직영 영입은 이미 완료했습니다.' };
+  }
+  const p = (state.intlAmateurPool ?? []).find((x) => x.id === playerId);
+  if (!p) return { ok: false, message: '해당 유망주를 찾을 수 없습니다.' };
+
+  p.teamId = userTeam.id;
+  p.rosterLevel = 2;
+  p.isForeign = false;
+  p.isAsianQuota = false;
+  p.isIntlAmateur = true;
+  p.signedYear = state.year;
+  state.players.push(p);
+  state.intlAmateurPool = [];
+  state.intlSignedYear = targetYear;
+
+  const msg = `[국제 아마추어 영입] ${p.nationality} 출신 ${p.name}(${p.position}, ${p.age}세) 2군 직영 계약! (외인 슬롯 미차감)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+  return { ok: true, message: msg };
+}
+
+export function trainCoachOverseas(state: GameState, coachId: string): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+  if (userTeam.coachTrainingUsedYear === targetYear) {
+    return { ok: false, message: '올해 코치 MLB 해외 연수는 이미 진행했습니다. (연 1회)' };
+  }
+  const coach = userTeam.coaches.find((c) => c.id === coachId);
+  if (!coach) return { ok: false, message: '코치를 찾을 수 없습니다.' };
+  if (coach.rating >= 95) return { ok: false, message: `${coach.name} 코치는 이미 최고 등급(95)입니다.` };
+  if (userTeam.finances.cash < COACH_MLB_TRAINING_COST) {
+    return { ok: false, message: `자금이 부족합니다. (${COACH_MLB_TRAINING_COST}억 필요)` };
+  }
+
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - COACH_MLB_TRAINING_COST) * 10) / 10;
+  const before = coach.rating;
+  const gain = randInt(3, 5);
+  coach.rating = Math.min(95, coach.rating + gain);
+  coach.satisfaction = clamp(coach.satisfaction + 10, 0, 100);
+  userTeam.coachTrainingUsedYear = targetYear;
+
+  const msg = `[MLB 해외 연수] ${coach.name} 코치 능력 ${before} → ${coach.rating} (+${coach.rating - before}) · 만족도 상승! (-${COACH_MLB_TRAINING_COST}억)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'board', `[코치 연수] ${userTeam.branding.shortName} ${coach.name} 코치, MLB 스프링캠프 연수 수료!`, 'pos');
+  return { ok: true, message: msg };
+}
+
+export function buyoutAiCoach(
+  state: GameState,
+  fromTeamId: string,
+  coachId: string,
+): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const fromTeam = state.teams.find((t) => t.id === fromTeamId);
+  if (!userTeam || !fromTeam || fromTeam.isUser) {
+    return { ok: false, message: '대상 타구단을 찾을 수 없습니다.' };
+  }
+  const target = fromTeam.coaches.find((c) => c.id === coachId);
+  if (!target) return { ok: false, message: '해당 코치를 찾을 수 없습니다.' };
+  if (target.rating < 75) return { ok: false, message: 'S급 코치(능력 75 이상)만 바이아웃 영입할 수 있습니다.' };
+
+  const fee = calcCoachBuyoutFee(target);
+  if (userTeam.finances.cash < fee) {
+    return { ok: false, message: `바이아웃 자금이 부족합니다. (필요 ${fee}억)` };
+  }
+
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - fee) * 10) / 10;
+  fromTeam.finances.cash = Math.round(clamp(fromTeam.finances.cash + fee, -30, MAX_TEAM_CASH) * 10) / 10;
+
+  const displaced = userTeam.coaches.find((c) => c.role === target.role);
+  if (displaced) {
+    state.coachPool = [displaced, ...state.coachPool].slice(0, 20);
+  }
+  const hired: Coach = { ...target, satisfaction: 82 };
+  userTeam.coaches = sortCoachesByRole([
+    ...userTeam.coaches.filter((c) => c.role !== target.role),
+    hired,
+  ]);
+  const replacement = generateCoach(target.role, randInt(60, 68));
+  fromTeam.coaches = sortCoachesByRole([
+    ...fromTeam.coaches.filter((c) => c.id !== target.id),
+    replacement,
+  ]);
+
+  const roleKor = target.role === 'manager' ? '감독' : '코치';
+  const msg = `[S급 바이아웃] ${fromTeam.branding.shortName} ${target.name} ${roleKor}(능력 ${target.rating}) 전격 영입! (-${fee}억)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'transfer', `[전격 바이아웃] ${userTeam.branding.shortName}, ${fromTeam.branding.shortName}의 명장 ${target.name}(${target.rating})에 이적료 ${fee}억 지불!`, 'pos');
+  return { ok: true, message: msg };
+}
+
+export function generateVipOverseasAuction(state: GameState): VipOverseasAuction | null {
+  const aiTeams = state.teams.filter((t) => !t.isUser);
+  if (aiTeams.length === 0) return null;
+  const richestAi = [...aiTeams].sort((a, b) => b.finances.cash - a.finances.cash)[0];
+  const isReturn = Math.random() < 0.5;
+  const positions: Position[] = ['SP', 'SP', '1B', '3B', 'SS', 'CF', 'LF', 'RF'];
+  const pos = positions[randInt(0, positions.length - 1)];
+
+  const p = generatePlayer({
+    teamId: null,
+    position: pos,
+    age: randInt(26, 31),
+    meanOvr: 80,
+    stdOvr: 2.5,
+    rosterLevel: 1,
+    salary: randInt(16, 26),
+    isForeign: !isReturn,
+  });
+  // Normalize overall firmly into S-tier 76..85 range
+  const targetOvr = randInt(76, 85);
+  if (p.overall > 0) {
+    const ratio = targetOvr / p.overall;
+    if (p.isPitcher && p.pitcher) {
+      p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff * ratio), 68, 92);
+      p.pitcher.control = clamp(Math.round(p.pitcher.control * ratio), 66, 90);
+      p.pitcher.breaking = clamp(Math.round(p.pitcher.breaking * ratio), 66, 92);
+    } else if (p.batter) {
+      p.batter.contact = clamp(Math.round(p.batter.contact * ratio), 66, 92);
+      p.batter.power = clamp(Math.round(p.batter.power * ratio), 64, 92);
+      p.batter.eye = clamp(Math.round(p.batter.eye * ratio), 64, 90);
+    }
+    p.overall = clamp(calcOverall(p), 76, 85);
+  }
+  p.potential = Math.max(p.overall, clamp(p.overall + randInt(1, 5), 78, 92));
+  p.fame = randInt(78, 95);
+  p.salary = randInt(16, 26);
+  p.contractYears = isReturn ? 3 : 2;
+  if (isReturn) {
+    p.overseasReturn = Math.random() < 0.7 ? 'MLB' : 'NPB';
+    p.isForeign = false;
+    p.isAsianQuota = false;
+  } else {
+    p.isForeign = true;
+    p.isAsianQuota = false;
+    p.foreignTier = 'elite';
+  }
+
+  const minBid = randInt(30, 50);
+  const aiTopBid = clamp(minBid + randInt(12, 65), 42, 115);
+  return {
+    id: uid('vip'),
+    year: state.year,
+    kind: isReturn ? 'overseas_return' : 'vip_foreign',
+    player: p,
+    minBid,
+    aiTopBid,
+    aiTopTeamId: richestAi.id,
+    rivalCount: randInt(2, 4),
+    resolved: false,
+  };
+}
+
+export function bidVipOverseasStar(
+  state: GameState,
+  bidAmount: number,
+): { ok: boolean; won: boolean; message: string } {
+  const auction = state.vipOverseasAuction;
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!auction || !userTeam) return { ok: false, won: false, message: '진행 중인 VIP 입찰전이 없습니다.' };
+  if (auction.resolved) return { ok: false, won: false, message: '이미 종료된 입찰전입니다.' };
+
+  const bid = Math.round(bidAmount * 10) / 10;
+  if (bid < auction.minBid) {
+    return { ok: false, won: false, message: `최소 입찰가는 ${auction.minBid}억 이상입니다.` };
+  }
+  if (userTeam.finances.cash < bid) {
+    return { ok: false, won: false, message: `보유 자금이 부족합니다. (입찰가 ${bid}억)` };
+  }
+  if (auction.kind === 'vip_foreign') {
+    const regCount = state.players.filter((x) => x.teamId === userTeam.id && x.isForeign && !x.isAsianQuota).length;
+    if (regCount >= 3) {
+      return { ok: false, won: false, message: '일반 외국인 슬롯(3/3)이 가득 찼습니다. 먼저 외인을 방출하세요.' };
+    }
+  }
+
+  auction.resolved = true;
+  const star = auction.player;
+  if (bid >= auction.aiTopBid) {
+    userTeam.finances.cash = Math.round((userTeam.finances.cash - bid) * 10) / 10;
+    userTeam.finances.deadCapExpense = Math.round(((userTeam.finances.deadCapExpense ?? 0) + bid) * 10) / 10;
+    star.teamId = userTeam.id;
+    star.rosterLevel = 1;
+    star.contractYears = auction.kind === 'overseas_return' ? 3 : 2;
+    star.signedYear = state.year;
+    star.signingBonusPaid = bid;
+    state.players = state.players.filter((x) => x.id !== star.id);
+    state.players.push(star);
+    userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 6, getFanLoyaltyFloor(userTeam), 100);
+    state.starSigningsThisYear = (state.starSigningsThisYear ?? 0) + 1;
+    state.starBuzzBoost = clamp((state.starBuzzBoost ?? 0) + 0.12, 0, 0.25);
+    preserveAndPatchLineupAndRotation(userTeam, state.players);
+    auction.winnerTeamId = userTeam.id;
+    auction.winningBid = bid;
+    const msg = `[VIP 낙찰 성공!] ${star.name}(${star.position}, OVR ${star.overall}) ${bid}억 낙찰! (경쟁 최고가 ${auction.aiTopBid}억)`;
+    state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+    pushMediaArticle(state, state.day, 'transfer', `[초특급 영입] ${userTeam.branding.shortName}, 비공개 입찰전 끝에 ${star.name} ${bid}억 전격 낙찰!`, 'pos');
+    return { ok: true, won: true, message: msg };
+  }
+
+  const aiTeam = state.teams.find((t) => t.id === auction.aiTopTeamId);
+  if (aiTeam) {
+    const aiSpend = Math.min(Math.max(0, aiTeam.finances.cash), auction.aiTopBid);
+    aiTeam.finances.cash = Math.round(clamp(aiTeam.finances.cash - aiSpend, -30, MAX_TEAM_CASH) * 10) / 10;
+    star.teamId = aiTeam.id;
+    star.rosterLevel = 1;
+    star.contractYears = auction.kind === 'overseas_return' ? 3 : 2;
+    star.signedYear = state.year;
+    star.signingBonusPaid = aiSpend;
+    state.players = state.players.filter((x) => x.id !== star.id);
+    state.players.push(star);
+    preserveAndPatchLineupAndRotation(aiTeam, state.players);
+    auction.winnerTeamId = aiTeam.id;
+    auction.winningBid = auction.aiTopBid;
+    const msg = `[VIP 입찰 패배] ${aiTeam.branding.shortName} 구단이 ${auction.aiTopBid}억으로 ${star.name} 낙찰 (내 입찰: ${bid}억, 자금 미차감)`;
+    state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'warn' });
+    pushMediaArticle(state, state.day, 'transfer', `[VIP 입찰전] ${aiTeam.branding.shortName}, ${star.name} ${auction.aiTopBid}억 낙찰!`, 'neutral');
+    return { ok: true, won: false, message: msg };
+  }
+  return { ok: true, won: false, message: `[VIP 입찰 패배] 경쟁 최고가 ${auction.aiTopBid}억에 미치지 못했습니다.` };
+}
+
+export function applyMentalCare(
+  state: GameState,
+  playerId: string,
+  trait: 'clutch' | 'workEthic' | 'loyalty',
+): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const p = state.players.find((x) => x.id === playerId && x.teamId === state.userTeamId);
+  if (!userTeam || !p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
+
+  const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
+  const used = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
+  if (used >= MENTAL_CARE_MAX_PER_YEAR) {
+    return { ok: false, message: `올해 멘탈 케어 한도(${MENTAL_CARE_MAX_PER_YEAR}회)를 모두 사용했습니다.` };
+  }
+  const cost = MENTAL_CARE_COSTS[trait];
+  if (userTeam.finances.cash < cost) {
+    return { ok: false, message: `자금이 부족합니다. (${cost}억 필요)` };
+  }
+  if (p.personality[trait] >= 92) {
+    return { ok: false, message: `${p.name} 선수의 해당 멘탈 지표는 이미 최상급(${p.personality[trait]})입니다.` };
+  }
+
+  const gradeKey = trait === 'workEthic' ? 'ethic' : trait;
+  const beforeVal = p.personality[trait];
+  const beforeGrade = formatPersonalityGrade(p)[gradeKey];
+  const gain = randInt(12, 18);
+  const afterVal = clamp(beforeVal + gain, 1, 95);
+  p.personality[trait] = afterVal;
+  const afterGrade = formatPersonalityGrade(p)[gradeKey];
+  p.morale = clamp(p.morale + 8, 15, 99);
+  if (trait === 'loyalty' && afterVal >= 65) {
+    p.tradeRequested = false;
+  }
+
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - cost) * 10) / 10;
+  userTeam.mentalCareUsedYear = targetYear;
+  userTeam.mentalCareCount = used + 1;
+
+  const traitKor = trait === 'clutch' ? '강심장/소심' : trait === 'workEthic' ? '성실도' : '충성도';
+  const msg = `[멘탈 케어] ${p.name} ${traitKor}: ${beforeGrade}(${beforeVal}) → ${afterGrade}(${afterVal}) · 사기 +8 (-${cost}억, ${used + 1}/${MENTAL_CARE_MAX_PER_YEAR})`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  return { ok: true, message: msg };
+}
+
 
 
 

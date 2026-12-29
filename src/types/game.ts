@@ -168,6 +168,21 @@ export interface Player {
   faGrade?: 'A' | 'B' | 'C'; // FA 등급
   jerseyNumber?: number; // 등번호
   postedFromTeamId?: string | null; // 포스팅 진출 원소속팀
+  isIntlAmateur?: boolean; // 국제 아마추어 직영 스카우트 출신
+}
+
+export interface VipOverseasAuction {
+  id: string;
+  year: number;
+  kind: 'overseas_return' | 'vip_foreign';
+  player: Player;
+  minBid: number;
+  aiTopBid: number;
+  aiTopTeamId: string;
+  rivalCount: number;
+  resolved: boolean;
+  winnerTeamId?: string;
+  winningBid?: number;
 }
 
 export interface PlayerAward {
@@ -377,16 +392,21 @@ export interface TradeOffer {
 }
 
 export interface Facilities {
-  stadiumLevel: number; // 1..5 (좌석 규모)
+  stadiumLevel: number; // 1..10 (좌석 규모, 최대 10만석)
   dome: boolean;
   amenitiesLevel: number; // 1..5 (전광판/푸드/굿즈존)
   trainingLevel: number; // 1..5 (트레이닝/재활)
   farmLevel: number; // 1..5 (2군 육성)
   superDome?: boolean; // MLB급 슈퍼 복합 돔구장
   parkFactor?: 'balanced' | 'hitter' | 'pitcher';
-  youthAcademy?: boolean; // 구단 유소년 아카데미
+  youthAcademy?: boolean; // 구단 유소년 아카데미 (레거시 호환)
+  youthAcademyLevel?: number; // 0..3 구단 유소년 아카데미 단계
   travelLevel?: number; // 0: 일반 버스, 1: 리무진 버스, 2: 구단 전용기
   sportsScienceLevel?: number; // 0..3 바이오메카닉스·안티에이징 센터
+  futuresComplexLevel?: number; // 0..2 2군 전용 돔 훈련장 & 퓨처스 복합 구장
+  museumLevel?: number; // 0..2 구단 명예의 전당 박물관
+  statuesCount?: number; // 0..5 레전드 동상 건립 수
+  landmarkStage?: number; // 0..3 연고지 랜드마크 복합단지
 }
 
 export interface TeamFinances {
@@ -480,6 +500,9 @@ export interface Team {
   springCampYear?: number;
   specialTrainingsUsedYear?: number;
   specialTrainingsCount?: number;
+  coachTrainingUsedYear?: number; // 연 1회 코치 MLB 해외 연수
+  mentalCareUsedYear?: number;
+  mentalCareCount?: number; // 연 최대 3회 멘탈 케어
   retiredNumbers?: RetiredNumberEntry[];
   ownerMission?: OwnerSeasonMission | null;
   claimedAchievements?: string[];
@@ -672,4 +695,8 @@ export interface GameState {
   allTimeRecords?: LeagueAllTimeRecords;
   offseasonMonthsDone?: number; // 스토브리그 월간 진행 횟수 (0 -> 1 -> 2)
   gmCareer?: { currentStartYear: number; stints: GmCareerStint[] };
+  intlAmateurPool?: Player[];
+  intlScoutYear?: number;
+  intlSignedYear?: number;
+  vipOverseasAuction?: VipOverseasAuction | null;
 }

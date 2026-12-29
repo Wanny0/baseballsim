@@ -2,16 +2,26 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, preserveAndPatchLineupAndRotation, uid } from './sim/generator';
 import {
+  FUTURES_COMPLEX_COSTS,
+  LANDMARK_COSTS,
+  LANDMARK_STAGE_NAMES,
+  MAX_STATUES,
+  MUSEUM_COSTS,
   SPORTS_SCIENCE_COSTS,
+  STATUE_COST,
   TRAVEL_UPGRADE_COSTS,
+  YOUTH_ACADEMY_COSTS,
   advanceAiDraftPicks,
   advanceOffseasonMonth,
   advancePostseason,
   applyAiRosterAutoFix,
   applyEmergencyRehab,
+  applyMentalCare,
   applyRivalTransferPenalty,
   applySpecialTraining,
+  bidVipOverseasStar,
   businessUpgradeCost,
+  buyoutAiCoach,
   calcExtensionSalary,
   calcShortTermTradePenalty,
   calcSigningBonus,
@@ -20,7 +30,10 @@ import {
   claimAchievementReward,
   dismissHofCandidate,
   ensureDraftPicks,
+  extendPlayerContract,
   getDraftSlotOwner,
+  getFanLoyaltyFloor,
+  getYouthAcademyLevel,
   isDraftPickTradable,
   proposeRetirement,
   pushMediaArticle,
@@ -34,10 +47,13 @@ import {
   runDraftLottery,
   runSpringCamp,
   sanitizeGameState,
+  scoutInternationalAmateurs,
   signFreeAgentWithComp,
+  signInternationalAmateur,
   simulateDays,
   sortCoachesByRole,
   startNextSeason,
+  trainCoachOverseas,
   transferUserToTeam,
   upgradeFacilityCost,
 } from './sim/engine';
@@ -716,13 +732,81 @@ export default function App() {
                   return;
                 }
                 if (kind === 'youthAcademy') {
-                  if (t.facilities.youthAcademy || t.finances.cash < 180) return;
-                  t.finances.cash = Math.round((t.finances.cash - 180) * 10) / 10;
+                  const cur = getYouthAcademyLevel(t.facilities);
+                  if (cur >= 3) return;
+                  const cost = YOUTH_ACADEMY_COSTS[cur];
+                  if (t.finances.cash < cost) return;
+                  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                  const nextLv = cur + 1;
                   t.facilities.youthAcademy = true;
-                  t.fanLoyalty = clamp(t.fanLoyalty + 4, 10, 100);
-                  pushMediaArticle(next, next.day, 'business', `[미래 투자] ${t.branding.shortName}, 자체 유소년 아카데미 건립!`, 'pos');
+                  t.facilities.youthAcademyLevel = nextLv;
+                  t.fanLoyalty = clamp(t.fanLoyalty + (nextLv === 3 ? 6 : 3), getFanLoyaltyFloor(t), 100);
+                  const note =
+                    nextLv === 1
+                      ? '매년 1~2명 자체 배출 · 성장 가속'
+                      : nextLv === 2
+                      ? '매년 3명 배출 · 1차 지명 4명 · 성장곡선 +1년'
+                      : '매년 5명 배출 · 1차 지명 5명 · 성장곡선 +2년 · 잠재 대폭↑';
+                  pushMediaArticle(next, next.day, 'business', `[미래 투자] ${t.branding.shortName}, 유소년 아카데미 Lv.${nextLv} 완공!`, 'pos');
+                  playSound(nextLv === 3 ? 'champion' : 'deal');
+                  commit(next, `유소년 아카데미 Lv.${nextLv} 완공! (-${cost}억 · ${note})`);
+                  return;
+                }
+                if (kind === 'futuresComplex') {
+                  const cur = t.facilities.futuresComplexLevel ?? 0;
+                  if (cur >= 2) return;
+                  const cost = FUTURES_COMPLEX_COSTS[cur];
+                  if (t.finances.cash < cost) return;
+                  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                  const nextLv = cur + 1;
+                  t.facilities.futuresComplexLevel = nextLv;
+                  t.fanLoyalty = clamp(t.fanLoyalty + 3, getFanLoyaltyFloor(t), 100);
+                  pushMediaArticle(next, next.day, 'business', `[퓨처스 투자] ${t.branding.shortName}, 2군 전용 돔 · 복합구장 Lv.${nextLv} 완공!`, 'pos');
                   playSound('deal');
-                  commit(next, '구단 유소년 아카데미 완공! (-180억 · 매년 유망주 1~2명 자체 배출)');
+                  commit(next, `퓨처스 복합구장 Lv.${nextLv} 완공! (-${cost}억 · ${nextLv === 2 ? '콜업 컨디션 +12 · 부상 -55%' : '부상 -30% · 성장 +25%'})`);
+                  return;
+                }
+                if (kind === 'museum') {
+                  const cur = t.facilities.museumLevel ?? 0;
+                  if (cur >= 2) return;
+                  const cost = MUSEUM_COSTS[cur];
+                  if (t.finances.cash < cost) return;
+                  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                  t.facilities.museumLevel = cur + 1;
+                  t.fanLoyalty = clamp(t.fanLoyalty + 5, getFanLoyaltyFloor(t), 100);
+                  pushMediaArticle(next, next.day, 'business', `[구단 헤리티지] ${t.branding.shortName}, 명예의 전당 박물관 Lv.${cur + 1} 개관!`, 'pos');
+                  playSound('deal');
+                  commit(next, `명예의 전당 박물관 Lv.${cur + 1} 개관! (-${cost}억 · 충성도 하한 ${getFanLoyaltyFloor(t)})`);
+                  return;
+                }
+                if (kind === 'statue') {
+                  const cur = t.facilities.statuesCount ?? 0;
+                  if (cur >= MAX_STATUES || t.finances.cash < STATUE_COST) return;
+                  t.finances.cash = Math.round((t.finances.cash - STATUE_COST) * 10) / 10;
+                  t.facilities.statuesCount = cur + 1;
+                  t.fanLoyalty = clamp(t.fanLoyalty + 3, getFanLoyaltyFloor(t), 100);
+                  pushMediaArticle(next, next.day, 'business', `[레전드 예우] ${t.branding.shortName}, 레전드 동상 #${cur + 1} 제막!`, 'pos');
+                  playSound('deal');
+                  commit(next, `레전드 동상 #${cur + 1} 건립! (-${STATUE_COST}억 · 충성도 하한 ${getFanLoyaltyFloor(t)})`);
+                  return;
+                }
+                if (kind === 'landmark') {
+                  const cur = t.facilities.landmarkStage ?? 0;
+                  if (cur >= 3) return;
+                  const cost = LANDMARK_COSTS[cur];
+                  if (t.finances.cash < cost) return;
+                  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+                  const nextStage = cur + 1;
+                  t.facilities.landmarkStage = nextStage;
+                  t.fanLoyalty = clamp(t.fanLoyalty + (nextStage === 3 ? 8 : 4), getFanLoyaltyFloor(t), 100);
+                  if (nextStage === 3) {
+                    const titles = new Set(t.clubTitles ?? []);
+                    titles.add('리그 최고 명문');
+                    t.clubTitles = [...titles];
+                  }
+                  pushMediaArticle(next, next.day, 'business', `[메가 프로젝트] ${t.branding.shortName}, ${LANDMARK_STAGE_NAMES[nextStage]} 완공!`, 'pos');
+                  playSound(nextStage === 3 ? 'champion' : 'deal');
+                  commit(next, `연고지 랜드마크 ${LANDMARK_STAGE_NAMES[nextStage]} 완공! (-${cost}억${nextStage === 3 ? ' · "리그 최고 명문" 칭호 획득!' : ''})`);
                   return;
                 }
                 if (kind === 'sportsScience') {
@@ -732,7 +816,7 @@ export default function App() {
                   if (t.finances.cash < cost) return;
                   t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
                   t.facilities.sportsScienceLevel = cur + 1;
-                  t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                  t.fanLoyalty = clamp(t.fanLoyalty + 2, getFanLoyaltyFloor(t), 100);
                   pushMediaArticle(next, next.day, 'business', `[스포츠 과학] ${t.branding.shortName}, 바이오메카닉스 · 안티에이징 센터 Lv.${cur + 1} 증설!`, 'pos');
                   playSound('deal');
                   commit(next, `안티에이징 센터 Lv.${cur + 1} 완공! (-${cost}억 · 하락 시점 +${cur + 1}년)`);
@@ -746,13 +830,14 @@ export default function App() {
                     : kind === 'training'
                     ? 'trainingLevel'
                     : 'farmLevel';
+                const maxLv = kind === 'stadium' ? 10 : 5;
                 const cost = upgradeFacilityCost(kind, t.facilities[key]);
-                if (t.facilities[key] >= 5 || t.finances.cash < cost) return;
+                if (t.facilities[key] >= maxLv || t.finances.cash < cost) return;
                 t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
                 t.facilities[key] += 1;
-                t.fanLoyalty = clamp(t.fanLoyalty + 2, 10, 100);
+                t.fanLoyalty = clamp(t.fanLoyalty + 2, getFanLoyaltyFloor(t), 100);
                 playSound('deal');
-                commit(next, `시설 업그레이드 완료 (Lv.${t.facilities[key]})`);
+                commit(next, `시설 업그레이드 완료 (Lv.${t.facilities[key]}/${maxLv})`);
               }}
               onChangeParkFactor={(parkFactor) => {
                 const next = structuredClone(state);
@@ -773,6 +858,12 @@ export default function App() {
               onSpecialTraining={(playerId, mode, target) => {
                 const next = structuredClone(state);
                 const res = applySpecialTraining(next, playerId, mode, target);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onMentalCare={(playerId, trait) => {
+                const next = structuredClone(state);
+                const res = applyMentalCare(next, playerId, trait);
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
@@ -939,6 +1030,8 @@ export default function App() {
                 const next = structuredClone(state);
                 const p = next.players.find((x) => x.id === playerId);
                 if (!p) return;
+                const t = next.teams.find((x) => x.id === next.userTeamId)!;
+                let callupBonusNote = '';
                 if (p.rosterLevel === 2) {
                   const cnt = next.players.filter((x) => x.teamId === next.userTeamId && x.rosterLevel === 1).length;
                   if (cnt >= 28) {
@@ -947,13 +1040,17 @@ export default function App() {
                     return;
                   }
                   p.rosterLevel = 1;
+                  if ((t.facilities.futuresComplexLevel ?? 0) >= 2) {
+                    p.condition = clamp((p.condition ?? 70) + 12, 30, 99);
+                    p.fatigue = Math.max(0, p.fatigue - 10);
+                    callupBonusNote = ' · 퓨처스 복합구장 컨디션 +12';
+                  }
                 } else {
                   p.rosterLevel = 2;
                 }
-                const t = next.teams.find((x) => x.id === next.userTeamId)!;
                 preserveAndPatchLineupAndRotation(t, next.players);
                 const fulfilled = p.rosterLevel === 1 ? checkManagerRequestFulfillment(next, p) : false;
-                commit(next, `${p.name}: ${p.rosterLevel === 1 ? '1군 콜업' : '2군 말소'}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
+                commit(next, `${p.name}: ${p.rosterLevel === 1 ? '1군 콜업' : '2군 말소'}${callupBonusNote}${fulfilled ? ' (감독 보강 요청 달성!)' : ''}`);
               }}
               onHireCoach={(coach: Coach) => {
                 const next = structuredClone(state);
@@ -1110,17 +1207,11 @@ export default function App() {
                   commit(next, `${p.name} 감독 선발 지시 등록 (갈등 주의!)`);
                 }
               }}
-              onExtendContract={(playerId) => {
+              onExtendContract={(playerId, extraUpfrontBonus) => {
                 const next = structuredClone(state);
-                const p = next.players.find((x) => x.id === playerId);
-                if (!p) return;
-                const newSal = calcExtensionSalary(p);
-                const addYears = p.isForeign ? 1 : 2;
-                p.salary = newSal;
-                p.contractYears += addYears;
-                p.morale = clamp(p.morale + 8, 15, 99);
-                playSound('deal');
-                commit(next, `${p.name} 계약 ${addYears}년 연장! (연 ${newSal}억 · 잔여 ${p.contractYears}년)`);
+                const res = extendPlayerContract(next, playerId, extraUpfrontBonus ?? 0);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
               }}
               onBulkExtend={(playerIds) => {
                 const next = structuredClone(state);
@@ -1182,6 +1273,18 @@ export default function App() {
                 const msg = respondRetiredCoachOffer(next, offerId, hire);
                 playSound(hire ? 'deal' : 'click');
                 commit(next, msg);
+              }}
+              onTrainCoachOverseas={(coachId) => {
+                const next = structuredClone(state);
+                const res = trainCoachOverseas(next, coachId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onBuyoutAiCoach={(fromTeamId, coachId) => {
+                const next = structuredClone(state);
+                const res = buyoutAiCoach(next, fromTeamId, coachId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
               }}
             />
           )}
@@ -1246,44 +1349,33 @@ export default function App() {
                 playSound('win');
                 commit(next, '드래프트 추첨볼 로터리 완료!');
               }}
-              onSignFA={(playerId, bidSalary, bidYears) => {
+              onSignFA={(playerId, bidSalary, bidYears, compMode, extraUpfrontBonus) => {
                 const next = structuredClone(state);
-                const p = next.faPool.find((x) => x.id === playerId);
-                const t = next.teams.find((x) => x.id === next.userTeamId)!;
-                if (!p) return;
-                const finalSal = bidSalary ?? p.salary;
-                const years = bidYears ?? 3;
-                const bonus = calcSigningBonus(finalSal, years, false);
-                if (t.finances.cash < bonus) {
-                  playSound('alert');
-                  setToast(`계약금 자금이 부족합니다. (필요 ${bonus}억)`);
+                const res = signFreeAgentWithComp(next, playerId, bidSalary, bidYears, compMode ?? 'cash', extraUpfrontBonus ?? 0);
+                playSound(res.ok ? 'deal' : 'alert');
+                if (!res.ok) {
+                  setToast(res.message);
                   return;
                 }
-                t.finances.cash = Math.round((t.finances.cash - bonus) * 10) / 10;
-                t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + bonus) * 10) / 10;
-                next.faPool = next.faPool.filter((x) => x.id !== playerId);
-                p.teamId = next.userTeamId;
-                p.rosterLevel = 1;
-                p.salary = finalSal;
-                p.contractYears = years;
-                p.signedYear = next.year;
-                p.signingBonusPaid = bonus;
-                p.aiBidTeamId = undefined;
-                p.aiBidSalary = undefined;
-                p.aiBidYears = undefined;
-                next.players = next.players.filter((x) => x.id !== p.id);
-                next.players.push(p);
-                const isStar = p.overall >= 68;
-                t.fanLoyalty = clamp(t.fanLoyalty + (isStar ? 5 : 1.5), 10, 100);
-                if (isStar) {
-                  next.starSigningsThisYear = (next.starSigningsThisYear ?? 0) + 1;
-                  next.starBuzzBoost = clamp((next.starBuzzBoost ?? 0) + 0.08, 0, 0.25);
-                  pushMediaArticle(next, next.day, 'transfer', `[대형 FA] ${t.branding.shortName}, ${p.name} 연 ${p.salary}억 (계약금 ${bonus}억) 전격 영입!`, 'pos');
-                }
-                preserveAndPatchLineupAndRotation(t, next.players);
-                const fulfilled = checkManagerRequestFulfillment(next, p);
-                playSound('deal');
-                commit(next, `FA 영입: ${p.name} (연 ${p.salary}억 · 계약금 ${bonus}억${isStar ? ' · 스타 효과!' : ''})${fulfilled ? ' · 감독 요청 달성!' : ''}`);
+                commit(next, res.message);
+              }}
+              onScoutIntlAmateurs={() => {
+                const next = structuredClone(state);
+                const res = scoutInternationalAmateurs(next);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onSignIntlAmateur={(playerId) => {
+                const next = structuredClone(state);
+                const res = signInternationalAmateur(next, playerId);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onBidVipOverseas={(bidAmount) => {
+                const next = structuredClone(state);
+                const res = bidVipOverseasStar(next, bidAmount);
+                playSound(res.won ? 'champion' : res.ok ? 'alert' : 'alert');
+                commit(next, res.message);
               }}
               onSignForeign={(playerId, finalSalary) => {
                 const next = structuredClone(state);

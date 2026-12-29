@@ -1,20 +1,25 @@
 import React, { useState } from 'react';
-import { BatterPosition, Player } from '../types/game';
+import { BatterPosition, Player, Team } from '../types/game';
 import {
+  MENTAL_CARE_COSTS,
+  SPECIAL_TRAINING_POS_COST,
+  SPECIAL_TRAINING_STAT_COST,
   displayScoutPotential,
   formatIP,
   formatPersonalityGrade,
   getEffectiveDefense,
   getEmergencyRehabCost,
+  getMentalCareProfile,
   getPlayerBattingMetrics,
   getPlayerJerseyNumber,
   getPlayerPitchingMetrics,
   getRegionName,
   getScoutReport,
+  getSpecialTrainingProfile,
   isSameProvince,
   previewPrimaryPositionChange,
 } from '../sim/engine';
-import { X, ArrowLeftRight, Star, Megaphone, Shuffle } from 'lucide-react';
+import { X, ArrowLeftRight, Star, Megaphone, Shuffle, Sparkles, Brain } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
 import { useBackHandler } from '../utils/backNav';
 
@@ -31,6 +36,9 @@ interface Props {
   scoutStyle?: string;
   isForcedStarter?: boolean;
   teamCash?: number;
+  userTeam?: Team;
+  targetYear?: number;
+  initialPanel?: 'training' | 'mental' | null;
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
   onToggleFavorite?: (playerId: string) => void;
@@ -40,6 +48,8 @@ interface Props {
   onEmergencyRehab?: (playerId: string) => void;
   onGoTrade?: (playerId: string) => void;
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
+  onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
+  onMentalCare?: (playerId: string, trait: 'clutch' | 'workEthic' | 'loyalty') => void;
   tradeTargetAction?: {
     inPackage: boolean;
     disabled?: boolean;
@@ -59,6 +69,9 @@ export const PlayerModal: React.FC<Props> = ({
   scoutStyle,
   isForcedStarter,
   teamCash,
+  userTeam,
+  targetYear,
+  initialPanel,
   onClose,
   onToggleTradeBlock,
   onToggleFavorite,
@@ -68,6 +81,8 @@ export const PlayerModal: React.FC<Props> = ({
   onEmergencyRehab,
   onGoTrade,
   onChangePrimaryPosition,
+  onSpecialTraining,
+  onMentalCare,
   tradeTargetAction,
 }) => {
   useBackHandler(true, onClose);
@@ -78,6 +93,9 @@ export const PlayerModal: React.FC<Props> = ({
   const [selectedPos, setSelectedPos] = useState<BatterPosition>(
     ((player.primaryPosition ?? player.position) as BatterPosition) || 'DH',
   );
+  const [activeCarePanel, setActiveCarePanel] = useState<'none' | 'training' | 'mental'>(initialPanel ?? 'none');
+  const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole'>('stat');
+  const [trainTarget, setTrainTarget] = useState<string>('');
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);
@@ -411,6 +429,299 @@ export const PlayerModal: React.FC<Props> = ({
             <div className="bg-slate-900 rounded-lg py-1.5">큰경기: <b className="text-amber-300">{grades.clutch}</b></div>
             <div className="bg-slate-900 rounded-lg py-1.5">성향: <b className="text-sky-300">{grades.loyalty}</b></div>
           </div>
+
+          {isUserPlayer && userTeam && (onSpecialTraining || onMentalCare) && (() => {
+            const effYear = targetYear ?? 0;
+            const trainProfile = getSpecialTrainingProfile(userTeam);
+            const mentalProfile = getMentalCareProfile(userTeam);
+            const specialUsed = userTeam.specialTrainingsUsedYear === effYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
+            const mentalUsed = userTeam.mentalCareUsedYear === effYear ? (userTeam.mentalCareCount ?? 0) : 0;
+            const cash = teamCash ?? userTeam.finances.cash;
+            const alreadyTrained = player.specialTrainedYear === effYear;
+            const isPitcher = player.isPitcher;
+            const statOpts = isPitcher
+              ? [
+                  { id: 'stuff', label: '구위' },
+                  { id: 'control', label: '제구' },
+                  { id: 'breaking', label: '변화' },
+                  { id: 'stamina', label: '체력' },
+                ]
+              : [
+                  { id: 'contact', label: '컨택' },
+                  { id: 'power', label: '파워' },
+                  { id: 'eye', label: '선구' },
+                  { id: 'speed', label: '주력' },
+                  { id: 'defense', label: '수비' },
+                ];
+            const allPos: BatterPosition[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
+            const primList =
+              player.primaryPositions ??
+              ((player.primaryPosition ?? player.position)
+                ? [(player.primaryPosition ?? player.position) as BatterPosition]
+                : []);
+            const posOpts = !isPitcher
+              ? allPos.filter((pos) => !primList.includes(pos) && !(player.secondaryPositions ?? []).includes(pos))
+              : [];
+            const promoteOpts = !isPitcher
+              ? (player.secondaryPositions ?? []).filter((pos) => !primList.includes(pos))
+              : [];
+            const effMode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' = isPitcher
+              ? trainMode === 'pitcherRole'
+                ? 'pitcherRole'
+                : 'stat'
+              : trainMode === 'position' && posOpts.length > 0
+              ? 'position'
+              : trainMode === 'promotePrimary' && promoteOpts.length > 0
+              ? 'promotePrimary'
+              : 'stat';
+            const effTarget =
+              effMode === 'stat'
+                ? statOpts.some((s) => s.id === trainTarget)
+                  ? trainTarget
+                  : statOpts[0].id
+                : effMode === 'position'
+                ? posOpts.includes(trainTarget as BatterPosition)
+                  ? trainTarget
+                  : posOpts[0] ?? ''
+                : effMode === 'promotePrimary'
+                ? promoteOpts.includes(trainTarget as BatterPosition)
+                  ? trainTarget
+                  : promoteOpts[0] ?? ''
+                : player.position === 'SP' || player.preferredRole === 'SP'
+                ? 'RP'
+                : 'SP';
+            const trainCost = effMode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
+            const canTrain =
+              Boolean(onSpecialTraining) &&
+              !alreadyTrained &&
+              specialUsed < trainProfile.maxPerYear &&
+              cash >= trainCost &&
+              Boolean(effTarget);
+
+            return (
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div className="grid grid-cols-2 gap-1.5">
+                  {onSpecialTraining && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveCarePanel((p) => (p === 'training' ? 'none' : 'training'))}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition ${
+                        activeCarePanel === 'training'
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                          : 'bg-slate-900 border-slate-700 text-emerald-300'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      개인 특훈 ({specialUsed}/{trainProfile.maxPerYear})
+                    </button>
+                  )}
+                  {onMentalCare && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveCarePanel((p) => (p === 'mental' ? 'none' : 'mental'))}
+                      className={`py-2 px-2 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 transition ${
+                        activeCarePanel === 'mental'
+                          ? 'bg-fuchsia-500/25 border-fuchsia-400 text-fuchsia-200'
+                          : 'bg-slate-900 border-slate-700 text-fuchsia-300'
+                      }`}
+                    >
+                      <Brain className="w-3.5 h-3.5" />
+                      멘탈 케어 ({mentalUsed}/{mentalProfile.maxPerYear})
+                    </button>
+                  )}
+                </div>
+
+                {activeCarePanel === 'training' && onSpecialTraining && (
+                  <div className="bg-slate-900/90 border border-emerald-500/35 rounded-xl p-2.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-bold text-emerald-300">
+                        상승폭 +{trainProfile.minGain}~{trainProfile.maxGain} · 상한 {trainProfile.statCap}
+                      </span>
+                      <span className="text-slate-400">보유 {cash.toFixed(1)}억</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrainMode('stat');
+                          setTrainTarget('');
+                        }}
+                        className={`py-1.5 rounded-lg text-[10px] font-bold border ${
+                          effMode === 'stat'
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                            : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        능력치 특훈 ({SPECIAL_TRAINING_STAT_COST}억)
+                      </button>
+                      {!isPitcher ? (
+                        <button
+                          type="button"
+                          disabled={posOpts.length === 0}
+                          onClick={() => {
+                            setTrainMode('position');
+                            setTrainTarget('');
+                          }}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold border disabled:opacity-40 ${
+                            effMode === 'position'
+                              ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                              : 'bg-slate-950 border-slate-800 text-slate-400'
+                          }`}
+                        >
+                          부포지션 ({SPECIAL_TRAINING_POS_COST}억)
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTrainMode('pitcherRole');
+                            setTrainTarget('');
+                          }}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold border ${
+                            effMode === 'pitcherRole'
+                              ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                              : 'bg-slate-950 border-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {player.position === 'SP' || player.preferredRole === 'SP'
+                            ? `선발→불펜 (${SPECIAL_TRAINING_POS_COST}억)`
+                            : `불펜→선발 (${SPECIAL_TRAINING_POS_COST}억)`}
+                        </button>
+                      )}
+                    </div>
+                    {!isPitcher && promoteOpts.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTrainMode('promotePrimary');
+                          setTrainTarget('');
+                        }}
+                        className={`w-full py-1.5 rounded-lg text-[10px] font-bold border ${
+                          effMode === 'promotePrimary'
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                            : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        보조→주포지션 승격 ({SPECIAL_TRAINING_POS_COST}억)
+                      </button>
+                    )}
+                    <div className="flex gap-1 flex-wrap">
+                      {effMode === 'stat'
+                        ? statOpts.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => setTrainTarget(s.id)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                                effTarget === s.id
+                                  ? 'bg-emerald-400 border-emerald-300 text-slate-950'
+                                  : 'bg-slate-950 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {s.label}
+                            </button>
+                          ))
+                        : effMode === 'position'
+                        ? posOpts.map((pos) => (
+                            <button
+                              key={pos}
+                              type="button"
+                              onClick={() => setTrainTarget(pos)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                                effTarget === pos
+                                  ? 'bg-sky-400 border-sky-300 text-slate-950'
+                                  : 'bg-slate-950 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {pos}
+                            </button>
+                          ))
+                        : effMode === 'promotePrimary'
+                        ? promoteOpts.map((pos) => (
+                            <button
+                              key={pos}
+                              type="button"
+                              onClick={() => setTrainTarget(pos)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                                effTarget === pos
+                                  ? 'bg-amber-400 border-amber-300 text-slate-950'
+                                  : 'bg-slate-950 border-slate-800 text-slate-300'
+                              }`}
+                            >
+                              {pos} 승격
+                            </button>
+                          ))
+                        : (
+                            <span className="text-[10px] text-amber-300">
+                              {effTarget === 'SP' ? '체력 +14 · 선발 투수(SP)로 전환됩니다.' : '구위+2·변화+1 · 불펜 투수(RP)로 전환됩니다.'}
+                            </span>
+                          )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canTrain}
+                      onClick={() => onSpecialTraining(player.id, effMode, effTarget)}
+                      className={`w-full py-2 rounded-lg text-[11px] font-bold transition ${
+                        canTrain
+                          ? 'bg-emerald-500 text-slate-950 active:scale-[0.99]'
+                          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {alreadyTrained
+                        ? '이 선수는 올해 특훈 완료'
+                        : specialUsed >= trainProfile.maxPerYear
+                        ? `올해 팀 특훈 한도(${trainProfile.maxPerYear}회) 도달`
+                        : cash < trainCost
+                        ? `자금 부족 (${trainCost}억 필요)`
+                        : `특훈 실행 (${trainCost}억)`}
+                    </button>
+                  </div>
+                )}
+
+                {activeCarePanel === 'mental' && onMentalCare && (
+                  <div className="bg-slate-900/90 border border-fuchsia-500/35 rounded-xl p-2.5 space-y-2 text-xs">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-bold text-fuchsia-300">
+                        +{mentalProfile.minGain}~{mentalProfile.maxGain} 상승 · 상한 {mentalProfile.maxCap} · 사기 +{mentalProfile.moraleGain}
+                      </span>
+                      <span className="text-slate-400">보유 {cash.toFixed(1)}억</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {([
+                        { id: 'clutch' as const, label: '강심장 케어', val: player.personality.clutch, grade: grades.clutch },
+                        { id: 'workEthic' as const, label: '성실도 케어', val: player.personality.workEthic, grade: grades.ethic },
+                        { id: 'loyalty' as const, label: '충성심 케어', val: player.personality.loyalty, grade: grades.loyalty },
+                      ]).map((tr) => {
+                        const cost = MENTAL_CARE_COSTS[tr.id];
+                        const maxed = tr.val >= mentalProfile.maxCap - 3;
+                        const limitHit = mentalUsed >= mentalProfile.maxPerYear;
+                        const canCare = !maxed && !limitHit && cash >= cost;
+                        return (
+                          <button
+                            key={tr.id}
+                            type="button"
+                            disabled={!canCare}
+                            onClick={() => onMentalCare(player.id, tr.id)}
+                            className={`p-2 rounded-lg border text-left transition ${
+                              canCare
+                                ? 'bg-fuchsia-500/15 border-fuchsia-400/50 text-fuchsia-100 active:scale-95'
+                                : 'bg-slate-950 border-slate-800 text-slate-500 cursor-not-allowed'
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold">{tr.label}</div>
+                            <div className="text-[9px] text-slate-300 mt-0.5">{tr.grade} ({tr.val})</div>
+                            <div className="text-[9px] text-fuchsia-300 font-bold mt-0.5">
+                              {maxed ? 'MAX' : limitHit ? '한도' : `${cost}억`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </section>
 
         {/* Season & Career Stats (compact grid) */}

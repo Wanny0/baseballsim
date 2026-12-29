@@ -1319,6 +1319,18 @@ export default function App() {
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
+              onSpecialTraining={(playerId, mode, target) => {
+                const next = structuredClone(state);
+                const res = applySpecialTraining(next, playerId, mode, target);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onMentalCare={(playerId, trait) => {
+                const next = structuredClone(state);
+                const res = applyMentalCare(next, playerId, trait);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
             />
           )}
 

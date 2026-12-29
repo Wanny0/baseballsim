@@ -56,6 +56,8 @@ interface Props {
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
   onTrainCoachOverseas: (coachId: string) => void;
   onBuyoutAiCoach: (fromTeamId: string, coachId: string) => void;
+  onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
+  onMentalCare?: (playerId: string, trait: 'clutch' | 'workEthic' | 'loyalty') => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -165,6 +167,8 @@ export const RosterTab: React.FC<Props> = ({
   onRespondRetiredCoach,
   onTrainCoachOverseas,
   onBuyoutAiCoach,
+  onSpecialTraining,
+  onMentalCare,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -183,6 +187,7 @@ export const RosterTab: React.FC<Props> = ({
   const [compactView, setCompactView] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
+  const [modalInitialPanel, setModalInitialPanel] = useState<'training' | 'mental' | null>(null);
   const [dragPayload, setDragPayload] = useState<{ kind: 'starter'; index: number } | { kind: 'bench'; playerId: string } | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
@@ -668,7 +673,20 @@ export const RosterTab: React.FC<Props> = ({
                   <div className="text-[10px] text-slate-400 mt-0.5 leading-snug break-words">{renderPlayerSubline(p, viewMode, scoutRating, scoutStyle)}</div>
                 </button>
               </div>
-              <div className="flex items-center justify-end gap-1 pt-0.5 border-t border-slate-800/60">
+              <div className="flex items-center justify-end gap-1 flex-wrap pt-0.5 border-t border-slate-800/60">
+                {(onSpecialTraining || onMentalCare) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const needsMental = p.personality.clutch < 45 || p.personality.workEthic < 45;
+                      setModalInitialPanel(needsMental && onMentalCare ? 'mental' : 'training');
+                      setSelectedPlayerId(p.id);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold"
+                  >
+                    특훈·멘탈
+                  </button>
+                )}
                 {(() => {
                   const extBase = calcExtensionSalary(p);
                   const extYears = p.isForeign ? 1 : 2;
@@ -1346,7 +1364,13 @@ export const RosterTab: React.FC<Props> = ({
           scoutStyle={scoutStyle}
           isForcedStarter={forcedIds.includes(modalPlayer.id)}
           teamCash={userTeam.finances.cash}
-          onClose={() => setSelectedPlayerId(null)}
+          userTeam={userTeam}
+          targetYear={state.phase === 'offseason' ? state.year + 1 : state.year}
+          initialPanel={modalInitialPanel}
+          onClose={() => {
+            setSelectedPlayerId(null);
+            setModalInitialPanel(null);
+          }}
           onToggleTradeBlock={onToggleTradeBlock}
           onToggleFavorite={onToggleFavorite}
           onReleasePlayer={onReleasePlayer}
@@ -1355,6 +1379,8 @@ export const RosterTab: React.FC<Props> = ({
           onEmergencyRehab={onEmergencyRehab}
           onGoTrade={onGoTradePlayer}
           onChangePrimaryPosition={onChangePrimaryPosition}
+          onSpecialTraining={onSpecialTraining}
+          onMentalCare={onMentalCare}
         />
       )}
     </div>

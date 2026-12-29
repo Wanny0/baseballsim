@@ -174,8 +174,72 @@ export const LANDMARK_STAGE_NAMES = ['미건립', '1단계: 호텔·쇼핑몰', 
 export const INTL_AMATEUR_SCOUT_COST = 45;
 export const COACH_MLB_TRAINING_COST = 35;
 export const MENTAL_CARE_COSTS = { clutch: 20, workEthic: 18, loyalty: 15 } as const;
-export const MENTAL_CARE_MAX_PER_YEAR = 3;
+export const MENTAL_CARE_MAX_PER_YEAR = 5;
 export const CAP_DIET_PRESETS = [0, 15, 30, 50] as const;
+
+export function getSpecialTrainingProfile(team: Team): {
+  maxPerYear: number;
+  minGain: number;
+  maxGain: number;
+  statCap: number;
+  hasFacilityBonus: boolean;
+} {
+  const trLv = team.facilities.trainingLevel;
+  const sciLv = team.facilities.sportsScienceLevel ?? 0;
+  const futLv = team.facilities.futuresComplexLevel ?? 0;
+  const farmLv = team.facilities.farmLevel;
+  const extraSessions =
+    (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) +
+    (sciLv >= 3 ? 2 : sciLv >= 2 ? 1 : 0) +
+    (futLv >= 2 ? 2 : futLv >= 1 ? 1 : 0);
+  const maxPerYear = 5 + extraSessions;
+  const minGain = 3 + (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) + (sciLv >= 2 ? 1 : 0) + (futLv >= 2 ? 1 : 0);
+  const maxGain =
+    5 +
+    (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) +
+    (sciLv >= 3 ? 2 : sciLv >= 1 ? 1 : 0) +
+    (futLv >= 2 ? 1 : 0) +
+    (farmLv >= 4 ? 1 : 0);
+  const statCap = clamp(92 + (trLv >= 5 ? 2 : 0) + (sciLv >= 3 ? 4 : sciLv >= 2 ? 2 : 0), 92, 98);
+  return {
+    maxPerYear,
+    minGain,
+    maxGain,
+    statCap,
+    hasFacilityBonus: extraSessions > 0 || minGain > 3 || maxGain > 5,
+  };
+}
+
+export function getMentalCareProfile(team: Team): {
+  maxPerYear: number;
+  minGain: number;
+  maxGain: number;
+  maxCap: number;
+  moraleGain: number;
+  hasFacilityBonus: boolean;
+} {
+  const trLv = team.facilities.trainingLevel;
+  const sciLv = team.facilities.sportsScienceLevel ?? 0;
+  const amLv = team.facilities.amenitiesLevel;
+  const musLv = team.facilities.museumLevel ?? 0;
+  const extraSessions =
+    (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) +
+    (sciLv >= 3 ? 2 : sciLv >= 1 ? 1 : 0) +
+    (amLv >= 4 || musLv >= 1 ? 1 : 0);
+  const maxPerYear = MENTAL_CARE_MAX_PER_YEAR + extraSessions;
+  const minGain = 12 + (trLv >= 5 ? 4 : trLv >= 3 ? 2 : 0) + (sciLv >= 3 ? 5 : sciLv >= 1 ? 2 : 0);
+  const maxGain = 18 + (trLv >= 5 ? 6 : trLv >= 3 ? 3 : 0) + (sciLv >= 3 ? 8 : sciLv >= 1 ? 3 : 0);
+  const maxCap = sciLv >= 3 ? 99 : 95;
+  const moraleGain = 8 + (amLv >= 4 || musLv >= 1 ? 4 : 0);
+  return {
+    maxPerYear,
+    minGain,
+    maxGain,
+    maxCap,
+    moraleGain,
+    hasFacilityBonus: extraSessions > 0 || minGain > 12 || maxGain > 18,
+  };
+}
 
 export function getStadiumCapacity(f: Facilities): number {
   const lv = clamp(f.stadiumLevel, 1, 10);
@@ -4068,10 +4132,11 @@ export function applySpecialTraining(
 ): { ok: boolean; message: string } {
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  const profile = getSpecialTrainingProfile(userTeam);
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const usedCount = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
-  if (usedCount >= 5) {
-    return { ok: false, message: '이번 시즌 팀 개인 특훈 한도(5회)를 모두 사용했습니다.' };
+  if (usedCount >= profile.maxPerYear) {
+    return { ok: false, message: `이번 시즌 팀 개인 특훈 한도(${profile.maxPerYear}회)를 모두 사용했습니다.` };
   }
   const p = state.players.find((x) => x.id === playerId && x.teamId === userTeam.id);
   if (!p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
@@ -4086,18 +4151,18 @@ export function applySpecialTraining(
 
   let detail = '';
   if (mode === 'stat') {
-    const inc = randInt(3, 5);
+    const inc = randInt(profile.minGain, profile.maxGain);
     if (p.isPitcher && p.pitcher) {
       const valid: Record<string, string> = { stuff: '구위', control: '제구', breaking: '변화', stamina: '체력' };
       if (!(target in valid)) return { ok: false, message: '올바른 투수 능력치를 선택하세요.' };
       const key = target as 'stuff' | 'control' | 'breaking' | 'stamina';
-      p.pitcher[key] = clamp(p.pitcher[key] + inc, 25, 92);
+      p.pitcher[key] = clamp(p.pitcher[key] + inc, 25, profile.statCap);
       detail = `${valid[key]} +${inc}`;
     } else if (!p.isPitcher && p.batter) {
       const valid: Record<string, string> = { contact: '컨택', power: '파워', eye: '선구', speed: '주력', defense: '수비' };
       if (!(target in valid)) return { ok: false, message: '올바른 타자 능력치를 선택하세요.' };
       const key = target as 'contact' | 'power' | 'eye' | 'speed' | 'defense';
-      p.batter[key] = clamp(p.batter[key] + inc, 25, 92);
+      p.batter[key] = clamp(p.batter[key] + inc, 25, profile.statCap);
       detail = `${valid[key]} +${inc}`;
     } else {
       return { ok: false, message: '특훈 가능한 능력치가 없습니다.' };
@@ -4121,13 +4186,13 @@ export function applySpecialTraining(
     if (isStarter) {
       p.position = 'RP';
       p.preferredRole = 'RP';
-      p.pitcher.stuff = clamp(p.pitcher.stuff + 2, 25, 92);
-      p.pitcher.breaking = clamp(p.pitcher.breaking + 1, 25, 92);
+      p.pitcher.stuff = clamp(p.pitcher.stuff + 2, 25, profile.statCap);
+      p.pitcher.breaking = clamp(p.pitcher.breaking + 1, 25, profile.statCap);
       detail = '선발(SP) → 불펜(RP) 전환';
     } else {
       p.position = 'SP';
       p.preferredRole = 'SP';
-      p.pitcher.stamina = clamp(p.pitcher.stamina + 14, 52, 90);
+      p.pitcher.stamina = clamp(p.pitcher.stamina + 14, 52, Math.max(90, profile.statCap));
       detail = '불펜(RP) → 선발(SP) 전환';
     }
     p.overall = calcOverall(p);
@@ -4157,7 +4222,7 @@ export function applySpecialTraining(
   p.morale = clamp(p.morale + 5, 15, 99);
 
   pushMediaArticle(state, state.day, 'board', `[해외 특훈] ${userTeam.branding.shortName} ${p.name}, 개인 특훈 완료 (${detail})`, 'pos');
-  return { ok: true, message: `${p.name} 특훈 완료! (${detail}, -${cost}억)` };
+  return { ok: true, message: `${p.name} 특훈 완료! (${detail}, -${cost}억 · ${usedCount + 1}/${profile.maxPerYear})` };
 }
 
 export function applyEmergencyRehab(
@@ -6104,27 +6169,28 @@ export function applyMentalCare(
   const p = state.players.find((x) => x.id === playerId && x.teamId === state.userTeamId);
   if (!userTeam || !p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
 
+  const profile = getMentalCareProfile(userTeam);
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const used = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
-  if (used >= MENTAL_CARE_MAX_PER_YEAR) {
-    return { ok: false, message: `올해 멘탈 케어 한도(${MENTAL_CARE_MAX_PER_YEAR}회)를 모두 사용했습니다.` };
+  if (used >= profile.maxPerYear) {
+    return { ok: false, message: `올해 멘탈 케어 한도(${profile.maxPerYear}회)를 모두 사용했습니다.` };
   }
   const cost = MENTAL_CARE_COSTS[trait];
   if (userTeam.finances.cash < cost) {
     return { ok: false, message: `자금이 부족합니다. (${cost}억 필요)` };
   }
-  if (p.personality[trait] >= 92) {
+  if (p.personality[trait] >= profile.maxCap - 3) {
     return { ok: false, message: `${p.name} 선수의 해당 멘탈 지표는 이미 최상급(${p.personality[trait]})입니다.` };
   }
 
   const gradeKey = trait === 'workEthic' ? 'ethic' : trait;
   const beforeVal = p.personality[trait];
   const beforeGrade = formatPersonalityGrade(p)[gradeKey];
-  const gain = randInt(12, 18);
-  const afterVal = clamp(beforeVal + gain, 1, 95);
+  const gain = randInt(profile.minGain, profile.maxGain);
+  const afterVal = clamp(beforeVal + gain, 1, profile.maxCap);
   p.personality[trait] = afterVal;
   const afterGrade = formatPersonalityGrade(p)[gradeKey];
-  p.morale = clamp(p.morale + 8, 15, 99);
+  p.morale = clamp(p.morale + profile.moraleGain, 15, 99);
   if (trait === 'loyalty' && afterVal >= 65) {
     p.tradeRequested = false;
   }
@@ -6134,7 +6200,7 @@ export function applyMentalCare(
   userTeam.mentalCareCount = used + 1;
 
   const traitKor = trait === 'clutch' ? '강심장/소심' : trait === 'workEthic' ? '성실도' : '충성도';
-  const msg = `[멘탈 케어] ${p.name} ${traitKor}: ${beforeGrade}(${beforeVal}) → ${afterGrade}(${afterVal}) · 사기 +8 (-${cost}억, ${used + 1}/${MENTAL_CARE_MAX_PER_YEAR})`;
+  const msg = `[멘탈 케어] ${p.name} ${traitKor}: ${beforeGrade}(${beforeVal}) → ${afterGrade}(${afterVal}) · 사기 +${profile.moraleGain} (-${cost}억, ${used + 1}/${profile.maxPerYear})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   return { ok: true, message: msg };
 }

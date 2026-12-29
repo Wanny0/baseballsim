@@ -12,7 +12,6 @@ import {
   LANDMARK_STAGE_NAMES,
   MAX_STATUES,
   MENTAL_CARE_COSTS,
-  MENTAL_CARE_MAX_PER_YEAR,
   MUSEUM_COSTS,
   SPECIAL_TRAINING_POS_COST,
   SPECIAL_TRAINING_STAT_COST,
@@ -27,7 +26,9 @@ import {
   getEmergencyRehabCost,
   getFanLoyaltyFloor,
   getIncomeForecast,
+  getMentalCareProfile,
   getOwnCorpModifiers,
+  getSpecialTrainingProfile,
   getSponsorGoalProgress,
   getStadiumCapacity,
   getYouthAcademyLevel,
@@ -151,6 +152,8 @@ export const ManageTab: React.FC<Props> = ({
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const specialUsed = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
   const mentalUsed = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
+  const trainProfile = getSpecialTrainingProfile(userTeam);
+  const mentalProfile = getMentalCareProfile(userTeam);
   const corpMod = getOwnCorpModifiers(userTeam);
   const regShort = REGIONS.find((r) => r.id === userTeam.regionId)?.shortName ?? '';
 
@@ -688,9 +691,13 @@ export const ManageTab: React.FC<Props> = ({
 
           {/* 1:1 Special Training / Secondary Position */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-emerald-300">선수 1:1 개인 특훈 · 보직/포지션 전환</h3>
-              <span className="text-[10px] font-bold text-amber-300">이번 시즌 {specialUsed}/5회</span>
+              <span className="text-[10px] font-bold text-amber-300">이번 시즌 {specialUsed}/{trainProfile.maxPerYear}회</span>
+            </div>
+            <div className="text-[10px] text-slate-400">
+              상승폭 <b className="text-emerald-300">+{trainProfile.minGain}~{trainProfile.maxGain}</b> · 상한 <b className="text-slate-200">{trainProfile.statCap}</b>
+              {trainProfile.hasFacilityBonus ? ' (시설 보너스 적용중)' : ''} · 트레이닝·안티에이징·퓨처스 돔·2군 시설 향상 시 증가
             </div>
             {(() => {
               const chosenPlayer = userPlayers.find((p) => p.id === trainPlayerId) ?? userPlayers[0];
@@ -752,7 +759,7 @@ export const ManageTab: React.FC<Props> = ({
               const canTrain =
                 Boolean(chosenPlayer) &&
                 !alreadyTrained &&
-                specialUsed < 5 &&
+                specialUsed < trainProfile.maxPerYear &&
                 userTeam.finances.cash >= cost &&
                 Boolean(effTarget);
 
@@ -783,7 +790,7 @@ export const ManageTab: React.FC<Props> = ({
                         effMode === 'stat' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-400'
                       }`}
                     >
-                      능력치 특훈 (+3~5 · {SPECIAL_TRAINING_STAT_COST}억)
+                      능력치 특훈 (+{trainProfile.minGain}~{trainProfile.maxGain} · 상한 {trainProfile.statCap} · {SPECIAL_TRAINING_STAT_COST}억)
                     </button>
                     {!isPitcher ? (
                       <button
@@ -886,8 +893,8 @@ export const ManageTab: React.FC<Props> = ({
                   >
                     {alreadyTrained
                       ? '해당 선수는 올해 특훈 완료'
-                      : specialUsed >= 5
-                      ? '올해 팀 특훈 한도(5회) 도달'
+                      : specialUsed >= trainProfile.maxPerYear
+                      ? `올해 팀 특훈 한도(${trainProfile.maxPerYear}회) 도달`
                       : `특훈 진행 (${cost}억)`}
                   </button>
                 </div>
@@ -900,11 +907,16 @@ export const ManageTab: React.FC<Props> = ({
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-fuchsia-300">멘탈 케어 센터 (성격·소심 교정)</h3>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-fuchsia-500/15 text-fuchsia-200 border border-fuchsia-400/30">
-                올해 {mentalUsed}/{MENTAL_CARE_MAX_PER_YEAR}회
+                올해 {mentalUsed}/{mentalProfile.maxPerYear}회
               </span>
             </div>
             <p className="text-[10px] text-slate-400">
-              심리 상담·멘탈 코칭 투자로 소심·게으름·비즈니스 성향을 직접 교정합니다. (회당 +12~18 상승 · 사기 +8)
+              심리 상담·멘탈 코칭 투자로 소심·게으름·비즈니스 성향을 직접 교정합니다. (회당{' '}
+              <b className="text-fuchsia-200">+{mentalProfile.minGain}~{mentalProfile.maxGain}</b> 상승 · 상한{' '}
+              <b className="text-slate-200">{mentalProfile.maxCap}</b> · 사기 +{mentalProfile.moraleGain})
+              <br />
+              트레이닝·안티에이징·편의/박물관 시설 향상 시 횟수·상승폭 증가
+              {mentalProfile.hasFacilityBonus ? ' (시설 보너스 적용중)' : ''}
             </p>
             {(() => {
               const sortedForMental = [...userPlayers].sort((a, b) => {
@@ -939,8 +951,8 @@ export const ManageTab: React.FC<Props> = ({
                   <div className="grid grid-cols-3 gap-1.5">
                     {traits.map((tr) => {
                       const cost = MENTAL_CARE_COSTS[tr.id];
-                      const maxed = tr.val >= 92;
-                      const limitHit = mentalUsed >= MENTAL_CARE_MAX_PER_YEAR;
+                      const maxed = tr.val >= mentalProfile.maxCap - 3;
+                      const limitHit = mentalUsed >= mentalProfile.maxPerYear;
                       const canCare = !maxed && !limitHit && userTeam.finances.cash >= cost;
                       return (
                         <button

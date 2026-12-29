@@ -19,6 +19,9 @@ import {
   checkManagerRequestFulfillment,
   claimAchievementReward,
   dismissHofCandidate,
+  ensureDraftPicks,
+  getDraftSlotOwner,
+  isDraftPickTradable,
   proposeRetirement,
   pushMediaArticle,
   refreshCoachMarket,
@@ -35,6 +38,7 @@ import {
   simulateDays,
   sortCoachesByRole,
   startNextSeason,
+  transferUserToTeam,
   upgradeFacilityCost,
 } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
@@ -62,6 +66,7 @@ import { RecordsTab } from './components/RecordsTab';
 import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen } from 'lucide-react';
 import { OptionsModal } from './components/OptionsModal';
 import { SaveSlotsModal } from './components/SaveSlotsModal';
+import { ClubTransferModal } from './components/ClubTransferModal';
 import { playSound, setSoundConfig } from './audio/sound';
 import { initBackNavigation } from './utils/backNav';
 
@@ -80,6 +85,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showSaveSlots, setShowSaveSlots] = useState(false);
+  const [showClubTransfer, setShowClubTransfer] = useState(false);
   const [activeSlotId, setActiveSlotIdState] = useState<SaveSlotId>('slot_1');
   const [slots, setSlots] = useState<Array<{ slotId: SaveSlotId; summary: SaveSlotSummary | null }>>([
     { slotId: 'slot_1', summary: null },
@@ -133,6 +139,22 @@ export default function App() {
     const res = changePrimaryPosition(next, playerId, pos);
     playSound(res.ok ? 'click' : 'alert');
     commit(next, res.message);
+  };
+
+  const handleTransferClub = (targetTeamId: string) => {
+    if (!state) return;
+    const next = structuredClone(state);
+    const res = transferUserToTeam(next, targetTeamId);
+    if (!res.ok) {
+      playSound('alert');
+      showToast(res.message);
+      return;
+    }
+    playSound('win');
+    setShowClubTransfer(false);
+    tabHistoryRef.current = [];
+    setTab('home');
+    commit(next, res.message, { forceSave: true, forceBackup: true });
   };
 
   useEffect(() => {
@@ -879,6 +901,10 @@ export default function App() {
                 playSound('click');
                 setShowSaveSlots(true);
               }}
+              onOpenClubTransfer={() => {
+                playSound('click');
+                setShowClubTransfer(true);
+              }}
             />
           )}
 
@@ -1170,6 +1196,17 @@ export default function App() {
               onClearTradePreset={() => setTradePreset(null)}
               onDraftPlayer={(playerId) => {
                 const next = structuredClone(state);
+                if (next.draftOrder) {
+                  if (next.draftPicksMade >= next.draftOrder.length * 5) {
+                    showToast('올해 신인 드래프트가 이미 완료되었습니다.');
+                    return;
+                  }
+                  const activeOwner = getDraftSlotOwner(next, next.draftPicksMade).ownerTeamId;
+                  if (activeOwner !== next.userTeamId) {
+                    showToast('현재 내 구단의 지명 차례가 아닙니다.');
+                    return;
+                  }
+                }
                 const p = next.draftPool.find((x) => x.id === playerId);
                 if (!p) return;
                 next.draftPool = next.draftPool.filter((x) => x.id !== playerId);
@@ -1352,18 +1389,21 @@ export default function App() {
                 playSound('deal');
                 commit(next, `트레이드 성사: ${aiP.name} 합류!${stPenalty > 0 ? ` (위약금 -${stPenalty}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`);
               }}
-              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds, cashOffer = 0, aiCashOffer = 0) => {
+              onMultiTrade={(myPlayerIds, aiTeamId, aiPlayerIds, cashOffer = 0, aiCashOffer = 0, myPickIds = [], aiPickIds = []) => {
                 const safeCash = Math.max(0, Math.round(cashOffer));
                 const safeAiCash = Math.max(0, Math.round(aiCashOffer));
                 if (
-                  (myPlayerIds.length < 1 && safeCash <= 0) ||
+                  (myPlayerIds.length < 1 && myPickIds.length < 1 && safeCash <= 0) ||
                   myPlayerIds.length > 3 ||
-                  (aiPlayerIds.length < 1 && safeAiCash <= 0) ||
-                  aiPlayerIds.length > 3
+                  myPickIds.length > 2 ||
+                  (aiPlayerIds.length < 1 && aiPickIds.length < 1 && safeAiCash <= 0) ||
+                  aiPlayerIds.length > 3 ||
+                  aiPickIds.length > 2
                 ) {
                   return;
                 }
                 const next = structuredClone(state);
+                ensureDraftPicks(next);
                 const myPs = myPlayerIds
                   .map((id) => next.players.find((x) => x.id === id && x.teamId === next.userTeamId))
                   .filter((p): p is NonNullable<typeof p> => Boolean(p));
@@ -1371,6 +1411,19 @@ export default function App() {
                   .map((id) => next.players.find((x) => x.id === id && x.teamId === aiTeamId))
                   .filter((p): p is NonNullable<typeof p> => Boolean(p));
                 if (myPs.length !== myPlayerIds.length || aiPs.length !== aiPlayerIds.length) return;
+
+                const myPks = myPickIds
+                  .map((id) => (next.draftPicks ?? []).find((pk) => pk.id === id && pk.ownerTeamId === next.userTeamId && isDraftPickTradable(pk, next)))
+                  .filter((pk): pk is NonNullable<typeof pk> => Boolean(pk));
+                const aiPks = aiPickIds
+                  .map((id) => (next.draftPicks ?? []).find((pk) => pk.id === id && pk.ownerTeamId === aiTeamId && isDraftPickTradable(pk, next)))
+                  .filter((pk): pk is NonNullable<typeof pk> => Boolean(pk));
+                if (myPks.length !== myPickIds.length || aiPks.length !== aiPickIds.length) {
+                  playSound('alert');
+                  showToast('트레이드할 수 없는 드래프트 지명권이 포함되어 있습니다.');
+                  return;
+                }
+
                 const uTeam = next.teams.find((x) => x.id === next.userTeamId)!;
                 const aTeam = next.teams.find((x) => x.id === aiTeamId)!;
                 if (safeCash > 0 && uTeam.finances.cash < safeCash) {
@@ -1420,6 +1473,12 @@ export default function App() {
                   p.teamId = next.userTeamId;
                   p.onTradeBlock = false;
                 }
+                for (const pk of myPks) {
+                  pk.ownerTeamId = aiTeamId;
+                }
+                for (const pk of aiPks) {
+                  pk.ownerTeamId = next.userTeamId;
+                }
                 if (uTeam.forcedStarterIds) uTeam.forcedStarterIds = uTeam.forcedStarterIds.filter((id) => !myIdSet.has(id));
                 if (aTeam.forcedStarterIds) aTeam.forcedStarterIds = aTeam.forcedStarterIds.filter((id) => !aiIdSet.has(id));
                 sanitizeGameState(next);
@@ -1433,17 +1492,30 @@ export default function App() {
                 for (const p of aiPs) {
                   if (checkManagerRequestFulfillment(next, p)) fulfilled = true;
                 }
-                const cashTag = safeCash > 0 ? ` + 현금 ${safeCash}억` : '';
-                const aiCashTag = safeAiCash > 0 ? ` + 현금 ${safeAiCash}억` : '';
-                const outStr = myPs.length > 0 ? `${myPs.map((p) => p.name).join('·')}${cashTag}` : `현금 ${safeCash}억`;
-                const inStr = aiPs.length > 0 ? `${aiPs.map((p) => p.name).join('·')}${aiCashTag}` : `현금 ${safeAiCash}억`;
-                const isCashSale = aiPs.length === 0 && safeAiCash > 0;
+                const fmtPick = (pk: (typeof myPks)[number]) => {
+                  const orig = next.teams.find((tm) => tm.id === pk.originalTeamId)?.branding.shortName ?? '';
+                  return `${pk.year} ${pk.round}R(${orig})`;
+                };
+                const outParts = [
+                  ...myPs.map((p) => p.name),
+                  ...myPks.map(fmtPick),
+                  ...(safeCash > 0 ? [`현금 ${safeCash}억`] : []),
+                ];
+                const inParts = [
+                  ...aiPs.map((p) => p.name),
+                  ...aiPks.map(fmtPick),
+                  ...(safeAiCash > 0 ? [`현금 ${safeAiCash}억`] : []),
+                ];
+                const outStr = outParts.join('·') || '없음';
+                const inStr = inParts.join('·') || '없음';
+                const isCashSale = aiPs.length === 0 && aiPks.length === 0 && safeAiCash > 0;
+                const isPickOnly = aiPs.length === 0 && aiPks.length > 0;
                 next.notifications.unshift({
                   id: uid('n'),
                   day: next.day,
                   text: isCashSale
                     ? `현금 매각: ${outStr} → ${aTeam.branding.shortName} (+${safeAiCash}억)`
-                    : `패키지 트레이드 (${myPs.length}:${aiPs.length}): ${outStr} ↔ ${inStr}`,
+                    : `패키지 트레이드 (${myPs.length + myPks.length}:${aiPs.length + aiPks.length}): ${outStr} ↔ ${inStr}`,
                   type: 'good',
                 });
                 playSound('deal');
@@ -1451,7 +1523,9 @@ export default function App() {
                   next,
                   isCashSale
                     ? `현금 매각 성사: ${outStr} → +${safeAiCash}억 수령!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`
-                    : `트레이드(${myPs.length}:${aiPs.length}) 성사: ${inStr} 합류!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
+                    : isPickOnly
+                    ? `지명권 트레이드 성사: ${inStr} 확보!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}`
+                    : `트레이드(${myPs.length + myPks.length}:${aiPs.length + aiPks.length}) 성사: ${inStr} 합류!${stPenaltySum > 0 ? ` (위약금 -${stPenaltySum}억)` : ''}${rivalHit ? ' (라이벌 이적 팬심↓)' : ''}${fulfilled ? ' · 감독 요청 달성!' : ''}`,
                 );
               }}
               onToggleTradeBlock={(playerId) => {
@@ -1568,6 +1642,15 @@ export default function App() {
             onRestoreBackup={(slotId) => void handleRestoreBackup(slotId)}
             onDeleteSlot={(slotId) => void handleDeleteSlot(slotId)}
             onClose={() => setShowSaveSlots(false)}
+          />
+        )}
+
+        {showClubTransfer && (
+          <ClubTransferModal
+            state={state}
+            userTeam={userTeam}
+            onTransfer={handleTransferClub}
+            onClose={() => setShowClubTransfer(false)}
           />
         )}
 

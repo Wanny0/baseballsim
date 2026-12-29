@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { BatterPosition, GameState, Player, Position, Team } from '../types/game';
+import { BatterPosition, DraftPickAsset, GameState, Player, Position, Team } from '../types/game';
 import {
+  calcDraftPickValue,
   calcFaCompAmounts,
   calcFaGrade,
   calcPayrollAndTax,
@@ -10,6 +11,7 @@ import {
   displayScoutOverall,
   displayScoutPotential,
   evaluateTradePackage,
+  getDraftSlotOwner,
   getPlayerTeamPreference,
   getRegionName,
   getScoutRecommendationScore,
@@ -17,6 +19,7 @@ import {
   getTeamPositionDepth,
   getTradeUntouchableReason,
   isSameProvince,
+  listTradableTeamPicks,
 } from '../sim/engine';
 import { PlayerModal } from './PlayerModal';
 import { PlayerCompareCard } from './PlayerCompareCard';
@@ -31,7 +34,15 @@ interface Props {
   onSignForeign: (playerId: string, finalSalary?: number) => void;
   onReleasePlayer: (playerId: string) => void;
   onTrade: (myPlayerId: string, aiTeamId: string, aiPlayerId: string) => void;
-  onMultiTrade: (myPlayerIds: string[], aiTeamId: string, aiPlayerIds: string[], cashOffer?: number, aiCashOffer?: number) => void;
+  onMultiTrade: (
+    myPlayerIds: string[],
+    aiTeamId: string,
+    aiPlayerIds: string[],
+    cashOffer?: number,
+    aiCashOffer?: number,
+    myPickIds?: string[],
+    aiPickIds?: string[],
+  ) => void;
   onToggleTradeBlock: (playerId: string) => void;
   onRespondOffer: (offerId: string, accept: boolean) => void;
   onEmergencyRehab?: (playerId: string) => void;
@@ -82,6 +93,8 @@ export const MarketTab: React.FC<Props> = ({
   const [pkgMyIds, setPkgMyIds] = useState<string[]>([]);
   const [pkgAiTeamId, setPkgAiTeamId] = useState<string | null>(null);
   const [pkgAiIds, setPkgAiIds] = useState<string[]>([]);
+  const [pkgMyPickIds, setPkgMyPickIds] = useState<string[]>([]);
+  const [pkgAiPickIds, setPkgAiPickIds] = useState<string[]>([]);
   const [pkgCashOffer, setPkgCashOffer] = useState<number>(0);
   const [pkgAiCashOffer, setPkgAiCashOffer] = useState<number>(0);
   const [addMyId, setAddMyId] = useState<string>('');
@@ -98,12 +111,13 @@ export const MarketTab: React.FC<Props> = ({
     if (pkgAiTeamId && pkgAiTeamId !== aiP.teamId) {
       setPkgAiTeamId(aiP.teamId);
       setPkgAiIds([aiP.id]);
+      setPkgAiPickIds([]);
       return;
     }
     if (pkgAiIds.includes(aiP.id)) {
       const nextIds = pkgAiIds.filter((id) => id !== aiP.id);
       setPkgAiIds(nextIds);
-      if (nextIds.length === 0) setPkgAiTeamId(null);
+      if (nextIds.length === 0 && pkgAiPickIds.length === 0) setPkgAiTeamId(null);
     } else if (pkgAiIds.length < 3) {
       setPkgAiTeamId(aiP.teamId);
       setPkgAiIds([...pkgAiIds, aiP.id]);
@@ -490,26 +504,62 @@ export const MarketTab: React.FC<Props> = ({
             </div>
           ) : (
             <>
-              <div className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1">
-                <div className="text-[10px] text-slate-400 font-semibold">로터리 지명 순서</div>
-                <div className="flex gap-1 overflow-x-auto no-scrollbar">
-                  {state.draftOrder.map((tid, idx) => {
-                    const tm = teamById.get(tid);
-                    const isTurn = idx === state.draftPicksMade % state.draftOrder!.length;
-                    const balls = state.draftLotteryBalls?.find((b) => b.teamId === tid)?.balls ?? 0;
-                    return (
-                      <div
-                        key={tid}
-                        className={`shrink-0 px-2 py-1 rounded-lg text-[10px] border ${
-                          isTurn ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold' : 'bg-slate-950 border-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {idx + 1}.{tm?.branding.shortName}({balls}볼)
+              {(() => {
+                const maxPicks = state.draftOrder!.length * 5;
+                const draftDone = state.draftPicksMade >= maxPicks || state.draftPool.length === 0;
+                const activeSlot = getDraftSlotOwner(state, state.draftPicksMade);
+                const isUserTurn = !draftDone && activeSlot.ownerTeamId === userTeam.id;
+                const curRound = Math.floor(state.draftPicksMade / state.draftOrder!.length) + 1;
+                return (
+                  <>
+                    <div className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-slate-400 font-semibold">로터리 지명 순서 ({curRound}라운드 기준)</span>
+                        {draftDone ? (
+                          <span className="text-emerald-300 font-bold">올해 드래프트 완료</span>
+                        ) : isUserTurn ? (
+                          <span className="text-emerald-300 font-bold">내 지명 차례!</span>
+                        ) : (
+                          <span className="text-amber-300 font-bold">
+                            대기 ({teamById.get(activeSlot.ownerTeamId)?.branding.shortName})
+                          </span>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+                      <div className="flex gap-1 overflow-x-auto no-scrollbar">
+                        {state.draftOrder!.map((tid, idx) => {
+                          const slotIdx = (curRound - 1) * state.draftOrder!.length + idx;
+                          const ownerInfo = getDraftSlotOwner(state, slotIdx);
+                          const origTm = teamById.get(tid);
+                          const ownerTm = teamById.get(ownerInfo.ownerTeamId);
+                          const isTraded = ownerInfo.ownerTeamId !== tid;
+                          const isTurn = !draftDone && idx === state.draftPicksMade % state.draftOrder!.length;
+                          const balls = state.draftLotteryBalls?.find((b) => b.teamId === tid)?.balls ?? 0;
+                          return (
+                            <div
+                              key={tid}
+                              className={`shrink-0 px-2 py-1 rounded-lg text-[10px] border ${
+                                isTurn
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 font-bold'
+                                  : isTraded
+                                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                                  : 'bg-slate-950 border-slate-800 text-slate-400'
+                              }`}
+                            >
+                              {idx + 1}.{ownerTm?.branding.shortName}
+                              {isTraded ? `(←${origTm?.branding.shortName})` : `(${balls}볼)`}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {draftDone ? (
+                      <div className="text-xs text-slate-400 text-center py-4 bg-slate-900 rounded-xl border border-slate-800">
+                        올해 신인 드래프트(5라운드)가 모두 완료되었습니다.
+                      </div>
+                    ) : null}
+                  </>
+                );
+              })()}
               <div className="flex gap-1 flex-wrap items-center">
                 {[
                   { id: 'all', label: '전체' },
@@ -544,6 +594,9 @@ export const MarketTab: React.FC<Props> = ({
                 .map((p: Player, idx: number) => {
                   const isLocal = isSameProvince(p, userTeam.regionId);
                   const recScore = getScoutRecommendationScore(p, scoutRating, scoutStyle);
+                  const canPick =
+                    state.draftPicksMade < state.draftOrder!.length * 5 &&
+                    getDraftSlotOwner(state, state.draftPicksMade).ownerTeamId === userTeam.id;
                   return (
                     <div key={p.id} className="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between text-xs gap-2">
                       <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
@@ -560,10 +613,13 @@ export const MarketTab: React.FC<Props> = ({
                         </div>
                       </button>
                       <button
+                        disabled={!canPick}
                         onClick={() => onDraftPlayer(p.id)}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[11px] shrink-0"
+                        className={`px-3 py-1.5 rounded-lg font-bold text-[11px] shrink-0 ${
+                          canPick ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
                       >
-                        지명
+                        {canPick ? '지명' : '대기'}
                       </button>
                     </div>
                   );
@@ -934,11 +990,45 @@ export const MarketTab: React.FC<Props> = ({
         const pkgAiPlayers = pkgAiIds
           .map((id) => state.players.find((p) => p.id === id && p.teamId === pkgAiTeamId))
           .filter((p): p is Player => Boolean(p));
+        const myTradablePicks = listTradableTeamPicks(state, userTeam.id);
+        const aiTradablePicks = pkgAiTeamId ? listTradableTeamPicks(state, pkgAiTeamId) : [];
+        const pkgMyPicks = pkgMyPickIds
+          .map((id) => myTradablePicks.find((pk) => pk.id === id))
+          .filter((pk): pk is DraftPickAsset => Boolean(pk));
+        const pkgAiPicks = pkgAiPickIds
+          .map((id) => aiTradablePicks.find((pk) => pk.id === id))
+          .filter((pk): pk is DraftPickAsset => Boolean(pk));
+
+        const pickShortLabel = (pk: DraftPickAsset) => {
+          const orig = teamById.get(pk.originalTeamId)?.branding.shortName ?? '';
+          return `${pk.year} ${pk.round}R(${orig})`;
+        };
+        const toggleMyPick = (pickId: string) => {
+          setPkgMyPickIds((prev) =>
+            prev.includes(pickId) ? prev.filter((id) => id !== pickId) : prev.length < 2 ? [...prev, pickId] : prev,
+          );
+        };
+        const toggleAiPick = (pickId: string) => {
+          setPkgAiPickIds((prev) =>
+            prev.includes(pickId) ? prev.filter((id) => id !== pickId) : prev.length < 2 ? [...prev, pickId] : prev,
+          );
+        };
+
         const maxCashOffer = Math.min(80, Math.floor(Math.max(0, userTeam.finances.cash)));
         const clampedCash = Math.min(pkgCashOffer, maxCashOffer);
         const maxAiCashAvail = pkgTeam ? Math.min(80, Math.floor(Math.max(0, pkgTeam.finances.cash - 10))) : 0;
         const clampedAiCash = Math.min(pkgAiCashOffer, maxAiCashAvail);
-        const pkgEval = evaluateTradePackage(pkgMyPlayers, pkgAiPlayers, pkgTeam, clampedCash, state.players, clampedAiCash);
+        const pkgEval = evaluateTradePackage(
+          pkgMyPlayers,
+          pkgAiPlayers,
+          pkgTeam,
+          clampedCash,
+          state.players,
+          clampedAiCash,
+          pkgMyPicks,
+          pkgAiPicks,
+          state,
+        );
         const cashValBonus = pkgEval.cashBonus;
         const totalMyPkgVal = pkgEval.totalMyVal;
         const aiReqVal = pkgEval.aiReqVal;
@@ -946,7 +1036,7 @@ export const MarketTab: React.FC<Props> = ({
         const pkgAccepted = pkgEval.accepted;
 
         const handleAutoFill = () => {
-          if ((pkgAiPlayers.length === 0 && clampedAiCash <= 0) || !pkgAiTeamId) return;
+          if ((pkgAiPlayers.length === 0 && pkgAiPicks.length === 0 && clampedAiCash <= 0) || !pkgAiTeamId) return;
           const remainingSlots = 3 - pkgMyPlayers.length;
           if (remainingSlots <= 0) return;
           if (pkgEval.accepted) return;
@@ -958,19 +1048,49 @@ export const MarketTab: React.FC<Props> = ({
           while (picked.length < remainingSlots) {
             const avail = cands.filter((c) => !picked.some((x) => x.id === c.p.id));
             if (avail.length === 0) break;
-            const curEval = evaluateTradePackage([...pkgMyPlayers, ...picked], pkgAiPlayers, pkgTeam, clampedCash, state.players, clampedAiCash);
+            const curEval = evaluateTradePackage(
+              [...pkgMyPlayers, ...picked],
+              pkgAiPlayers,
+              pkgTeam,
+              clampedCash,
+              state.players,
+              clampedAiCash,
+              pkgMyPicks,
+              pkgAiPicks,
+              state,
+            );
             if (curEval.accepted) break;
-            // Find smallest candidate that completes the trade
             const finishing = [...avail]
               .reverse()
-              .find((c) => evaluateTradePackage([...pkgMyPlayers, ...picked, c.p], pkgAiPlayers, pkgTeam, clampedCash, state.players, clampedAiCash).accepted);
+              .find((c) =>
+                evaluateTradePackage(
+                  [...pkgMyPlayers, ...picked, c.p],
+                  pkgAiPlayers,
+                  pkgTeam,
+                  clampedCash,
+                  state.players,
+                  clampedAiCash,
+                  pkgMyPicks,
+                  pkgAiPicks,
+                  state,
+                ).accepted,
+              );
             if (finishing) {
               picked.push(finishing.p);
               break;
             }
-            // Otherwise add the highest-value piece that meaningfully narrows the gap
             const best = avail[0];
-            const nextEval = evaluateTradePackage([...pkgMyPlayers, ...picked, best.p], pkgAiPlayers, pkgTeam, clampedCash, state.players, clampedAiCash);
+            const nextEval = evaluateTradePackage(
+              [...pkgMyPlayers, ...picked, best.p],
+              pkgAiPlayers,
+              pkgTeam,
+              clampedCash,
+              state.players,
+              clampedAiCash,
+              pkgMyPicks,
+              pkgAiPicks,
+              state,
+            );
             if (nextEval.totalMyVal <= curEval.totalMyVal && !nextEval.accepted) break;
             picked.push(best.p);
           }
@@ -996,15 +1116,23 @@ export const MarketTab: React.FC<Props> = ({
               <section className="bg-slate-900 border border-slate-700/80 rounded-2xl p-3 space-y-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3 · 현금 포함)</div>
+                    <div className="font-bold text-slate-100">다대다 패키지 트레이드 (최대 3:3 · 지명권 · 현금)</div>
                     <div className="text-[10px] text-slate-400">선수 클릭 시 능력치·상세 정보 확인</div>
                   </div>
-                  {(pkgMyIds.length > 0 || pkgAiIds.length > 0 || pkgCashOffer > 0 || pkgAiCashOffer > 0 || Boolean(pkgAiTeamId)) && (
+                  {(pkgMyIds.length > 0 ||
+                    pkgAiIds.length > 0 ||
+                    pkgMyPickIds.length > 0 ||
+                    pkgAiPickIds.length > 0 ||
+                    pkgCashOffer > 0 ||
+                    pkgAiCashOffer > 0 ||
+                    Boolean(pkgAiTeamId)) && (
                     <button
                       type="button"
                       onClick={() => {
                         setPkgMyIds([]);
                         setPkgAiIds([]);
+                        setPkgMyPickIds([]);
+                        setPkgAiPickIds([]);
                         setPkgAiTeamId(null);
                         setPkgCashOffer(0);
                         setPkgAiCashOffer(0);
@@ -1024,13 +1152,16 @@ export const MarketTab: React.FC<Props> = ({
                 {/* My package */}
                 <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1.5">
                   <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-semibold text-rose-300">내 패키지 ({pkgMyPlayers.length}/3)</span>
+                    <span className="font-semibold text-rose-300">
+                      내 패키지 (선수 {pkgMyPlayers.length}/3 · 지명권 {pkgMyPicks.length}/2)
+                    </span>
                     <span className="text-slate-400">
                       총 가치 <b className="text-emerald-300">{totalMyPkgVal}</b>
-                      {clampedCash > 0 && <span className="text-amber-300"> (현금 +{cashValBonus})</span>}
+                      {pkgEval.myPickVal > 0 && <span className="text-amber-300"> (권+{pkgEval.myPickVal})</span>}
+                      {clampedCash > 0 && <span className="text-amber-300"> (현+{cashValBonus})</span>}
                     </span>
                   </div>
-                  {pkgMyPlayers.length > 0 && (
+                  {(pkgMyPlayers.length > 0 || pkgMyPicks.length > 0) && (
                     <div className="flex flex-wrap gap-1">
                       {pkgMyPlayers.map((p) => {
                         const bd = pkgEval.myBreakdown.find((b) => b.playerId === p.id);
@@ -1059,6 +1190,19 @@ export const MarketTab: React.FC<Props> = ({
                               ×
                             </button>
                           </div>
+                        );
+                      })}
+                      {pkgMyPicks.map((pk) => {
+                        const val = calcDraftPickValue(pk, state, aiModeForPkg);
+                        return (
+                          <button
+                            key={pk.id}
+                            type="button"
+                            onClick={() => toggleMyPick(pk.id)}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-semibold"
+                          >
+                            🎟️ {pickShortLabel(pk)} · 가치 {val} ×
+                          </button>
                         );
                       })}
                     </div>
@@ -1100,6 +1244,36 @@ export const MarketTab: React.FC<Props> = ({
                       </button>
                     </div>
                   )}
+                  {/* My Draft Pick Cards */}
+                  {myTradablePicks.length > 0 && (
+                    <div className="pt-1 border-t border-slate-800/80 space-y-1">
+                      <div className="text-[10px] text-amber-300 font-semibold">내 신인 드래프트 지명권 추가 (최대 2장)</div>
+                      <div className="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                        {myTradablePicks.map((pk) => {
+                          const selected = pkgMyPickIds.includes(pk.id);
+                          const disabled = !selected && pkgMyPickIds.length >= 2;
+                          const val = calcDraftPickValue(pk, state, aiModeForPkg);
+                          return (
+                            <button
+                              key={pk.id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => toggleMyPick(pk.id)}
+                              className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                selected
+                                  ? 'bg-amber-400 border-amber-300 text-slate-950'
+                                  : disabled
+                                  ? 'bg-slate-900/50 border-slate-800 text-slate-600 cursor-not-allowed'
+                                  : 'bg-slate-900 border-slate-700 text-amber-200 hover:border-amber-400/60'
+                              }`}
+                            >
+                              🎟️ {pickShortLabel(pk)} <span className={selected ? 'text-slate-800' : 'text-slate-400'}>{val}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                   {/* Cash sweetener presets */}
                   <div className="pt-1 border-t border-slate-800/80 space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
@@ -1139,11 +1313,12 @@ export const MarketTab: React.FC<Props> = ({
                 <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 space-y-1.5">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-semibold text-sky-300">
-                      상대 패키지 ({pkgAiPlayers.length}/3){pkgTeam ? ` · ${pkgTeam.branding.shortName}` : ''}
+                      상대 패키지 (선수 {pkgAiPlayers.length}/3 · 지명권 {pkgAiPicks.length}/2){pkgTeam ? ` · ${pkgTeam.branding.shortName}` : ''}
                     </span>
                     <span className="text-slate-400">
                       요구가치 <b className="text-amber-300">{aiReqVal}</b>
-                      {clampedAiCash > 0 && <span className="text-emerald-300"> (현금 {pkgEval.aiCashVal})</span>}
+                      {pkgEval.aiPickVal > 0 && <span className="text-sky-300"> (권+{pkgEval.aiPickVal})</span>}
+                      {clampedAiCash > 0 && <span className="text-emerald-300"> (현+{pkgEval.aiCashVal})</span>}
                     </span>
                   </div>
                   {!pkgAiTeamId && (
@@ -1154,11 +1329,12 @@ export const MarketTab: React.FC<Props> = ({
                           setPkgAiTeamId(e.target.value);
                           setTargetTeamId(e.target.value);
                           setPkgAiCashOffer(0);
+                          setPkgAiPickIds([]);
                         }
                       }}
                       className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[11px]"
                     >
-                      <option value="">현금 매각 시 상대 구단 선택...</option>
+                      <option value="">상대 구단 선택 (지명권 · 현금 트레이드)...</option>
                       {state.teams
                         .filter((t) => !t.isUser)
                         .map((t) => (
@@ -1168,8 +1344,8 @@ export const MarketTab: React.FC<Props> = ({
                         ))}
                     </select>
                   )}
-                  {pkgAiPlayers.length === 0 ? (
-                    <div className="text-[10px] text-slate-500">아래 목록에서 <b>+ 담기</b>하거나 선수 클릭 후 <b>트레이드 대상 지목</b>을 누르세요.</div>
+                  {pkgAiPlayers.length === 0 && pkgAiPicks.length === 0 ? (
+                    <div className="text-[10px] text-slate-500">아래 목록에서 <b>+ 담기</b>하거나 지명권/현금을 요구해 트레이드할 수 있습니다.</div>
                   ) : (
                     <div className="flex flex-wrap gap-1">
                       {pkgAiPlayers.map((p) => {
@@ -1199,6 +1375,50 @@ export const MarketTab: React.FC<Props> = ({
                           </div>
                         );
                       })}
+                      {pkgAiPicks.map((pk) => {
+                        const val = calcDraftPickValue(pk, state, aiModeForPkg);
+                        return (
+                          <button
+                            key={pk.id}
+                            type="button"
+                            onClick={() => toggleAiPick(pk.id)}
+                            className="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/20 border border-amber-400/50 text-amber-200 font-semibold"
+                          >
+                            🎟️ {pickShortLabel(pk)} · 가치 {val} ×
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {pkgTeam && aiTradablePicks.length > 0 && (
+                    <div className="pt-1 border-t border-slate-800/80 space-y-1">
+                      <div className="text-[10px] text-sky-300 font-semibold">
+                        상대 드래프트 지명권 요구 (최대 2장)
+                      </div>
+                      <div className="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                        {aiTradablePicks.map((pk) => {
+                          const selected = pkgAiPickIds.includes(pk.id);
+                          const disabled = !selected && pkgAiPickIds.length >= 2;
+                          const val = calcDraftPickValue(pk, state, aiModeForPkg);
+                          return (
+                            <button
+                              key={pk.id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => toggleAiPick(pk.id)}
+                              className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                                selected
+                                  ? 'bg-sky-400 border-sky-300 text-slate-950'
+                                  : disabled
+                                  ? 'bg-slate-900/50 border-slate-800 text-slate-600 cursor-not-allowed'
+                                  : 'bg-slate-900 border-slate-700 text-sky-200 hover:border-sky-400/60'
+                              }`}
+                            >
+                              🎟️ {pickShortLabel(pk)} <span className={selected ? 'text-slate-800' : 'text-slate-400'}>{val}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                   {pkgTeam && (
@@ -1238,7 +1458,7 @@ export const MarketTab: React.FC<Props> = ({
                 </div>
 
                 {/* Value Gauge Bar */}
-                {(pkgAiPlayers.length > 0 || clampedAiCash > 0) && (
+                {(pkgAiPlayers.length > 0 || pkgAiPicks.length > 0 || clampedAiCash > 0) && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[10px]">
                       <span className={pkgAccepted ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
@@ -1272,9 +1492,13 @@ export const MarketTab: React.FC<Props> = ({
                               pkgAiIds,
                               clampedCash > 0 ? clampedCash : undefined,
                               clampedAiCash > 0 ? clampedAiCash : undefined,
+                              pkgMyPickIds,
+                              pkgAiPickIds,
                             );
                             setPkgMyIds([]);
                             setPkgAiIds([]);
+                            setPkgMyPickIds([]);
+                            setPkgAiPickIds([]);
                             setPkgAiTeamId(null);
                             setPkgCashOffer(0);
                             setPkgAiCashOffer(0);
@@ -1284,8 +1508,10 @@ export const MarketTab: React.FC<Props> = ({
                           pkgAccepted ? 'bg-emerald-500 text-slate-950 active:scale-[0.99]' : 'bg-slate-800 text-slate-500'
                         }`}
                       >
-                        {pkgAiPlayers.length === 0 && clampedAiCash > 0
+                        {pkgAiPlayers.length === 0 && pkgAiPicks.length === 0 && clampedAiCash > 0
                           ? `현금 매각 (+${clampedAiCash}억)`
+                          : pkgAiPicks.length > 0 && pkgAiPlayers.length === 0
+                          ? `지명권 트레이드 제안`
                           : clampedAiCash > 0
                           ? `트레이드 (+${clampedAiCash}억 수령)`
                           : clampedCash > 0

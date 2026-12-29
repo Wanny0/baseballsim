@@ -7,13 +7,14 @@ import {
   SPRING_CAMP_COSTS,
   TRAVEL_UPGRADE_COSTS,
   businessUpgradeCost,
+  getClubTransferEligibility,
   getEmergencyRehabCost,
   getIncomeForecast,
   getSponsorGoalProgress,
   upgradeFacilityCost,
 } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
-import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save } from 'lucide-react';
+import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save, ArrowRightLeft } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
 import { StadiumVisualCard } from './StadiumVisualCard';
 
@@ -38,6 +39,7 @@ interface Props {
   onImportJson: (file: File) => void;
   onResetGame: () => void;
   onOpenSaveSlots?: () => void;
+  onOpenClubTransfer?: () => void;
 }
 
 const slotLabels: Record<SubSponsorDeal['slot'], string> = {
@@ -80,6 +82,7 @@ export const ManageTab: React.FC<Props> = ({
   onImportJson,
   onResetGame,
   onOpenSaveSlots,
+  onOpenClubTransfer,
 }) => {
   const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
   const [selectedParkFactor, setSelectedParkFactor] = useState<'balanced' | 'hitter' | 'pitcher'>(
@@ -1131,6 +1134,40 @@ export const ManageTab: React.FC<Props> = ({
               </div>
             </div>
           </section>
+
+          {onOpenClubTransfer && (() => {
+            const elig = getClubTransferEligibility(state);
+            const stintCnt = state.gmCareer?.stints?.length ?? 0;
+            return (
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                    <ArrowRightLeft className="w-3.5 h-3.5" /> 감독·단장 커리어 (타구단 이동)
+                  </h3>
+                  {stintCnt > 0 && (
+                    <span className="text-[10px] font-bold text-sky-300">이전 {stintCnt}개 구단</span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  {elig.reason}
+                  {elig.eligible && ' · 현재 시즌과 리그 기록이 그대로 유지됩니다.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={!elig.eligible}
+                  onClick={onOpenClubTransfer}
+                  className={`w-full py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition ${
+                    elig.eligible
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
+                      : 'bg-slate-800/70 border-slate-700 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  {elig.eligible ? '감독/단장 사퇴 · 타구단 이동' : '이적 조건 미달 (우승 1회+ 또는 5시즌+)'}
+                </button>
+              </section>
+            );
+          })()}
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <h3 className="text-xs font-bold text-slate-300">세이브 백업 / 관리</h3>

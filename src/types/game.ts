@@ -608,6 +608,23 @@ export interface RetiredCoachOffer {
   coach: Coach;
 }
 
+export interface DraftPickAsset {
+  id: string; // e.g. "pick-2026-r1-team-user"
+  year: number;
+  round: 1 | 2 | 3;
+  originalTeamId: string;
+  ownerTeamId: string;
+}
+
+export interface GmCareerStint {
+  teamId: string;
+  teamName: string;
+  startYear: number;
+  endYear: number;
+  seasons: number;
+  championships: number;
+}
+
 export interface GameState {
   version: number;
   year: number;
@@ -626,6 +643,7 @@ export interface GameState {
   draftPicksMade: number;
   draftOrder?: string[]; // teamId[] ordered by reverse-standings lottery balls
   draftLotteryBalls?: { teamId: string; balls: number }[];
+  draftPicks?: DraftPickAsset[];
   faPool: Player[];
   foreignPool: Player[];
   coachPool: Coach[];
@@ -653,4 +671,5 @@ export interface GameState {
   faCompOffers?: FaCompOffer[];
   allTimeRecords?: LeagueAllTimeRecords;
   offseasonMonthsDone?: number; // 스토브리그 월간 진행 횟수 (0 -> 1 -> 2)
+  gmCareer?: { currentStartYear: number; stints: GmCareerStint[] };
 }

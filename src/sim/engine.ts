@@ -3,6 +3,7 @@ import {
   Coach,
   CoachPoachOffer,
   CoachRole,
+  DraftPickAsset,
   FaCompOffer,
   GameLogSummary,
   GameState,
@@ -162,6 +163,7 @@ export function sanitizeGameState(state: GameState): GameState {
     }
   }
 
+  ensureDraftPicks(state);
   return state;
 }
 
@@ -2935,6 +2937,134 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
   return rows;
 }
 
+function getTargetDraftYears(state: GameState): number[] {
+  const currentDraftDone =
+    state.phase === 'offseason' &&
+    (state.draftPool.length === 0 ||
+      (Boolean(state.draftOrder) && state.draftPicksMade >= state.draftOrder!.length * 3));
+  if (currentDraftDone) {
+    return [state.year + 1, state.year + 2];
+  }
+  return [state.year, state.year + 1];
+}
+
+function buildMissingDraftPicks(state: GameState, existing: DraftPickAsset[]): DraftPickAsset[] {
+  const years = getTargetDraftYears(state);
+  const existingIds = new Set(existing.map((pk) => pk.id));
+  const additions: DraftPickAsset[] = [];
+  for (const year of years) {
+    for (const round of [1, 2, 3] as const) {
+      for (const team of state.teams) {
+        const id = `pick-${year}-r${round}-${team.id}`;
+        if (!existingIds.has(id)) {
+          additions.push({
+            id,
+            year,
+            round,
+            originalTeamId: team.id,
+            ownerTeamId: team.id,
+          });
+          existingIds.add(id);
+        }
+      }
+    }
+  }
+  return additions;
+}
+
+export function ensureDraftPicks(state: GameState): DraftPickAsset[] {
+  const current = state.draftPicks ?? [];
+  const additions = buildMissingDraftPicks(state, current);
+  if (!state.draftPicks || additions.length > 0) {
+    state.draftPicks = [...current, ...additions];
+  }
+  return state.draftPicks;
+}
+
+export function isDraftPickTradable(pick: DraftPickAsset, state: GameState): boolean {
+  if (pick.year < state.year) return false;
+  if (pick.year > state.year) return true;
+  // pick.year === state.year
+  if (state.phase !== 'offseason') return true;
+  if (state.draftPool.length === 0) return false;
+  if (!state.draftOrder) return true;
+  const slot = state.draftOrder.indexOf(pick.originalTeamId);
+  if (slot < 0) return false;
+  const exactPickIdx = (pick.round - 1) * state.draftOrder.length + slot;
+  return exactPickIdx >= state.draftPicksMade;
+}
+
+/** Pure non-mutating helper safe to call during React render. */
+export function listTradableTeamPicks(state: GameState, ownerTeamId: string): DraftPickAsset[] {
+  const base = state.draftPicks ?? [];
+  const pool = [...base, ...buildMissingDraftPicks(state, base)];
+  const maxYear = Math.max(...getTargetDraftYears(state));
+  const standings = getStandings(state.teams);
+  const rankMap = new Map(standings.map((t, i) => [t.id, i + 1]));
+
+  return pool
+    .filter((pk) => pk.ownerTeamId === ownerTeamId && pk.year <= maxYear && isDraftPickTradable(pk, state))
+    .sort((a, b) => {
+      if (a.year !== b.year) return a.year - b.year;
+      if (a.round !== b.round) return a.round - b.round;
+      // Higher draft slot (worse team rank) first
+      return (rankMap.get(b.originalTeamId) ?? 5) - (rankMap.get(a.originalTeamId) ?? 5);
+    });
+}
+
+export function getDraftSlotOwner(
+  state: GameState,
+  pickIndex: number,
+): { originalTeamId: string; ownerTeamId: string; round: number; slotInRound: number } {
+  const order = state.draftOrder ?? [];
+  const n = order.length;
+  if (n === 0) {
+    return { originalTeamId: '', ownerTeamId: '', round: 1, slotInRound: 0 };
+  }
+  const round = Math.floor(pickIndex / n) + 1;
+  const slotInRound = pickIndex % n;
+  const originalTeamId = order[slotInRound];
+  let ownerTeamId = originalTeamId;
+  if (round <= 3) {
+    const match = (state.draftPicks ?? []).find(
+      (pk) => pk.year === state.year && pk.round === round && pk.originalTeamId === originalTeamId,
+    );
+    if (match) {
+      ownerTeamId = match.ownerTeamId;
+    }
+  }
+  return { originalTeamId, ownerTeamId, round, slotInRound };
+}
+
+export function calcDraftPickValue(
+  pick: DraftPickAsset,
+  state: GameState,
+  aiMode: Team['aiMode'],
+): number {
+  const teamCount = Math.max(1, state.teams.length);
+  let expectedSlot = Math.ceil(teamCount / 2);
+  if (pick.year === state.year && state.draftOrder && state.draftOrder.length > 0) {
+    const idx = state.draftOrder.indexOf(pick.originalTeamId);
+    if (idx >= 0) expectedSlot = idx + 1;
+  } else {
+    const standings = getStandings(state.teams);
+    const rank = standings.findIndex((t) => t.id === pick.originalTeamId) + 1;
+    if (rank > 0) expectedSlot = teamCount + 1 - rank; // worst team = #1 overall
+  }
+  const slotQuality = clamp(teamCount + 1 - expectedSlot, 1, 10); // 10 for #1 overall, 1 for last
+  let val =
+    pick.round === 1
+      ? 28 + slotQuality * 3
+      : pick.round === 2
+      ? 14 + slotQuality * 1.6
+      : 6 + slotQuality * 0.8;
+  if (pick.year > state.year) {
+    val *= 0.9;
+  }
+  const modeMult = aiMode === 'rebuild' ? 1.18 : aiMode === 'winNow' ? 0.9 : 1.0;
+  return Math.max(3, Math.round(val * modeMult));
+}
+
 export function runDraftLottery(state: GameState): void {
   const standings = getStandings(state.teams);
   // 순위별 편차가 큰 추첨볼: 1위 1볼 ... 10위 52볼 (최하위일수록 급격히 유리)
@@ -2961,6 +3091,7 @@ export function runDraftLottery(state: GameState): void {
   state.draftRound = 1;
   state.draftPicksMade = 0;
 
+  ensureDraftPicks(state);
   advanceAiDraftPicks(state);
 }
 
@@ -2968,7 +3099,7 @@ export function advanceAiDraftPicks(state: GameState): void {
   if (!state.draftOrder || state.draftPool.length === 0) return;
   const maxPicks = state.draftOrder.length * 5;
   while (state.draftPicksMade < maxPicks && state.draftPool.length > 0) {
-    const teamId = state.draftOrder[state.draftPicksMade % state.draftOrder.length];
+    const { ownerTeamId: teamId } = getDraftSlotOwner(state, state.draftPicksMade);
     if (teamId === state.userTeamId) break;
     const team = state.teams.find((t) => t.id === teamId);
     const scout = team?.coaches.find((c) => c.role === 'scout');
@@ -3079,6 +3210,10 @@ export function startNextSeason(state: GameState): GameState {
   state.recentLogs = [];
   state.tradeDeadlinePassed = false;
   state.draftPool = [];
+  if (state.draftPicks) {
+    state.draftPicks = state.draftPicks.filter((pk) => pk.year >= state.year);
+  }
+  ensureDraftPicks(state);
   state.incomingOffers = [];
   state.managerRequest = null;
   state.coachPoachOffers = [];
@@ -3257,8 +3392,13 @@ export function evaluateTradePackage(
   cashOffer: number,
   allPlayers: Player[],
   aiCashOffer = 0,
+  myPicks: DraftPickAsset[] = [],
+  aiPicks: DraftPickAsset[] = [],
+  stateForPicks?: GameState,
 ): {
   myPlayerVal: number;
+  myPickVal: number;
+  aiPickVal: number;
   cashBonus: number;
   aiCashVal: number;
   maxAiCash: number;
@@ -3308,30 +3448,47 @@ export function evaluateTradePackage(
   const aiBreakdown = weightPackage(aiPlayers, true);
   const aiTopVal = aiBreakdown[0]?.raw ?? 0;
   const aiBaseSum = aiBreakdown.reduce((sum, b) => sum + b.weighted, 0);
+
+  // Draft pick valuation (max 2 picks per side, weighted [1.0, 0.92])
+  const pickWeights = [1.0, 0.92];
+  const evalPickList = (picks: DraftPickAsset[]) => {
+    if (!stateForPicks || picks.length === 0) return { sum: 0, values: [] as number[] };
+    const vals = picks
+      .map((pk) => calcDraftPickValue(pk, stateForPicks, aiMode))
+      .sort((a, b) => b - a);
+    const sum = vals.reduce((acc, v, idx) => acc + Math.round(v * (pickWeights[idx] ?? 0.85)), 0);
+    return { sum, values: vals };
+  };
+  const myPickEval = evalPickList(myPicks);
+  const aiPickEval = evalPickList(aiPicks);
+  const myPickVal = myPickEval.sum;
+  const aiPickVal = aiPickEval.sum;
+
   const maxAiCash = Math.min(80, Math.floor(Math.max(0, (aiTeam?.finances.cash ?? 0) - 10)));
   const clampedAiCash = Math.max(0, Math.round(aiCashOffer));
   const aiCashVal = Math.round(clampedAiCash * 0.75);
-  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.03 : 0.96)) + aiCashVal;
+  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.03 : 0.96)) + aiPickVal + aiCashVal;
 
   const rawCashBonus = Math.round(Math.max(0, cashOffer) * 0.55);
   const maxCashShare = (aiTeam?.finances.cash ?? 50) < 30 ? 0.5 : 0.35;
   const cashBonus = aiReqVal > 0 ? Math.min(rawCashBonus, Math.round(aiReqVal * maxCashShare)) : rawCashBonus;
-  const totalMyVal = myPlayerVal + cashBonus;
+  const totalMyVal = myPlayerVal + myPickVal + cashBonus;
 
-  const myTopVal = myBreakdown[0]?.raw ?? 0;
+  const myTopVal = Math.max(myBreakdown[0]?.raw ?? 0, myPickEval.values[0] ?? 0);
   const hasRebuildProspect = aiMode === 'rebuild' && myPlayers.some((p) => p.age <= 23 && p.potential >= 78);
+  const hasRebuildAsset = hasRebuildProspect || (aiMode === 'rebuild' && myPicks.some((pk) => pk.round === 1));
 
   let rejectReason: string | null = null;
   if (untouchableMsg) {
     rejectReason = untouchableMsg;
   } else if (clampedAiCash > maxAiCash) {
     rejectReason = '상대 구단의 가용 현금이 부족합니다.';
-  } else if (aiPlayers.length === 0 && clampedAiCash > 0 && myTopVal < 15 && clampedAiCash > 5) {
-    rejectReason = '상대 구단이 해당 선수에게 현금을 지불할 의사가 없습니다.';
-  } else if (aiTopVal >= 70 && myPlayers.length === 0) {
+  } else if (aiPlayers.length === 0 && aiPicks.length === 0 && clampedAiCash > 0 && myTopVal < 15 && clampedAiCash > 5) {
+    rejectReason = '상대 구단이 해당 자산에 현금을 지불할 의사가 없습니다.';
+  } else if (aiTopVal >= 70 && myPlayers.length === 0 && myPicks.length === 0) {
     rejectReason = '현금만으로는 주전급 선수를 영입할 수 없습니다.';
-  } else if (aiTopVal >= 75 && myTopVal < aiTopVal * 0.55 && !hasRebuildProspect) {
-    rejectReason = '핵심 선수 영입에는 비슷한 급의 메인 카드가 필요합니다.';
+  } else if (aiTopVal >= 75 && myTopVal < aiTopVal * 0.55 && !hasRebuildAsset) {
+    rejectReason = '핵심 선수 영입에는 비슷한 급의 메인 카드 또는 1라운드 지명권이 필요합니다.';
   } else if (totalMyVal < aiReqVal) {
     rejectReason = `가치 부족 (${aiReqVal - totalMyVal} 더 필요)`;
   }
@@ -3339,12 +3496,14 @@ export function evaluateTradePackage(
   const ratio = aiReqVal > 0 ? Math.min(100, Math.round((totalMyVal / aiReqVal) * 100)) : 0;
   const accepted =
     !rejectReason &&
-    (myPlayers.length >= 1 || cashOffer > 0) &&
-    (aiPlayers.length >= 1 || clampedAiCash > 0) &&
+    (myPlayers.length >= 1 || myPicks.length >= 1 || cashOffer > 0) &&
+    (aiPlayers.length >= 1 || aiPicks.length >= 1 || clampedAiCash > 0) &&
     Boolean(aiTeam);
 
   return {
     myPlayerVal,
+    myPickVal,
+    aiPickVal,
     cashBonus,
     aiCashVal,
     maxAiCash,
@@ -3355,6 +3514,103 @@ export function evaluateTradePackage(
     rejectReason,
     myBreakdown,
     aiBreakdown,
+  };
+}
+
+export function getClubTransferEligibility(state: GameState): {
+  eligible: boolean;
+  championships: number;
+  seasonsManaged: number;
+  reason: string;
+} {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const championships = userTeam?.championships ?? 0;
+  const seasonsManaged = userTeam?.history?.length ?? 0;
+  const eligible = championships >= 1 || seasonsManaged >= 5;
+  const reason = eligible
+    ? `우승 ${championships}회 · ${seasonsManaged}시즌 운영 — 타구단 이적 가능`
+    : `한국시리즈 1회 이상 우승 또는 5시즌 이상 운영 시 해금 (현재 우승 ${championships}회 · ${seasonsManaged}시즌)`;
+  return { eligible, championships, seasonsManaged, reason };
+}
+
+export function transferUserToTeam(
+  state: GameState,
+  targetTeamId: string,
+): { ok: boolean; message: string } {
+  const oldTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const newTeam = state.teams.find((t) => t.id === targetTeamId);
+  if (!oldTeam || !newTeam) {
+    return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  }
+  if (oldTeam.id === newTeam.id) {
+    return { ok: false, message: '현재 소속 구단과 동일합니다.' };
+  }
+  const elig = getClubTransferEligibility(state);
+  if (!elig.eligible) {
+    return { ok: false, message: elig.reason };
+  }
+
+  // Record stint history
+  if (!state.gmCareer) {
+    const startYear = state.archives.length > 0 ? state.archives[state.archives.length - 1].year : state.year;
+    state.gmCareer = { currentStartYear: startYear, stints: [] };
+  }
+  state.gmCareer.stints.push({
+    teamId: oldTeam.id,
+    teamName: oldTeam.branding.fullName,
+    startYear: state.gmCareer.currentStartYear,
+    endYear: state.year,
+    seasons: Math.max(1, state.year - state.gmCareer.currentStartYear + 1),
+    championships: oldTeam.championships,
+  });
+  state.gmCareer.currentStartYear = state.year;
+
+  // Hand old team over to AI
+  const prevControl = oldTeam.controlMode;
+  oldTeam.isUser = false;
+  oldTeam.controlMode = 'delegated';
+  oldTeam.forcedStarterIds = [];
+  oldTeam.ownerMission = null;
+  oldTeam.aiMode = oldTeam.lastRank <= 3 || oldTeam.championships >= 1 ? 'winNow' : 'balanced';
+
+  // Take over new team while preserving current season, schedule, and records
+  const standings = getStandings(state.teams);
+  const newRank = standings.findIndex((t) => t.id === newTeam.id) + 1;
+  newTeam.isUser = true;
+  newTeam.controlMode = prevControl;
+  newTeam.boardTrust = 70;
+  newTeam.goalMissStreak = 0;
+  newTeam.ownerGoal =
+    newRank <= 2 ? 'top3' : newRank <= 5 ? 'postseason' : newTeam.finances.cash < 25 ? 'profit' : 'fiveHundred';
+  newTeam.ownerMission =
+    state.phase === 'regular' && state.day < 120 ? generateOwnerMission(state, newTeam) : null;
+  preserveAndPatchLineupAndRotation(newTeam, state.players);
+
+  state.userTeamId = newTeam.id;
+
+  // Clear pending queues belonging to the previous club
+  state.incomingOffers = [];
+  state.managerRequest = null;
+  state.coachPoachOffers = [];
+  state.retiredCoachOffers = [];
+  state.playerDemands = [];
+  state.postingRequests = [];
+  state.hofCandidates = [];
+  state.faCompOffers = [];
+  state.fired = false;
+  state.firedReason = undefined;
+
+  if (state.phase === 'offseason' && state.draftOrder && state.draftPool.length > 0) {
+    advanceAiDraftPicks(state);
+  }
+
+  const msg = `[단장 이적] ${oldTeam.branding.shortName} 사퇴 → ${newTeam.branding.fullName} 신임 단장 부임! (${state.year}년 시즌 유지)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'board', msg, 'pos');
+
+  return {
+    ok: true,
+    message: `${oldTeam.branding.shortName} 사퇴 완료! ${newTeam.branding.fullName} 단장으로 부임했습니다. (${state.year}년 시즌 유지)`,
   };
 }
 

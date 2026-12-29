@@ -200,7 +200,11 @@ export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTra
 
           {teamSub === 'power' && (() => {
             const userTeam = state.teams.find((t) => t.id === state.userTeamId) ?? state.teams[0];
-            const compTeam = state.teams.find((t) => t.id === compareTeamId) ?? state.teams.find((t) => !t.isUser) ?? userTeam;
+            const rawComp = state.teams.find((t) => t.id === compareTeamId);
+            const compTeam =
+              rawComp && !rawComp.isUser
+                ? rawComp
+                : state.teams.find((t) => !t.isUser) ?? userTeam;
             const uPow = getTeamPowerRatings(state, userTeam);
             const cPow = getTeamPowerRatings(state, compTeam);
             const axes: { key: keyof typeof uPow; label: string }[] = [

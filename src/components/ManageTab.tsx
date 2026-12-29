@@ -1,6 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { BatterPosition, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
+import { BatterPosition, CorpSpecialty, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
 import {
+  CORP_ANNUAL_SUPPORT,
+  CORP_INDUSTRIES,
+  CORP_LEVEL_COSTS,
+  CORP_LEVEL_NAMES,
+  CORP_RENAME_COST,
   FUTURES_COMPLEX_COSTS,
   LANDMARK_ANNUAL_INCOME,
   LANDMARK_COSTS,
@@ -22,12 +27,13 @@ import {
   getEmergencyRehabCost,
   getFanLoyaltyFloor,
   getIncomeForecast,
+  getOwnCorpModifiers,
   getSponsorGoalProgress,
   getStadiumCapacity,
   getYouthAcademyLevel,
   upgradeFacilityCost,
 } from '../sim/engine';
-import { COLOR_PRESETS, MASCOT_OPTIONS } from '../data/world';
+import { COLOR_PRESETS, MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
 import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save, ArrowRightLeft } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
 import { StadiumVisualCard } from './StadiumVisualCard';
@@ -38,6 +44,10 @@ interface Props {
   onAcceptNamingSponsor: (sponsor: NamingSponsor) => void;
   onAcceptStadiumDeal: (deal: StadiumNamingDeal) => void;
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
+  onFoundOwnCorp: (name: string, industry: string, specialty: CorpSpecialty) => void;
+  onUpgradeOwnCorp: () => void;
+  onUpdateOwnCorp: (patch: { name?: string; industry?: string; specialty?: CorpSpecialty }) => void;
+  onActivateOwnCorp: () => void;
   onUpgradeFacility: (
     kind:
       | 'stadium'
@@ -98,6 +108,10 @@ export const ManageTab: React.FC<Props> = ({
   onAcceptNamingSponsor,
   onAcceptStadiumDeal,
   onAcceptSubSponsor,
+  onFoundOwnCorp,
+  onUpgradeOwnCorp,
+  onUpdateOwnCorp,
+  onActivateOwnCorp,
   onUpgradeFacility,
   onChangeParkFactor,
   onRunSpringCamp,
@@ -121,6 +135,10 @@ export const ManageTab: React.FC<Props> = ({
   const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole'>('stat');
   const [trainTarget, setTrainTarget] = useState<string>('');
   const [mentalPlayerId, setMentalPlayerId] = useState<string>('');
+  const [corpName, setCorpName] = useState<string>(userTeam.ownCorporation?.name ?? '');
+  const [corpIndustry, setCorpIndustry] = useState<string>(userTeam.ownCorporation?.industry ?? CORP_INDUSTRIES[0]);
+  const [corpSpecialty, setCorpSpecialty] = useState<CorpSpecialty>(userTeam.ownCorporation?.specialty ?? 'balanced');
+  const [editingCorp, setEditingCorp] = useState<boolean>(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const userPlayers = state.players
     .filter((p) => p.teamId === userTeam.id)
@@ -133,6 +151,8 @@ export const ManageTab: React.FC<Props> = ({
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const specialUsed = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
   const mentalUsed = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
+  const corpMod = getOwnCorpModifiers(userTeam);
+  const regShort = REGIONS.find((r) => r.id === userTeam.regionId)?.shortName ?? '';
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -168,24 +188,158 @@ export const ManageTab: React.FC<Props> = ({
 
       {section === 'sponsor' && (
         <div className="space-y-4">
-          {/* Active Naming Sponsor with Goal Progress */}
-          <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-                <Award className="w-3.5 h-3.5" /> 현재 메인 스폰서 (보장 + 성과 옵션)
+          {/* Active Naming Sponsor with Goal Progress / Own Corporation */}
+          <section className={`rounded-2xl p-3.5 space-y-2.5 border ${
+            userTeam.namingSponsor.isOwnCorp
+              ? 'bg-gradient-to-br from-amber-500/15 via-slate-900 to-emerald-500/10 border-amber-400/45'
+              : 'bg-slate-900 border-slate-800'
+          }`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`text-xs font-bold flex items-center gap-1 ${
+                userTeam.namingSponsor.isOwnCorp ? 'text-amber-300' : 'text-emerald-400'
+              }`}>
+                <Award className="w-3.5 h-3.5" />
+                {userTeam.namingSponsor.isOwnCorp && userTeam.ownCorporation
+                  ? `자체 모기업 직영 (${CORP_LEVEL_NAMES[userTeam.ownCorporation.level]})`
+                  : '현재 메인 스폰서 (보장 + 성과 옵션)'}
               </h3>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">
                 {userTeam.namingSponsor.industry}
               </span>
             </div>
-            <div className="bg-slate-950/70 rounded-xl p-3 border border-slate-800">
-              <div className="flex justify-between items-center">
-                <span className="font-bold text-base">{userTeam.namingSponsor.name}</span>
-                <span className="text-xs text-emerald-300 font-bold">
-                  보장 {userTeam.namingSponsor.annualSupport}억
+            <div className="bg-slate-950/70 rounded-xl p-3 border border-slate-800 space-y-2">
+              <div className="flex justify-between items-center gap-2">
+                <span className="font-bold text-base truncate">{userTeam.namingSponsor.name}</span>
+                <span className="text-xs text-emerald-300 font-bold shrink-0">
+                  {userTeam.namingSponsor.isOwnCorp ? '영구 지원 ' : '보장 '}
+                  {userTeam.namingSponsor.annualSupport}억
                   {userTeam.namingSponsor.bonusAmount > 0 && ` + 옵션 ${userTeam.namingSponsor.bonusAmount}억`}
                 </span>
               </div>
+              {userTeam.namingSponsor.isOwnCorp && userTeam.ownCorporation && (
+                <>
+                  <div className="flex flex-wrap gap-1 text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 font-bold">
+                      광고·중계 +{corpMod.adBoostPct}%
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold">
+                      유지비·코치비 -{corpMod.costCutPct}%
+                    </span>
+                    {corpMod.taxCutPct > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
+                        사치세 -{corpMod.taxCutPct}%
+                      </span>
+                    )}
+                    {corpMod.goodsBoostPct > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 font-bold">
+                        굿즈·사업 +{corpMod.goodsBoostPct}%
+                      </span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                      명성 +{corpMod.level * 2}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    {(() => {
+                      const lv = userTeam.ownCorporation.level;
+                      const maxed = lv >= 3;
+                      const cost = maxed ? 0 : CORP_LEVEL_COSTS[lv];
+                      const canUp = !maxed && userTeam.finances.cash >= cost;
+                      return (
+                        <button
+                          type="button"
+                          disabled={!canUp}
+                          onClick={onUpgradeOwnCorp}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold ${
+                            maxed
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : canUp
+                              ? 'bg-amber-400 text-slate-950 active:scale-95'
+                              : 'bg-slate-800 text-slate-500'
+                          }`}
+                        >
+                          {maxed ? 'Lv.3 최고 그룹' : `그룹 확장 (${cost}억 → Lv.${lv + 1})`}
+                        </button>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCorpName(userTeam.ownCorporation?.name ?? '');
+                        setCorpIndustry(userTeam.ownCorporation?.industry ?? CORP_INDUSTRIES[0]);
+                        setCorpSpecialty(userTeam.ownCorporation?.specialty ?? 'balanced');
+                        setEditingCorp((v) => !v);
+                      }}
+                      className="py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-200 border border-slate-700"
+                    >
+                      {editingCorp ? '편집 닫기' : `명칭·특화 변경 (${CORP_RENAME_COST}억)`}
+                    </button>
+                  </div>
+                  {editingCorp && (
+                    <div className="pt-2 border-t border-slate-800 space-y-2">
+                      <input
+                        value={corpName}
+                        onChange={(e) => setCorpName(e.target.value)}
+                        maxLength={10}
+                        placeholder="기업 명칭 (예: 오로라, 넥스트원)"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
+                      />
+                      <div className="flex flex-wrap gap-1">
+                        {CORP_INDUSTRIES.map((ind) => (
+                          <button
+                            key={ind}
+                            type="button"
+                            onClick={() => setCorpIndustry(ind)}
+                            className={`px-2 py-0.5 rounded text-[10px] border ${
+                              corpIndustry === ind
+                                ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
+                                : 'bg-slate-900 border-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {ind}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {([
+                          { id: 'ad_boost' as const, l: '광고 수입 증대', d: '광고+20~50%' },
+                          { id: 'cost_cut' as const, l: '비용·세금 절감', d: '비용-22~48%' },
+                          { id: 'balanced' as const, l: '균형 경영', d: '광고+15~38%/비용-14~34%' },
+                        ]).map((sp) => (
+                          <button
+                            key={sp.id}
+                            type="button"
+                            onClick={() => setCorpSpecialty(sp.id)}
+                            className={`p-1.5 rounded-lg border text-left ${
+                              corpSpecialty === sp.id
+                                ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                                : 'bg-slate-900 border-slate-800 text-slate-400'
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold">{sp.l}</div>
+                            <div className="text-[9px] opacity-80">{sp.d}</div>
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!corpName.trim() || userTeam.finances.cash < CORP_RENAME_COST}
+                        onClick={() => {
+                          onUpdateOwnCorp({ name: corpName, industry: corpIndustry, specialty: corpSpecialty });
+                          setEditingCorp(false);
+                        }}
+                        className={`w-full py-1.5 rounded-lg text-[11px] font-bold ${
+                          corpName.trim() && userTeam.finances.cash >= CORP_RENAME_COST
+                            ? 'bg-emerald-400 text-slate-950'
+                            : 'bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        변경 적용 (-{CORP_RENAME_COST}억)
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
               {userTeam.namingSponsor.bonusAmount > 0 &&
                 goalBar(activeNamingGoal.label, activeNamingGoal.current, activeNamingGoal.target, activeNamingGoal.ratio, activeNamingGoal.achieved)}
             </div>
@@ -207,6 +361,108 @@ export const ManageTab: React.FC<Props> = ({
             )}
           </section>
 
+          {/* Found Own Corporation / Return to Own Corp Banner */}
+          {!userTeam.ownCorporation ? (
+            <section className="bg-gradient-to-br from-amber-500/15 via-slate-900 to-indigo-500/15 border border-amber-400/45 rounded-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold text-amber-300">자체 기업 창단 (스폰서 대체 · 직영 운영)</h3>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/35">
+                  창단 {CORP_LEVEL_COSTS[0]}억
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-300">
+                막대한 자금으로 구단 전용 모기업을 직접 창단합니다. 만료 없는 영구 지원금({CORP_ANNUAL_SUPPORT[1]}→{CORP_ANNUAL_SUPPORT[2]}→{CORP_ANNUAL_SUPPORT[3]}억/년)과 광고 수입 증대 또는 비용·사치세 절감 혜택을 받습니다.
+              </p>
+              <input
+                value={corpName}
+                onChange={(e) => setCorpName(e.target.value)}
+                maxLength={10}
+                placeholder="기업 명칭 입력 (예: 오로라, 타이탄, 에이펙스)"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs"
+              />
+              {corpName.trim() && (
+                <div className="text-[10px] text-amber-200 bg-slate-950/70 rounded-lg px-2.5 py-1 border border-slate-800">
+                  구단명 미리보기: <b>{formatTeamFullName(regShort, corpName, userTeam.branding.baseName, true)}</b>
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1">
+                {CORP_INDUSTRIES.map((ind) => (
+                  <button
+                    key={ind}
+                    type="button"
+                    onClick={() => setCorpIndustry(ind)}
+                    className={`px-2 py-0.5 rounded text-[10px] border ${
+                      corpIndustry === ind
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-bold'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {ind}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { id: 'ad_boost' as const, title: '광고 수입 증대', desc: '광고·중계 +20~50%\n굿즈·사업 +10~28%' },
+                  { id: 'cost_cut' as const, title: '비용·세금 절감', desc: '유지·코치 -22~48%\n사치세 -20~50%' },
+                  { id: 'balanced' as const, title: '균형 경영', desc: '광고 +15~38%\n비용 -14~34%/세금↓' },
+                ]).map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => setCorpSpecialty(sp.id)}
+                    className={`p-2 rounded-xl border text-left transition ${
+                      corpSpecialty === sp.id
+                        ? 'bg-amber-400/20 border-amber-300 text-amber-100'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold">{sp.title}</div>
+                    <div className="text-[9px] whitespace-pre-line opacity-85 mt-0.5">{sp.desc}</div>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!corpName.trim() || userTeam.finances.cash < CORP_LEVEL_COSTS[0]}
+                onClick={() => {
+                  if (window.confirm(`'${corpName.trim()}' 기업을 ${CORP_LEVEL_COSTS[0]}억에 창단하고 구단을 직영 체제로 전환할까요?`)) {
+                    onFoundOwnCorp(corpName.trim(), corpIndustry, corpSpecialty);
+                  }
+                }}
+                className={`w-full py-2.5 rounded-xl text-xs font-bold ${
+                  corpName.trim() && userTeam.finances.cash >= CORP_LEVEL_COSTS[0]
+                    ? 'bg-amber-400 text-slate-950 active:scale-[0.99]'
+                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {userTeam.finances.cash < CORP_LEVEL_COSTS[0]
+                  ? `자금 부족 (${CORP_LEVEL_COSTS[0]}억 필요 · 보유 ${userTeam.finances.cash.toFixed(1)}억)`
+                  : !corpName.trim()
+                  ? '기업 명칭을 입력하세요'
+                  : `기업 창단 & 직영 전환 (${CORP_LEVEL_COSTS[0]}억)`}
+              </button>
+            </section>
+          ) : !userTeam.namingSponsor.isOwnCorp ? (
+            <section className="bg-amber-500/10 border border-amber-400/35 rounded-2xl p-3 flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-amber-200">
+                  자체 모기업 '{userTeam.ownCorporation.name}' (Lv.{userTeam.ownCorporation.level}) 보유 중
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  외부 스폰서 대신 직영으로 복귀하면 광고·비용 혜택이 다시 활성화됩니다.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onActivateOwnCorp}
+                className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-[10px] font-bold"
+              >
+                직영 복귀
+              </button>
+            </section>
+          ) : null}
+
           {/* Goal-Based Naming Sponsor Offers */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <h3 className="text-xs font-bold text-slate-300">목적별 메인 스폰서 계약 (구단명 변경)</h3>
@@ -215,9 +471,10 @@ export const ManageTab: React.FC<Props> = ({
             </p>
             <div className="space-y-2 pt-1">
               {state.offers.namingOffers.map((o) => {
-                const isCurrent = userTeam.namingSponsor.name === o.name;
+                const isCurrent = !userTeam.namingSponsor.isOwnCorp && userTeam.namingSponsor.name === o.name;
                 const lockedOffer = o.unlocked === false;
                 const g = getSponsorGoalProgress(state, userTeam, o.bonusGoalType);
+                const extLocked = !userTeam.namingSponsor.isOwnCorp && userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0;
                 return (
                   <div
                     key={o.id}
@@ -256,16 +513,15 @@ export const ManageTab: React.FC<Props> = ({
                     <button
                       disabled={isCurrent || lockedOffer}
                       onClick={() => {
-                        const locked = userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0;
-                        const penalty = locked ? Math.round(userTeam.namingSponsor.annualSupport * userTeam.namingSponsor.yearsLeft * 0.35 * 10) / 10 : 0;
-                        if (locked && !window.confirm(`기존 스폰서 계약(${userTeam.namingSponsor.yearsLeft}년 남음)을 중도 해지할까요?\n위약금 ${penalty}억 및 팬 충성도 -4 페널티가 발생합니다.`)) return;
+                        const penalty = extLocked ? Math.round(userTeam.namingSponsor.annualSupport * userTeam.namingSponsor.yearsLeft * 0.35 * 10) / 10 : 0;
+                        if (extLocked && !window.confirm(`기존 스폰서 계약(${userTeam.namingSponsor.yearsLeft}년 남음)을 중도 해지할까요?\n위약금 ${penalty}억 및 팬 충성도 -4 페널티가 발생합니다.`)) return;
                         onAcceptNamingSponsor(o);
                       }}
                       className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold ${
                         isCurrent || lockedOffer ? 'bg-slate-800 text-slate-500' : 'bg-emerald-500 text-slate-950 active:scale-95'
                       }`}
                     >
-                      {lockedOffer ? '미해금' : isCurrent ? '계약중' : userTeam.namingSponsor.tier > 1 && userTeam.namingSponsor.yearsLeft > 0 ? '위약 교체' : '선택'}
+                      {lockedOffer ? '미해금' : isCurrent ? '계약중' : extLocked ? '위약 교체' : '선택'}
                     </button>
                   </div>
                 );
@@ -1383,8 +1639,9 @@ export const ManageTab: React.FC<Props> = ({
                 <div className="font-bold text-sky-300">
                   {(
                     userTeam.namingSponsor.annualSupport +
-                    (userTeam.stadiumDeal?.annualFee ?? 0) +
-                    userTeam.subSponsors.reduce((a, b) => a + b.annualFee, 0)
+                    ((userTeam.stadiumDeal?.annualFee ?? 0) +
+                      userTeam.subSponsors.reduce((a, b) => a + b.annualFee, 0)) *
+                      corpMod.adRevMult
                   ).toFixed(1)}억
                 </div>
               </div>

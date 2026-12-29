@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BatterPosition, Coach, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
+import { BatterPosition, Coach, CorpSpecialty, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, preserveAndPatchLineupAndRotation, uid } from './sim/generator';
 import {
   FUTURES_COMPLEX_COSTS,
@@ -11,6 +11,7 @@ import {
   STATUE_COST,
   TRAVEL_UPGRADE_COSTS,
   YOUTH_ACADEMY_COSTS,
+  activateOwnCorporationSponsor,
   advanceAiDraftPicks,
   advanceOffseasonMonth,
   advancePostseason,
@@ -31,6 +32,7 @@ import {
   dismissHofCandidate,
   ensureDraftPicks,
   extendPlayerContract,
+  foundOwnCorporation,
   getDraftSlotOwner,
   getFanLoyaltyFloor,
   getYouthAcademyLevel,
@@ -55,7 +57,9 @@ import {
   startNextSeason,
   trainCoachOverseas,
   transferUserToTeam,
+  updateOwnCorporation,
   upgradeFacilityCost,
+  upgradeOwnCorporation,
 } from './sim/engine';
 import { REGIONS, formatTeamFullName } from './data/world';
 import { TeamLogo } from './components/TeamVisuals';
@@ -658,13 +662,13 @@ export default function App() {
                 if (sponsor.unlocked === false) return;
                 const next = structuredClone(state);
                 const t = next.teams.find((x) => x.id === next.userTeamId)!;
-                const changed = t.namingSponsor.name !== sponsor.name;
+                const changed = t.namingSponsor.isOwnCorp || t.namingSponsor.name !== sponsor.name;
                 let penaltyMsg = '';
-                if (changed && t.namingSponsor.tier > 1 && t.namingSponsor.yearsLeft > 0) {
+                if (changed && !t.namingSponsor.isOwnCorp && t.namingSponsor.tier > 1 && t.namingSponsor.yearsLeft > 0) {
                   const penalty = Math.round(t.namingSponsor.annualSupport * t.namingSponsor.yearsLeft * 0.35 * 10) / 10;
                   t.finances.cash = Math.round((t.finances.cash - penalty) * 10) / 10;
                   t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + penalty) * 10) / 10;
-                  t.fanLoyalty = clamp(t.fanLoyalty - 4, 10, 100);
+                  t.fanLoyalty = clamp(t.fanLoyalty - 4, getFanLoyaltyFloor(t), 100);
                   penaltyMsg = ` (위약금 ${penalty}억, 팬심 -4)`;
                   next.notifications.unshift({ id: uid('n'), day: next.day, text: `[스폰서 해지] 기존 모기업 중도 해지 위약금 ${penalty}억 발생`, type: 'warn' });
                 }
@@ -672,10 +676,34 @@ export default function App() {
                 const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
                 t.branding.fullName = formatTeamFullName(regShort, sponsor.name, t.branding.baseName);
                 if (changed && sponsor.tier > 1 && !penaltyMsg) {
-                  t.fanLoyalty = clamp(t.fanLoyalty - 3, 10, 100);
+                  t.fanLoyalty = clamp(t.fanLoyalty - 3, getFanLoyaltyFloor(t), 100);
                 }
                 playSound('deal');
                 commit(next, `모기업 계약 완료: ${t.branding.fullName}${penaltyMsg}`);
+              }}
+              onFoundOwnCorp={(name, industry, specialty) => {
+                const next = structuredClone(state);
+                const res = foundOwnCorporation(next, name, industry, specialty);
+                playSound(res.ok ? 'champion' : 'alert');
+                commit(next, res.message);
+              }}
+              onUpgradeOwnCorp={() => {
+                const next = structuredClone(state);
+                const res = upgradeOwnCorporation(next);
+                playSound(res.ok ? 'champion' : 'alert');
+                commit(next, res.message);
+              }}
+              onUpdateOwnCorp={(patch) => {
+                const next = structuredClone(state);
+                const res = updateOwnCorporation(next, patch);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onActivateOwnCorp={() => {
+                const next = structuredClone(state);
+                const res = activateOwnCorporationSponsor(next);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
               }}
               onAcceptStadiumDeal={(deal: StadiumNamingDeal) => {
                 if (deal.unlocked === false) return;
@@ -957,7 +985,12 @@ export default function App() {
                 const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
                 if (patch.baseName !== undefined) {
                   t.branding.baseName = patch.baseName;
-                  t.branding.fullName = formatTeamFullName(regShort, t.namingSponsor.name, patch.baseName || '구단');
+                  t.branding.fullName = formatTeamFullName(
+                    regShort,
+                    t.namingSponsor.name,
+                    patch.baseName || '구단',
+                    Boolean(t.namingSponsor.isOwnCorp),
+                  );
                 }
                 if (patch.emblem) t.branding.emblem = patch.emblem;
                 if (patch.primaryColor) t.branding.primaryColor = patch.primaryColor;

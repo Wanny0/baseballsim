@@ -339,6 +339,16 @@ export type SponsorGoalType =
   | 'attendance600k'
   | 'starSigning';
 
+export type CorpSpecialty = 'ad_boost' | 'cost_cut' | 'balanced';
+
+export interface OwnCorporation {
+  name: string;
+  industry: string;
+  level: number; // 1..3
+  specialty: CorpSpecialty;
+  foundedYear: number;
+}
+
 export interface NamingSponsor {
   id: string;
   name: string;
@@ -353,6 +363,7 @@ export interface NamingSponsor {
   description?: string;
   unlocked?: boolean;
   unlockConditionText?: string;
+  isOwnCorp?: boolean;
 }
 
 export interface StadiumNamingDeal {
@@ -457,6 +468,7 @@ export interface Team {
   chemistry: number; // 0..100
   facilities: Facilities;
   namingSponsor: NamingSponsor;
+  ownCorporation?: OwnCorporation | null;
   stadiumDeal: StadiumNamingDeal | null;
   subSponsors: SubSponsorDeal[];
   coaches: Coach[];

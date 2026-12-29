@@ -240,7 +240,11 @@ export const HomeTab: React.FC<Props> = ({
               <Wallet className="w-3 h-3 text-emerald-400" /> 자금
             </div>
             <div className="text-xs font-bold mt-0.5">{userTeam.finances.cash.toFixed(1)}억</div>
-            <div className="text-[10px] text-slate-400">Tier {userTeam.namingSponsor.tier}</div>
+            <div className="text-[10px] text-slate-400">
+              {userTeam.namingSponsor.isOwnCorp
+                ? `자체 기업 Lv.${userTeam.ownCorporation?.level ?? 1}`
+                : `Tier ${userTeam.namingSponsor.tier}`}
+            </div>
           </div>
           <div className="bg-slate-950/60 rounded-xl p-2 text-center border border-slate-800/80">
             <div className="text-[10px] text-slate-400 flex items-center justify-center gap-0.5">

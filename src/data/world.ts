@@ -53,8 +53,15 @@ export function shortenSponsor3(name: string): string {
   return clean.slice(0, 3);
 }
 
-export function formatTeamFullName(regionShort: string, sponsorName: string, baseName: string): string {
-  const sp = shortenSponsor3(sponsorName);
+export function formatTeamFullName(
+  regionShort: string,
+  sponsorName: string,
+  baseName: string,
+  keepFullSponsor = false,
+): string {
+  const sp = keepFullSponsor
+    ? sponsorName.replace(/\(주\)|주식회사/g, '').trim().slice(0, 8)
+    : shortenSponsor3(sponsorName);
   return `${regionShort} ${sp} ${baseName}`.trim();
 }
 

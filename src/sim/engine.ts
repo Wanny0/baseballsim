@@ -3,6 +3,7 @@ import {
   Coach,
   CoachPoachOffer,
   CoachRole,
+  CorpSpecialty,
   DraftPickAsset,
   Facilities,
   FaCompOffer,
@@ -14,6 +15,8 @@ import {
   LeagueRecordEntry,
   ManagerRequest,
   MediaArticle,
+  NamingSponsor,
+  OwnCorporation,
   OwnerSeasonMission,
   Player,
   PlayerAward,
@@ -30,7 +33,7 @@ import {
   Team,
   VipOverseasAuction,
 } from '../types/game';
-import { REGIONS } from '../data/world';
+import { REGIONS, formatTeamFullName } from '../data/world';
 import {
   autoSetLineupAndRotation,
   calcOverall,
@@ -57,6 +60,109 @@ export { calcPositionConversionAdjustment, getEffectiveDefense };
 
 export const LUXURY_TAX_RATE = 0.4;
 export const MAX_TEAM_CASH = 2000;
+export const CORP_LEVEL_COSTS = [250, 320, 420] as const;
+export const CORP_ANNUAL_SUPPORT = [0, 45, 70, 100] as const;
+export const CORP_LEVEL_NAMES = ['미창단', 'Lv.1 자체 기업', 'Lv.2 대기업 그룹', 'Lv.3 글로벌 홀딩스'] as const;
+export const CORP_RENAME_COST = 10;
+export const CORP_INDUSTRIES = ['IT·AI', '금융·투자', '유통·엔터', '반도체·제조', '바이오·헬스', '글로벌 홀딩스'] as const;
+
+export function getOwnCorpModifiers(team: Team): {
+  active: boolean;
+  level: number;
+  adRevMult: number;
+  goodsBizMult: number;
+  costCutMult: number;
+  luxuryTaxMult: number;
+  adBoostPct: number;
+  goodsBoostPct: number;
+  costCutPct: number;
+  taxCutPct: number;
+} {
+  const corp = team.ownCorporation;
+  if (!corp || !team.namingSponsor?.isOwnCorp) {
+    return {
+      active: false,
+      level: corp?.level ?? 0,
+      adRevMult: 1,
+      goodsBizMult: 1,
+      costCutMult: 1,
+      luxuryTaxMult: 1,
+      adBoostPct: 0,
+      goodsBoostPct: 0,
+      costCutPct: 0,
+      taxCutPct: 0,
+    };
+  }
+  const lv = clamp(corp.level, 1, 3);
+  if (corp.specialty === 'ad_boost') {
+    const ad = [0, 0.2, 0.35, 0.5][lv];
+    const goods = [0, 0.1, 0.18, 0.28][lv];
+    const cut = [0, 0.05, 0.1, 0.15][lv];
+    return {
+      active: true,
+      level: lv,
+      adRevMult: 1 + ad,
+      goodsBizMult: 1 + goods,
+      costCutMult: 1 - cut,
+      luxuryTaxMult: 1,
+      adBoostPct: Math.round(ad * 100),
+      goodsBoostPct: Math.round(goods * 100),
+      costCutPct: Math.round(cut * 100),
+      taxCutPct: 0,
+    };
+  }
+  if (corp.specialty === 'cost_cut') {
+    const ad = [0, 0.08, 0.15, 0.22][lv];
+    const cut = [0, 0.22, 0.35, 0.48][lv];
+    const taxCut = [0, 0.2, 0.35, 0.5][lv];
+    return {
+      active: true,
+      level: lv,
+      adRevMult: 1 + ad,
+      goodsBizMult: 1,
+      costCutMult: 1 - cut,
+      luxuryTaxMult: 1 - taxCut,
+      adBoostPct: Math.round(ad * 100),
+      goodsBoostPct: 0,
+      costCutPct: Math.round(cut * 100),
+      taxCutPct: Math.round(taxCut * 100),
+    };
+  }
+  const ad = [0, 0.15, 0.25, 0.38][lv];
+  const goods = [0, 0.06, 0.12, 0.18][lv];
+  const cut = [0, 0.14, 0.24, 0.34][lv];
+  const taxCut = [0, 0.1, 0.2, 0.3][lv];
+  return {
+    active: true,
+    level: lv,
+    adRevMult: 1 + ad,
+    goodsBizMult: 1 + goods,
+    costCutMult: 1 - cut,
+    luxuryTaxMult: 1 - taxCut,
+    adBoostPct: Math.round(ad * 100),
+    goodsBoostPct: Math.round(goods * 100),
+    costCutPct: Math.round(cut * 100),
+    taxCutPct: Math.round(taxCut * 100),
+  };
+}
+
+function buildOwnCorpNamingSponsor(corp: OwnCorporation): NamingSponsor {
+  return {
+    id: 'own_corp',
+    name: corp.name,
+    tier: 5,
+    industry: corp.industry,
+    annualSupport: CORP_ANNUAL_SUPPORT[clamp(corp.level, 1, 3)],
+    bonusTarget: 'none',
+    bonusGoalType: 'none',
+    bonusAmount: 0,
+    yearsLeft: 99,
+    pressure: 0,
+    isOwnCorp: true,
+    unlocked: true,
+    description: '구단 자체 모기업 직영 운영 (광고·비용 혜택 적용)',
+  };
+}
 export const YOUTH_ACADEMY_COSTS = [180, 110, 190] as const;
 export const FUTURES_COMPLEX_COSTS = [120, 220] as const;
 export const MUSEUM_COSTS = [60, 120] as const;
@@ -1385,18 +1491,21 @@ export function simulateMatch(
   );
   const attendance = Math.round(capacity * fillRate);
   if (!opts.isPostseason) {
+    const corpMod = getOwnCorpModifiers(home);
     const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018 + (home.facilities.superDome ? 0.000025 : 0);
     home.finances.totalAttendance += attendance;
     home.finances.ticketIncome += attendance * ticketPrice;
-    home.finances.goodsIncome += attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost;
-    // Business upgrades revenue (scales with attendance, fan loyalty, winBoost, fame)
+    home.finances.goodsIncome +=
+      attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost * corpMod.goodsBizMult;
+    // Business upgrades revenue (scales with attendance, fan loyalty, winBoost, fame, own corp)
     const biz = home.businessUpgrades;
     if (biz) {
       const bizRev =
-        attendance * (biz.goodsShop * 0.000011 * (home.fanLoyalty / 100)) +
-        attendance * (biz.foodCourt * 0.000014) +
-        attendance * (biz.vipLounge * 0.000016 * winBoost) +
-        biz.ottChannel * 0.035 * (home.fanLoyalty / 70) * (fameAvg / 50);
+        (attendance * (biz.goodsShop * 0.000011 * (home.fanLoyalty / 100)) +
+          attendance * (biz.foodCourt * 0.000014) +
+          attendance * (biz.vipLounge * 0.000016 * winBoost) +
+          biz.ottChannel * 0.035 * (home.fanLoyalty / 70) * (fameAvg / 50)) *
+        corpMod.goodsBizMult;
       home.finances.businessIncome = (home.finances.businessIncome ?? 0) + bizRev;
     }
   }
@@ -1760,7 +1869,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   standings.forEach((t, idx) => {
     const rank = idx + 1;
     t.lastRank = rank;
-    const tvIncome = 34; // common TV revenue share
+    const corpMod = getOwnCorpModifiers(t);
+    const tvIncome = Math.round(34 * corpMod.adRevMult * 10) / 10; // common TV revenue share (+ own corp ad boost)
     const subBonus = t.subSponsors.reduce((acc, s) => {
       if (s.bonusGoalType && s.bonusGoalType !== 'none') {
         return acc + (getSponsorGoalProgress(state, t, s.bonusGoalType).achieved ? s.bonusAmount : 0);
@@ -1787,21 +1897,22 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           ? t.stadiumDeal.bonusAmount
           : 0
         : 0;
-    const sponsorIncome =
-      t.namingSponsor.annualSupport +
-      namingBonus +
-      (t.stadiumDeal ? t.stadiumDeal.annualFee : 0) +
-      stadiumBonus +
-      t.subSponsors.reduce((acc, s) => acc + s.annualFee, 0) +
-      subBonus;
+    const externalAdIncome =
+      ((t.stadiumDeal ? t.stadiumDeal.annualFee : 0) +
+        stadiumBonus +
+        t.subSponsors.reduce((acc, s) => acc + s.annualFee, 0) +
+        subBonus) *
+      corpMod.adRevMult;
+    const sponsorIncome = t.namingSponsor.annualSupport + namingBonus + externalAdIncome;
     const postseasonIncome = t.id === champion.id ? 30 : t.id === runnerUp.id ? 18 : rank <= 5 ? 10 : 0;
 
     const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
-    const coachExp = t.coaches.reduce((acc, c) => acc + c.salary, 0);
-    const upkeep = calcFacilityUpkeep(t.facilities, t.businessUpgrades);
-    const luxuryTax = payroll > state.salaryCap ? (payroll - state.salaryCap) * LUXURY_TAX_RATE : 0;
+    const coachExp = Math.round(t.coaches.reduce((acc, c) => acc + c.salary, 0) * corpMod.costCutMult * 10) / 10;
+    const upkeep = Math.round(calcFacilityUpkeep(t.facilities, t.businessUpgrades) * corpMod.costCutMult * 10) / 10;
+    const luxuryTax =
+      payroll > state.salaryCap ? (payroll - state.salaryCap) * LUXURY_TAX_RATE * corpMod.luxuryTaxMult : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
-    const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(t.facilities.landmarkStage ?? 0, 0, 3)];
+    const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(t.facilities.landmarkStage ?? 0, 0, 3)] * corpMod.goodsBizMult;
     const bizIncome = Math.round(((t.finances.businessIncome ?? 0) + landmarkIncome) * 10) / 10;
 
     t.finances.tvIncome = tvIncome;
@@ -1977,8 +2088,10 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       t.aiMode = t.finances.cash < 25 || rank >= 8 ? 'rebuild' : rank <= 4 && t.finances.cash > 60 ? 'winNow' : 'balanced';
     }
 
-    // Decrement sponsor years
-    if (t.namingSponsor.tier > 1) t.namingSponsor.yearsLeft = Math.max(0, t.namingSponsor.yearsLeft - 1);
+    // Decrement sponsor years (own corporation never expires)
+    if (t.namingSponsor.tier > 1 && !t.namingSponsor.isOwnCorp) {
+      t.namingSponsor.yearsLeft = Math.max(0, t.namingSponsor.yearsLeft - 1);
+    }
     if (t.stadiumDeal) {
       t.stadiumDeal.yearsLeft = Math.max(0, t.stadiumDeal.yearsLeft - 1);
       if (t.stadiumDeal.yearsLeft === 0) t.stadiumDeal = null;
@@ -2914,16 +3027,21 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     0.000095 +
     (team.facilities.amenitiesLevel - 1) * 0.000018 +
     (team.facilities.superDome ? 0.000025 : 0);
+  const corpMod = getOwnCorpModifiers(team);
   const fallbackTicketGoods =
-    estAttPerGame * (ticketPrice + (0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost) * 72;
-  const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(team.facilities.landmarkStage ?? 0, 0, 3)];
+    estAttPerGame *
+    (ticketPrice +
+      (0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost * corpMod.goodsBizMult) *
+    72;
+  const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(team.facilities.landmarkStage ?? 0, 0, 3)] * corpMod.goodsBizMult;
   const fallbackBusiness =
     (biz
       ? (estAttPerGame * (biz.goodsShop * 0.000011 * (team.fanLoyalty / 100)) +
           estAttPerGame * (biz.foodCourt * 0.000014) +
           estAttPerGame * (biz.vipLounge * 0.000016 * winBoost) +
           biz.ottChannel * 0.035 * (team.fanLoyalty / 70) * (fameAvg / 50)) *
-        72
+        72 *
+        corpMod.goodsBizMult
       : 0) + landmarkIncome;
 
   let estTicketGoods: number;
@@ -2971,12 +3089,12 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
           ? team.stadiumDeal.bonusAmount
           : 0
         : 0;
-    currentSponsorBonus = Math.round((subBonus + namingBonus + stadiumBonus) * 10) / 10;
+    currentSponsorBonus = Math.round((namingBonus + (subBonus + stadiumBonus) * corpMod.adRevMult) * 10) / 10;
   }
 
-  const tv = 34;
-  const coachExp = team.coaches.reduce((a, c) => a + c.salary, 0);
-  const upkeep = calcFacilityUpkeep(team.facilities, biz);
+  const tv = Math.round(34 * corpMod.adRevMult * 10) / 10;
+  const coachExp = Math.round(team.coaches.reduce((a, c) => a + c.salary, 0) * corpMod.costCutMult * 10) / 10;
+  const upkeep = Math.round(calcFacilityUpkeep(team.facilities, biz) * corpMod.costCutMult * 10) / 10;
 
   const rows: IncomeForecastRow[] = [];
   let runningCash = team.finances.cash;
@@ -2986,16 +3104,22 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     const payroll = tp
       .filter((p) => p.contractYears > offset)
       .reduce((a, p) => a + p.salary, 0);
-    const naming = team.namingSponsor.tier === 1 || team.namingSponsor.yearsLeft > offset ? team.namingSponsor.annualSupport : 0;
+    const naming =
+      team.namingSponsor.isOwnCorp || team.namingSponsor.tier === 1 || team.namingSponsor.yearsLeft > offset
+        ? team.namingSponsor.annualSupport
+        : 0;
     const stadium = team.stadiumDeal && team.stadiumDeal.yearsLeft > offset ? team.stadiumDeal.annualFee : 0;
     const subs = team.subSponsors
       .filter((s) => s.yearsLeft > offset)
       .reduce((a, s) => a + s.annualFee, 0);
-    const sponsors = Math.round((naming + stadium + subs) * 10) / 10;
+    const sponsors = Math.round((naming + (stadium + subs) * corpMod.adRevMult) * 10) / 10;
     const sponsorBonus = !isOffseason && offset === 0 ? currentSponsorBonus : 0;
     const deadCap = !isOffseason && offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
     const capForYear = state.salaryCap + offset * 5;
-    const luxuryTax = payroll > capForYear ? Math.round((payroll - capForYear) * LUXURY_TAX_RATE * 10) / 10 : 0;
+    const luxuryTax =
+      payroll > capForYear
+        ? Math.round((payroll - capForYear) * LUXURY_TAX_RATE * corpMod.luxuryTaxMult * 10) / 10
+        : 0;
     const ticketGoods = Math.round(estTicketGoods * 10) / 10;
     const business = Math.round(estBusiness * 10) / 10;
     const revenue = Math.round((ticketGoods + business + tv + sponsors + sponsorBonus) * 10) / 10;
@@ -4189,7 +4313,9 @@ export function getTeamFame(team: Team, players: Player[]): number {
   const retiredBonus = Math.min(16, (team.retiredNumbers?.length ?? 0) * 2);
   const heritageFame = (team.facilities.museumLevel ?? 0) * 3 + (team.facilities.statuesCount ?? 0) * 1.5;
   const landmarkFame = (team.facilities.landmarkStage ?? 0) * 2;
-  return Math.min(99, top.reduce((a, b) => a + b, 0) / top.length + retiredBonus + heritageFame + landmarkFame);
+  const corpMod = getOwnCorpModifiers(team);
+  const corpFame = corpMod.active ? corpMod.level * 2 : 0;
+  return Math.min(99, top.reduce((a, b) => a + b, 0) / top.length + retiredBonus + heritageFame + landmarkFame + corpFame);
 }
 
 export function previewPrimaryPositionChange(
@@ -6012,6 +6138,145 @@ export function applyMentalCare(
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   return { ok: true, message: msg };
 }
+
+// ============================================================================
+// 6. Own Parent Corporation (자체 기업 창단 · 모기업 직영 운영)
+// ============================================================================
+
+export function foundOwnCorporation(
+  state: GameState,
+  rawName: string,
+  industry: string,
+  specialty: CorpSpecialty,
+): { ok: boolean; message: string } {
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+  if (t.ownCorporation) {
+    return { ok: false, message: `이미 자체 기업(${t.ownCorporation.name})을 보유하고 있습니다.` };
+  }
+  const name = rawName.replace(/\(주\)|주식회사/g, '').trim().slice(0, 10);
+  if (!name) {
+    return { ok: false, message: '창단할 기업 명칭을 입력해 주세요. (최대 10자)' };
+  }
+  const cost = CORP_LEVEL_COSTS[0];
+  if (t.finances.cash < cost) {
+    return { ok: false, message: `창단 자금이 부족합니다. (${cost}억 필요)` };
+  }
+
+  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+  t.ownCorporation = {
+    name,
+    industry: industry || '글로벌 홀딩스',
+    level: 1,
+    specialty,
+    foundedYear: state.year,
+  };
+  t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
+  const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
+  t.branding.fullName = formatTeamFullName(regShort, name, t.branding.baseName, true);
+  t.fanLoyalty = clamp(t.fanLoyalty + 6, getFanLoyaltyFloor(t), 100);
+  const titles = new Set(t.clubTitles ?? []);
+  titles.add('자체 모기업 구단');
+  t.clubTitles = [...titles];
+
+  const specKor = specialty === 'ad_boost' ? '광고 수입 증대' : specialty === 'cost_cut' ? '비용·세금 절감' : '균형 경영';
+  const msg = `[기업 창단!] ${name}(${t.ownCorporation.industry} · ${specKor}) 창단 및 구단 직영 전환! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[1]}억)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'business', `[역사적 발표] ${t.branding.fullName}, 자체 모기업 '${name}' 출범 선언!`, 'pos');
+  return { ok: true, message: msg };
+}
+
+export function upgradeOwnCorporation(state: GameState): { ok: boolean; message: string } {
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t || !t.ownCorporation) return { ok: false, message: '창단된 자체 기업이 없습니다.' };
+  const curLv = t.ownCorporation.level;
+  if (curLv >= 3) return { ok: false, message: '이미 최고 등급(Lv.3 글로벌 홀딩스)입니다.' };
+
+  const cost = CORP_LEVEL_COSTS[curLv];
+  if (t.finances.cash < cost) {
+    return { ok: false, message: `그룹 확장 자금이 부족합니다. (${cost}억 필요)` };
+  }
+
+  t.finances.cash = Math.round((t.finances.cash - cost) * 10) / 10;
+  const nextLv = curLv + 1;
+  t.ownCorporation.level = nextLv;
+  if (t.namingSponsor.isOwnCorp) {
+    t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
+  }
+  t.fanLoyalty = clamp(t.fanLoyalty + 5, getFanLoyaltyFloor(t), 100);
+  if (nextLv >= 3) {
+    const titles = new Set(t.clubTitles ?? []);
+    titles.add('글로벌 그룹 구단');
+    t.clubTitles = [...titles];
+  }
+
+  const msg = `[그룹 확장] ${t.ownCorporation.name} ${CORP_LEVEL_NAMES[nextLv]} 도약! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[nextLv]}억${nextLv >= 3 ? ' · "글로벌 그룹 구단" 칭호!' : ''})`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'business', `[그룹 도약] ${t.ownCorporation.name}, ${CORP_LEVEL_NAMES[nextLv]} 체제로 대규모 증자!`, 'pos');
+  return { ok: true, message: msg };
+}
+
+export function updateOwnCorporation(
+  state: GameState,
+  patch: { name?: string; industry?: string; specialty?: CorpSpecialty },
+): { ok: boolean; message: string } {
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t || !t.ownCorporation) return { ok: false, message: '창단된 자체 기업이 없습니다.' };
+  if (t.finances.cash < CORP_RENAME_COST) {
+    return { ok: false, message: `변경 자금이 부족합니다. (${CORP_RENAME_COST}억 필요)` };
+  }
+
+  const nextName =
+    patch.name !== undefined ? patch.name.replace(/\(주\)|주식회사/g, '').trim().slice(0, 10) : t.ownCorporation.name;
+  if (!nextName) return { ok: false, message: '기업 명칭은 비워둘 수 없습니다.' };
+
+  t.finances.cash = Math.round((t.finances.cash - CORP_RENAME_COST) * 10) / 10;
+  t.ownCorporation = {
+    ...t.ownCorporation,
+    name: nextName,
+    industry: patch.industry ?? t.ownCorporation.industry,
+    specialty: patch.specialty ?? t.ownCorporation.specialty,
+  };
+  if (t.namingSponsor.isOwnCorp) {
+    t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
+    const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
+    t.branding.fullName = formatTeamFullName(regShort, nextName, t.branding.baseName, true);
+  }
+
+  const specKor =
+    t.ownCorporation.specialty === 'ad_boost'
+      ? '광고 수입 증대'
+      : t.ownCorporation.specialty === 'cost_cut'
+      ? '비용·세금 절감'
+      : '균형 경영';
+  const msg = `[기업 개편] ${t.ownCorporation.name} (${t.ownCorporation.industry} · ${specKor}) 변경 완료 (-${CORP_RENAME_COST}억)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
+  return { ok: true, message: msg };
+}
+
+export function activateOwnCorporationSponsor(state: GameState): { ok: boolean; message: string } {
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t || !t.ownCorporation) return { ok: false, message: '창단된 자체 기업이 없습니다.' };
+  if (t.namingSponsor.isOwnCorp) return { ok: false, message: '이미 자체 기업 직영 체제로 운영 중입니다.' };
+
+  let penaltyMsg = '';
+  if (t.namingSponsor.tier > 1 && t.namingSponsor.yearsLeft > 0) {
+    const penalty = Math.round(t.namingSponsor.annualSupport * t.namingSponsor.yearsLeft * 0.35 * 10) / 10;
+    t.finances.cash = Math.round((t.finances.cash - penalty) * 10) / 10;
+    t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + penalty) * 10) / 10;
+    t.fanLoyalty = clamp(t.fanLoyalty - 4, getFanLoyaltyFloor(t), 100);
+    penaltyMsg = ` (기존 스폰서 위약금 ${penalty}억, 팬심 -4)`;
+  }
+
+  t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
+  const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
+  t.branding.fullName = formatTeamFullName(regShort, t.ownCorporation.name, t.branding.baseName, true);
+  const msg = `[직영 복귀] ${t.branding.fullName} 자체 모기업 직영 체제 복귀!${penaltyMsg}`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'business', msg, 'pos');
+  return { ok: true, message: msg };
+}
+
 
 
 

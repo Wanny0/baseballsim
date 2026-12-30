@@ -18,6 +18,7 @@ import {
   getDraftSlotOwner,
   getPlayerTeamPreference,
   getRegionName,
+  getRegionProvince,
   getScoutRecommendationScore,
   getScoutReport,
   getTeamPositionDepth,
@@ -490,9 +491,9 @@ export const MarketTab: React.FC<Props> = ({
             return (
             <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
               <div className="text-xs font-bold text-emerald-300">
-                연고지 1차 우선 지명 (도내 출신 · 아카데미 Lv.{academyLv} 최대 {firstPickLimit}명)
+                연고지 1차 우선 지명 ({getRegionProvince(userTeam.regionId)} 도내 출신 · 아카데미 Lv.{academyLv} 최대 {firstPickLimit}명)
               </div>
-              <p className="text-[10px] text-slate-300">추첨 전에 우리 도/권역 출신 유망주 1명을 우선 지명할 수 있습니다.</p>
+              <p className="text-[10px] text-slate-300">추첨 전에 같은 도({getRegionProvince(userTeam.regionId)}) 출신 유망주 1명을 우선 지명할 수 있습니다.</p>
               {state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId)).slice(0, firstPickLimit).map((p) => (
                 <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between text-xs gap-2">
                   <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">

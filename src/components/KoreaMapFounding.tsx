@@ -32,7 +32,7 @@ const marketLabel = {
   small: { text: '도전 시장', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
 };
 
-const PROVINCES: ('전체' | Province)[] = ['전체', '수도권', '강원', '충청', '영남', '호남', '제주'];
+const PROVINCES: ('전체' | Province)[] = ['전체', '수도권', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주'];
 const JERSEY_STYLES: { id: 'classic' | 'pinstripe' | 'vneck' | 'raglan'; label: string }[] = [
   { id: 'classic', label: '클래식' },
   { id: 'pinstripe', label: '핀스트라이프' },

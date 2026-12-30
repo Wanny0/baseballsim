@@ -15,6 +15,7 @@ import {
   getPlayerJerseyNumber,
   getPlayerPitchingMetrics,
   getRegionName,
+  getRegionProvince,
   getScoutReport,
   getSpecialTrainingProfile,
   isSameProvince,
@@ -142,7 +143,12 @@ export const PlayerModal: React.FC<Props> = ({
                   </span>
                 ) : (
                   <span className={`text-[10px] px-1.5 py-0.5 rounded ${isLocal ? 'bg-emerald-500/20 text-emerald-300 font-bold' : 'bg-slate-800 text-slate-300'}`}>
-                    출신: {getRegionName(player.hometownRegionId)}{isLocal ? ' (로컬)' : ''}
+                    출신: {getRegionName(player.hometownRegionId)}
+                    {getRegionProvince(player.hometownRegionId)
+                      ? ` (${getRegionProvince(player.hometownRegionId)}${isLocal ? ' · 로컬' : ''})`
+                      : isLocal
+                      ? ' (로컬)'
+                      : ''}
                   </span>
                 )}
                 {player.naturalizedDomestic && (

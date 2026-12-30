@@ -21,7 +21,7 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
     {
       key: 'regionalFirstPick',
       title: '연고지 1차 우선 지명',
-      desc: 'ON: 신인 드래프트 전 도내(권역) 출신 유망주 1명 우선 지명 가능',
+      desc: 'ON: 신인 드래프트 전 같은 도(연고지) 출신 유망주 1명 우선 지명 가능',
     },
     {
       key: 'cannotBeFired',

@@ -375,6 +375,18 @@ export function sanitizeGameState(state: GameState): GameState {
   state.draftPool = dedupePool(state.draftPool ?? []);
   state.foreignPool = dedupePool(state.foreignPool ?? []);
 
+  // 2a. Migrate domestic hometownProvince to the 9-province (도 단위) mapping
+  const migrateProvince = (list: Player[]) => {
+    for (const p of list) {
+      if (p.isForeign || !p.hometownRegionId) continue;
+      const reg = REGIONS.find((r) => r.id === p.hometownRegionId);
+      if (reg) p.hometownProvince = reg.province;
+    }
+  };
+  migrateProvince(state.players);
+  migrateProvince(state.faPool);
+  migrateProvince(state.draftPool);
+
   // 2b. Unlock offseason trades & replenish sparse coach market for existing saves
   if (state.phase === 'offseason') {
     state.tradeDeadlinePassed = false;
@@ -1545,7 +1557,7 @@ export function simulateMatch(
   const fameAvg = getTeamFame(home, players);
   const fameBoost = 0.86 + (fameAvg / 100) * 0.34;
   const localCount = players.filter(
-    (p) => p.teamId === home.id && p.rosterLevel === 1 && (p.hometownProvince ? p.hometownProvince === homeRegion.province : p.hometownRegionId === home.regionId),
+    (p) => p.teamId === home.id && p.rosterLevel === 1 && isSameProvince(p, home.regionId),
   ).length;
   const localBoost = 1 + Math.min(0.14, localCount * 0.02);
   const retiredBoost = 1 + Math.min(0.12, (home.retiredNumbers?.length ?? 0) * 0.015);
@@ -3079,7 +3091,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
   const fameAvg = getTeamFame(team, state.players);
   const fameBoost = 0.86 + (fameAvg / 100) * 0.34;
   const localCount = tp.filter(
-    (p) => p.rosterLevel === 1 && (p.hometownProvince ? p.hometownProvince === homeRegion.province : p.hometownRegionId === team.regionId),
+    (p) => p.rosterLevel === 1 && isSameProvince(p, team.regionId),
   ).length;
   const localBoost = 1 + Math.min(0.14, localCount * 0.02);
   const retiredBoost = 1 + Math.min(0.12, (team.retiredNumbers?.length ?? 0) * 0.015);
@@ -4646,13 +4658,18 @@ export function getRegionName(regionId?: string): string {
   return REGIONS.find((r) => r.id === regionId)?.shortName ?? '기타';
 }
 
+export function getRegionProvince(regionId?: string): string {
+  if (!regionId) return '';
+  return REGIONS.find((r) => r.id === regionId)?.province ?? '';
+}
+
 export function isSameProvince(p: Player, teamRegionId: string): boolean {
   if (p.isForeign) return false;
   const teamReg = REGIONS.find((r) => r.id === teamRegionId);
   if (!teamReg) return false;
-  if (p.hometownProvince) return p.hometownProvince === teamReg.province;
-  const pReg = REGIONS.find((r) => r.id === p.hometownRegionId);
-  return Boolean(pReg && pReg.province === teamReg.province);
+  const pReg = p.hometownRegionId ? REGIONS.find((r) => r.id === p.hometownRegionId) : undefined;
+  if (pReg) return pReg.province === teamReg.province;
+  return Boolean(p.hometownProvince && p.hometownProvince === teamReg.province);
 }
 
 export function formatPersonalityGrade(p: Player): { ethic: string; clutch: string; loyalty: string } {

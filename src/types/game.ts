@@ -16,7 +16,7 @@ export interface Strategy {
   bullpen: BullpenStyle;
 }
 
-export type Province = '수도권' | '강원' | '충청' | '영남' | '호남' | '제주';
+export type Province = '수도권' | '강원' | '충북' | '충남' | '전북' | '전남' | '경북' | '경남' | '제주';
 
 export interface RegionInfo {
   id: string;
@@ -149,7 +149,7 @@ export interface Player {
   aiBidSalary?: number;
   aiBidYears?: number;
   hometownRegionId?: string; // 국내 선수 출신 지역
-  hometownProvince?: Province; // 국내 선수 출신 도/권역
+  hometownProvince?: Province; // 국내 선수 출신 도
   teamTenureYears?: number; // 한 구단 연속 근속 연수 (7년+ 시 로열티 부여)
   retiringAfterSeason?: boolean; // 시즌 중 은퇴 수락 → 시즌 후 은퇴 예고
   retirementRefused?: boolean; // 은퇴 제안 거절 → 시즌 후 미계약 FA 방출

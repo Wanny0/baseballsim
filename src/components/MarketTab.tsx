@@ -14,6 +14,7 @@ import {
   displayScoutOverall,
   displayScoutPotential,
   evaluateTradePackage,
+  formatCash,
   getDraftSlotOwner,
   getPlayerTeamPreference,
   getRegionName,
@@ -1486,7 +1487,7 @@ export const MarketTab: React.FC<Props> = ({
                   {/* Cash sweetener presets */}
                   <div className="pt-1 border-t border-slate-800/80 space-y-1">
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-amber-300 font-semibold">현금 추가 (보유 {userTeam.finances.cash.toFixed(1)}억)</span>
+                      <span className="text-amber-300 font-semibold">현금 추가 (보유 {formatCash(userTeam.finances.cash, 1)})</span>
                       <span className="text-slate-400">{clampedCash > 0 ? `+${clampedCash}억 (가치 +${cashValBonus})` : '미포함'}</span>
                     </div>
                     <div className="grid grid-cols-5 gap-1">
@@ -1548,7 +1549,7 @@ export const MarketTab: React.FC<Props> = ({
                         .filter((t) => !t.isUser)
                         .map((t) => (
                           <option key={t.id} value={t.id}>
-                            {t.branding.fullName} (자금 {t.finances.cash.toFixed(0)}억)
+                            {t.branding.fullName} (자금 {formatCash(t.finances.cash, 0, true)})
                           </option>
                         ))}
                     </select>

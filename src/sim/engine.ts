@@ -59,7 +59,19 @@ import {
 export { calcPositionConversionAdjustment, getEffectiveDefense };
 
 export const LUXURY_TAX_RATE = 0.4;
-export const MAX_TEAM_CASH = 2000;
+export const MAX_TEAM_CASH = 100_000; // 10조 원 (단위: 억 원)
+
+export function formatCash(eok: number, decimals = 1, compact = false): string {
+  if (Math.abs(eok) < 10000) return `${eok.toFixed(decimals)}억`;
+  if (compact) return `${Number((eok / 10000).toFixed(2))}조`;
+  const sign = eok < 0 ? '-' : '';
+  const abs = Math.abs(eok);
+  const rounded = decimals === 0 ? Math.round(abs) : Math.round(abs * 10) / 10;
+  const jo = Math.floor(rounded / 10000);
+  const rem = Math.round((rounded - jo * 10000) * 10) / 10;
+  if (rem === 0) return `${sign}${jo}조`;
+  return `${sign}${jo}조 ${decimals === 0 ? Math.round(rem).toLocaleString() : rem.toFixed(decimals)}억`;
+}
 export const CORP_LEVEL_COSTS = [250, 320, 420] as const;
 export const CORP_ANNUAL_SUPPORT = [0, 45, 70, 100] as const;
 export const CORP_LEVEL_NAMES = ['미창단', 'Lv.1 자체 기업', 'Lv.2 대기업 그룹', 'Lv.3 글로벌 홀딩스'] as const;
@@ -5039,7 +5051,7 @@ export function respondCoachPoachOffer(state: GameState, offerId: string, retain
   }
 
   const fromTeam = state.teams.find((t) => t.id === offer.fromTeamId);
-  userTeam.finances.cash = Math.round((userTeam.finances.cash + offer.buyoutCompensation) * 10) / 10;
+  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + offer.buyoutCompensation, -30, MAX_TEAM_CASH) * 10) / 10;
   if (fromTeam) {
     fromTeam.coaches = sortCoachesByRole([...fromTeam.coaches.filter((c) => c.role !== coach.role), { ...coach, salary: offer.offerSalary }]);
   }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { SaveSlotId, SaveSlotSummary, SAVE_RETENTION_DAYS } from '../storage/db';
+import { formatCash } from '../sim/engine';
 import { useBackHandler } from '../utils/backNav';
 import { X, Save, RotateCcw, Trash2, Plus, FolderOpen, Clock, ShieldCheck } from 'lucide-react';
 
@@ -174,7 +175,7 @@ export const SaveSlotsModal: React.FC<Props> = ({
                             )}
                           </div>
                           <div className="flex items-center gap-2 text-[10px] text-slate-400 flex-wrap">
-                            <span>자금 {summary.cash}억</span>
+                            <span>자금 {formatCash(summary.cash, 1)}</span>
                             <span className="flex items-center gap-0.5">
                               <Clock className="w-3 h-3" /> {formatDateTime(summary.updatedAt)}
                             </span>

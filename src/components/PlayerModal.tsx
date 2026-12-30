@@ -5,6 +5,7 @@ import {
   SPECIAL_TRAINING_POS_COST,
   SPECIAL_TRAINING_STAT_COST,
   displayScoutPotential,
+  formatCash,
   formatIP,
   formatPersonalityGrade,
   getEffectiveDefense,
@@ -537,7 +538,7 @@ export const PlayerModal: React.FC<Props> = ({
                       <span className="font-bold text-emerald-300">
                         상승폭 +{trainProfile.minGain}~{trainProfile.maxGain} · 상한 {trainProfile.statCap}
                       </span>
-                      <span className="text-slate-400">보유 {cash.toFixed(1)}억</span>
+                      <span className="text-slate-400">보유 {formatCash(cash, 1)}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
@@ -684,7 +685,7 @@ export const PlayerModal: React.FC<Props> = ({
                       <span className="font-bold text-fuchsia-300">
                         +{mentalProfile.minGain}~{mentalProfile.maxGain} 상승 · 상한 {mentalProfile.maxCap} · 사기 +{mentalProfile.moraleGain}
                       </span>
-                      <span className="text-slate-400">보유 {cash.toFixed(1)}억</span>
+                      <span className="text-slate-400">보유 {formatCash(cash, 1)}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       {([

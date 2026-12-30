@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { COLOR_PRESETS, MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
 import { Province } from '../types/game';
 import { SaveSlotId, SaveSlotSummary } from '../storage/db';
+import { formatCash } from '../sim/engine';
 import { useBackHandler } from '../utils/backNav';
 import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
 import { MapPin, Trophy, CloudRain, Users, Sparkles, ArrowLeft, FolderOpen } from 'lucide-react';
@@ -129,7 +130,7 @@ export const KoreaMapFounding: React.FC<Props> = ({
                         [슬롯 {slotNum(slotId)}] {summary.clubName}
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        {summary.year}년 {summary.day}일차 · {summary.wins}승 {summary.losses}패 · 자금 {summary.cash}억
+                        {summary.year}년 {summary.day}일차 · {summary.wins}승 {summary.losses}패 · 자금 {formatCash(summary.cash, 1)}
                       </div>
                     </div>
                   </div>

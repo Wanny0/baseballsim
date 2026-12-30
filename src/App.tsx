@@ -32,6 +32,7 @@ import {
   dismissHofCandidate,
   ensureDraftPicks,
   extendPlayerContract,
+  formatCash,
   foundOwnCorporation,
   getDraftSlotOwner,
   getFanLoyaltyFloor,
@@ -397,7 +398,7 @@ export default function App() {
           <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 text-xs space-y-1">
             <div>운영 시즌: <b>{state.archives.length}시즌</b></div>
             <div>통산 우승: <b className="text-amber-300">{userTeam.championships}회</b></div>
-            <div>최종 자금: <b className="text-rose-400">{userTeam.finances.cash.toFixed(1)}억</b></div>
+            <div>최종 자금: <b className="text-rose-400">{formatCash(userTeam.finances.cash, 1)}</b></div>
           </div>
           <div className="space-y-2">
             {activeSummary?.hasAutoBackup && (
@@ -499,7 +500,7 @@ export default function App() {
                 : '오프'}
             </span>
             <div className="text-[11px] font-semibold text-emerald-300">
-              {state.year} · {userTeam.finances.cash.toFixed(0)}억
+              {state.year} · {formatCash(userTeam.finances.cash, 0, true)}
             </div>
             <button
               onClick={() => {

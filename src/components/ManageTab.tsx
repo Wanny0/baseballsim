@@ -22,6 +22,7 @@ import {
   TRAVEL_UPGRADE_COSTS,
   YOUTH_ACADEMY_COSTS,
   businessUpgradeCost,
+  formatCash,
   formatPersonalityGrade,
   getClubTransferEligibility,
   getEmergencyRehabCost,
@@ -502,7 +503,7 @@ export const ManageTab: React.FC<Props> = ({
                 }`}
               >
                 {userTeam.finances.cash < CORP_LEVEL_COSTS[0]
-                  ? `자금 부족 (${CORP_LEVEL_COSTS[0]}억 필요 · 보유 ${userTeam.finances.cash.toFixed(1)}억)`
+                  ? `자금 부족 (${CORP_LEVEL_COSTS[0]}억 필요 · 보유 ${formatCash(userTeam.finances.cash, 1)})`
                   : !corpName.trim()
                   ? '기업 명칭을 입력하세요'
                   : `기업 창단 & 직영 전환 (${CORP_LEVEL_COSTS[0]}억)`}
@@ -1080,7 +1081,7 @@ export const ManageTab: React.FC<Props> = ({
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-emerald-400">구단 수익 사업 확장 (초기 투자)</h3>
-              <span className="text-xs font-bold text-slate-300">보유 {userTeam.finances.cash.toFixed(1)}억</span>
+              <span className="text-xs font-bold text-slate-300">보유 {formatCash(userTeam.finances.cash, 1)}</span>
             </div>
             <p className="text-[11px] text-slate-400">
               홈 관중 수와 팬 충성도·유명도에 따라 매 경기 추가 매출이 발생합니다. (연간 유지비 +1.4억/Lv)
@@ -1177,7 +1178,7 @@ export const ManageTab: React.FC<Props> = ({
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
             <h3 className="text-xs font-bold text-slate-300">구장 · 훈련시설 업그레이드</h3>
-            <span className="text-xs font-bold text-emerald-400">보유 {userTeam.finances.cash.toFixed(1)}억</span>
+            <span className="text-xs font-bold text-emerald-400">보유 {formatCash(userTeam.finances.cash, 1)}</span>
           </div>
           <StadiumVisualCard team={userTeam} />
           {[
@@ -1750,7 +1751,7 @@ export const ManageTab: React.FC<Props> = ({
                   </tr>
                   <tr className="font-bold">
                     <td className="text-left py-1">예상 현금</td>
-                    {rows.map((r) => <td key={r.year} className={r.projectedCash <= -30 ? 'text-rose-400' : 'text-slate-100'}>{r.projectedCash.toFixed(1)}</td>)}
+                    {rows.map((r) => <td key={r.year} className={r.projectedCash <= -30 ? 'text-rose-400' : 'text-slate-100'}>{Math.abs(r.projectedCash) >= 10000 ? formatCash(r.projectedCash, 1, true) : r.projectedCash.toFixed(1)}</td>)}
                   </tr>
                 </tbody>
               </table>
@@ -1765,7 +1766,7 @@ export const ManageTab: React.FC<Props> = ({
             <div className="grid grid-cols-2 gap-2">
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
                 <div className="text-slate-400">보유 자금</div>
-                <div className="text-base font-bold text-emerald-400">{userTeam.finances.cash.toFixed(1)}억</div>
+                <div className="text-base font-bold text-emerald-400">{formatCash(userTeam.finances.cash, 1)}</div>
               </div>
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
                 <div className="text-slate-400">연봉 / 샐러리캡</div>

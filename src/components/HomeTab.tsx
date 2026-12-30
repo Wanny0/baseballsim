@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, GameLogSummary, GameState, Player, Team } from '../types/game';
-import { getOwnerMissionProgress, getStandings } from '../sim/engine';
+import { formatCash, getOwnerMissionProgress, getStandings } from '../sim/engine';
 import { Play, FastForward, Trophy, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
 import { PlayerModal } from './PlayerModal';
@@ -239,7 +239,7 @@ export const HomeTab: React.FC<Props> = ({
             <div className="text-[10px] text-slate-400 flex items-center justify-center gap-0.5">
               <Wallet className="w-3 h-3 text-emerald-400" /> 자금
             </div>
-            <div className="text-xs font-bold mt-0.5">{userTeam.finances.cash.toFixed(1)}억</div>
+            <div className="text-xs font-bold mt-0.5">{formatCash(userTeam.finances.cash, 1)}</div>
             <div className="text-[10px] text-slate-400">
               {userTeam.namingSponsor.isOwnCorp
                 ? `자체 기업 Lv.${userTeam.ownCorporation?.level ?? 1}`

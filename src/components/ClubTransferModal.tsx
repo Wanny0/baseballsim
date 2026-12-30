@@ -1,6 +1,6 @@
 import React from 'react';
 import { GameState, Team } from '../types/game';
-import { getStandings } from '../sim/engine';
+import { formatCash, getStandings } from '../sim/engine';
 import { TeamLogo } from './TeamVisuals';
 import { useBackHandler } from '../utils/backNav';
 import { X, ArrowRightLeft, Trophy, Briefcase } from 'lucide-react';
@@ -69,7 +69,7 @@ export const ClubTransferModal: React.FC<Props> = ({ state, userTeam, onTransfer
               <div className="min-w-0">
                 <div className="font-bold text-slate-100 truncate">현재 소속: {userTeam.branding.fullName}</div>
                 <div className="text-[10px] text-slate-400">
-                  통산 우승 <b className="text-amber-300">{userTeam.championships}회</b> · 운영 {userTeam.history.length}시즌 · 자금 {userTeam.finances.cash.toFixed(1)}억
+                  통산 우승 <b className="text-amber-300">{userTeam.championships}회</b> · 운영 {userTeam.history.length}시즌 · 자금 {formatCash(userTeam.finances.cash, 1)}
                 </div>
               </div>
             </div>
@@ -119,7 +119,7 @@ export const ClubTransferModal: React.FC<Props> = ({ state, userTeam, onTransfer
                     <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-2 flex-wrap">
                       <span>현재 <b className="text-slate-200">{rank}위</b> ({team.record.wins}승 {team.record.losses}패)</span>
                       <span>평균 OVR <b className="text-emerald-300">{avgOvr}</b></span>
-                      <span>자금 <b className="text-amber-300">{team.finances.cash.toFixed(0)}억</b></span>
+                      <span>자금 <b className="text-amber-300">{formatCash(team.finances.cash, 0, true)}</b></span>
                       {team.championships > 0 && (
                         <span className="inline-flex items-center gap-0.5 text-amber-300 font-bold">
                           <Trophy className="w-2.5 h-2.5" /> {team.championships}

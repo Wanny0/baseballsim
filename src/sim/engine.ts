@@ -6209,11 +6209,79 @@ export function applyMentalCare(
 // 6. Own Parent Corporation (자체 기업 창단 · 모기업 직영 운영)
 // ============================================================================
 
+export const RELOCATION_COST = 30;
+
+function applyRegionRelocation(
+  state: GameState,
+  t: Team,
+  newRegionId: string,
+  loyaltyDelta: number,
+): { changed: boolean; oldRegionName: string; newRegionName: string } {
+  const oldRegion = REGIONS.find((r) => r.id === t.regionId);
+  const newRegion = REGIONS.find((r) => r.id === newRegionId);
+  if (!newRegion || newRegion.id === t.regionId) {
+    return {
+      changed: false,
+      oldRegionName: oldRegion?.shortName ?? '',
+      newRegionName: newRegion?.shortName ?? oldRegion?.shortName ?? '',
+    };
+  }
+  t.regionId = newRegion.id;
+  t.stadiumBaseName = newRegion.defaultStadium;
+  if (t.namingSponsor.tier === 1 && !t.namingSponsor.isOwnCorp) {
+    t.namingSponsor.name = `${newRegion.shortName}시민`;
+  }
+  if (oldRegion && t.branding.shortName === oldRegion.shortName.slice(0, 2)) {
+    t.branding.shortName = newRegion.shortName.slice(0, 2);
+  }
+  t.branding.fullName = formatTeamFullName(
+    newRegion.shortName,
+    t.namingSponsor.name,
+    t.branding.baseName,
+    Boolean(t.namingSponsor.isOwnCorp),
+  );
+  if (loyaltyDelta !== 0) {
+    t.fanLoyalty = clamp(t.fanLoyalty + loyaltyDelta, getFanLoyaltyFloor(t), 100);
+  }
+  state.offers = generateSponsorOffers(t, newRegion, state.archives.length);
+  return {
+    changed: true,
+    oldRegionName: oldRegion?.shortName ?? '',
+    newRegionName: newRegion.shortName,
+  };
+}
+
+export function relocateUserTeam(
+  state: GameState,
+  newRegionId: string,
+  newBaseName?: string,
+): { ok: boolean; message: string } {
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+  const newRegion = REGIONS.find((r) => r.id === newRegionId);
+  if (!newRegion) return { ok: false, message: '유효하지 않은 연고지입니다.' };
+  if (newRegion.id === t.regionId) return { ok: false, message: '현재 연고지와 동일한 지역입니다.' };
+  if (t.finances.cash < RELOCATION_COST) {
+    return { ok: false, message: `연고지 이전 자금이 부족합니다. (${RELOCATION_COST}억 필요)` };
+  }
+
+  t.finances.cash = Math.round((t.finances.cash - RELOCATION_COST) * 10) / 10;
+  if (newBaseName && newBaseName.trim()) {
+    t.branding.baseName = newBaseName.trim().slice(0, 12);
+  }
+  const reloc = applyRegionRelocation(state, t, newRegionId, -6);
+  const msg = `[연고지 이전] ${reloc.oldRegionName} → ${reloc.newRegionName} 이전 완료! 구단명: ${t.branding.fullName} (-${RELOCATION_COST}억 · 시설 유지 · 팬심 -6)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
+  pushMediaArticle(state, state.day, 'business', msg, 'neutral');
+  return { ok: true, message: msg };
+}
+
 export function foundOwnCorporation(
   state: GameState,
   rawName: string,
   industry: string,
   specialty: CorpSpecialty,
+  newRegionId?: string,
 ): { ok: boolean; message: string } {
   const t = state.teams.find((x) => x.id === state.userTeamId);
   if (!t) return { ok: false, message: '구단을 찾을 수 없습니다.' };
@@ -6238,17 +6306,28 @@ export function foundOwnCorporation(
     foundedYear: state.year,
   };
   t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
-  const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
-  t.branding.fullName = formatTeamFullName(regShort, name, t.branding.baseName, true);
-  t.fanLoyalty = clamp(t.fanLoyalty + 6, getFanLoyaltyFloor(t), 100);
+  let relocNote = '';
+  if (newRegionId && newRegionId !== t.regionId) {
+    const reloc = applyRegionRelocation(state, t, newRegionId, 0);
+    if (reloc.changed) {
+      relocNote = ` · 연고지 이전 ${reloc.oldRegionName}→${reloc.newRegionName}`;
+      t.fanLoyalty = clamp(t.fanLoyalty + 4, getFanLoyaltyFloor(t), 100);
+    } else {
+      t.fanLoyalty = clamp(t.fanLoyalty + 6, getFanLoyaltyFloor(t), 100);
+    }
+  } else {
+    const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
+    t.branding.fullName = formatTeamFullName(regShort, name, t.branding.baseName, true);
+    t.fanLoyalty = clamp(t.fanLoyalty + 6, getFanLoyaltyFloor(t), 100);
+  }
   const titles = new Set(t.clubTitles ?? []);
   titles.add('자체 모기업 구단');
   t.clubTitles = [...titles];
 
   const specKor = specialty === 'ad_boost' ? '광고 수입 증대' : specialty === 'cost_cut' ? '비용·세금 절감' : '균형 경영';
-  const msg = `[기업 창단!] ${name}(${t.ownCorporation.industry} · ${specKor}) 창단 및 구단 직영 전환! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[1]}억)`;
+  const msg = `[기업 창단!] ${name}(${t.ownCorporation.industry} · ${specKor}) 창단 및 구단 직영 전환! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[1]}억${relocNote})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
-  pushMediaArticle(state, state.day, 'business', `[역사적 발표] ${t.branding.fullName}, 자체 모기업 '${name}' 출범 선언!`, 'pos');
+  pushMediaArticle(state, state.day, 'business', `[역사적 발표] ${t.branding.fullName}, 자체 모기업 '${name}' 출범 선언!${relocNote}`, 'pos');
   return { ok: true, message: msg };
 }
 
@@ -6284,19 +6363,21 @@ export function upgradeOwnCorporation(state: GameState): { ok: boolean; message:
 
 export function updateOwnCorporation(
   state: GameState,
-  patch: { name?: string; industry?: string; specialty?: CorpSpecialty },
+  patch: { name?: string; industry?: string; specialty?: CorpSpecialty; regionId?: string },
 ): { ok: boolean; message: string } {
   const t = state.teams.find((x) => x.id === state.userTeamId);
   if (!t || !t.ownCorporation) return { ok: false, message: '창단된 자체 기업이 없습니다.' };
-  if (t.finances.cash < CORP_RENAME_COST) {
-    return { ok: false, message: `변경 자금이 부족합니다. (${CORP_RENAME_COST}억 필요)` };
+  const relocating = Boolean(patch.regionId && patch.regionId !== t.regionId);
+  const totalCost = CORP_RENAME_COST + (relocating ? RELOCATION_COST : 0);
+  if (t.finances.cash < totalCost) {
+    return { ok: false, message: `변경 자금이 부족합니다. (${totalCost}억 필요)` };
   }
 
   const nextName =
     patch.name !== undefined ? patch.name.replace(/\(주\)|주식회사/g, '').trim().slice(0, 10) : t.ownCorporation.name;
   if (!nextName) return { ok: false, message: '기업 명칭은 비워둘 수 없습니다.' };
 
-  t.finances.cash = Math.round((t.finances.cash - CORP_RENAME_COST) * 10) / 10;
+  t.finances.cash = Math.round((t.finances.cash - totalCost) * 10) / 10;
   t.ownCorporation = {
     ...t.ownCorporation,
     name: nextName,
@@ -6305,6 +6386,14 @@ export function updateOwnCorporation(
   };
   if (t.namingSponsor.isOwnCorp) {
     t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
+  }
+  let relocNote = '';
+  if (relocating && patch.regionId) {
+    const reloc = applyRegionRelocation(state, t, patch.regionId, -5);
+    if (reloc.changed) {
+      relocNote = ` · 연고지 ${reloc.oldRegionName}→${reloc.newRegionName}`;
+    }
+  } else if (t.namingSponsor.isOwnCorp) {
     const regShort = REGIONS.find((r) => r.id === t.regionId)?.shortName ?? '';
     t.branding.fullName = formatTeamFullName(regShort, nextName, t.branding.baseName, true);
   }
@@ -6315,8 +6404,11 @@ export function updateOwnCorporation(
       : t.ownCorporation.specialty === 'cost_cut'
       ? '비용·세금 절감'
       : '균형 경영';
-  const msg = `[기업 개편] ${t.ownCorporation.name} (${t.ownCorporation.industry} · ${specKor}) 변경 완료 (-${CORP_RENAME_COST}억)`;
+  const msg = `[기업 개편] ${t.ownCorporation.name} (${t.ownCorporation.industry} · ${specKor}${relocNote}) 변경 완료 (-${totalCost}억)`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
+  if (relocNote) {
+    pushMediaArticle(state, state.day, 'business', `[연고지 이전] ${t.branding.fullName}${relocNote} 이전 확정!`, 'neutral');
+  }
   return { ok: true, message: msg };
 }
 

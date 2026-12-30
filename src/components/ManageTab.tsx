@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BatterPosition, CorpSpecialty, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
 import {
   CORP_ANNUAL_SUPPORT,
@@ -13,6 +13,7 @@ import {
   MAX_STATUES,
   MENTAL_CARE_COSTS,
   MUSEUM_COSTS,
+  RELOCATION_COST,
   SPECIAL_TRAINING_POS_COST,
   SPECIAL_TRAINING_STAT_COST,
   SPORTS_SCIENCE_COSTS,
@@ -45,10 +46,11 @@ interface Props {
   onAcceptNamingSponsor: (sponsor: NamingSponsor) => void;
   onAcceptStadiumDeal: (deal: StadiumNamingDeal) => void;
   onAcceptSubSponsor: (deal: SubSponsorDeal) => void;
-  onFoundOwnCorp: (name: string, industry: string, specialty: CorpSpecialty) => void;
+  onFoundOwnCorp: (name: string, industry: string, specialty: CorpSpecialty, regionId?: string) => void;
   onUpgradeOwnCorp: () => void;
-  onUpdateOwnCorp: (patch: { name?: string; industry?: string; specialty?: CorpSpecialty }) => void;
+  onUpdateOwnCorp: (patch: { name?: string; industry?: string; specialty?: CorpSpecialty; regionId?: string }) => void;
   onActivateOwnCorp: () => void;
+  onRelocateTeam: (regionId: string, newBaseName?: string) => void;
   onUpgradeFacility: (
     kind:
       | 'stadium'
@@ -113,6 +115,7 @@ export const ManageTab: React.FC<Props> = ({
   onUpgradeOwnCorp,
   onUpdateOwnCorp,
   onActivateOwnCorp,
+  onRelocateTeam,
   onUpgradeFacility,
   onChangeParkFactor,
   onRunSpringCamp,
@@ -139,7 +142,13 @@ export const ManageTab: React.FC<Props> = ({
   const [corpName, setCorpName] = useState<string>(userTeam.ownCorporation?.name ?? '');
   const [corpIndustry, setCorpIndustry] = useState<string>(userTeam.ownCorporation?.industry ?? CORP_INDUSTRIES[0]);
   const [corpSpecialty, setCorpSpecialty] = useState<CorpSpecialty>(userTeam.ownCorporation?.specialty ?? 'balanced');
+  const [corpRegionId, setCorpRegionId] = useState<string>(userTeam.regionId);
+  const [relocateRegionId, setRelocateRegionId] = useState<string>(userTeam.regionId);
   const [editingCorp, setEditingCorp] = useState<boolean>(false);
+  useEffect(() => {
+    setCorpRegionId(userTeam.regionId);
+    setRelocateRegionId(userTeam.regionId);
+  }, [userTeam.regionId]);
   const fileRef = useRef<HTMLInputElement>(null);
   const userPlayers = state.players
     .filter((p) => p.teamId === userTeam.id)
@@ -155,7 +164,12 @@ export const ManageTab: React.FC<Props> = ({
   const trainProfile = getSpecialTrainingProfile(userTeam);
   const mentalProfile = getMentalCareProfile(userTeam);
   const corpMod = getOwnCorpModifiers(userTeam);
-  const regShort = REGIONS.find((r) => r.id === userTeam.regionId)?.shortName ?? '';
+  const curRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
+  const occupiedRegionIds = new Set(state.teams.filter((t) => !t.isUser).map((t) => t.regionId));
+  const formatRegionOption = (r: (typeof REGIONS)[number]) =>
+    `${r.name} (${r.province} · 시장 ${r.market === 'large' ? '대' : r.market === 'medium' ? '중' : '소'} ${r.marketScore})${
+      r.id === userTeam.regionId ? ' [현재]' : occupiedRegionIds.has(r.id) ? ' [타구단 연고]' : ''
+    }`;
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -271,14 +285,19 @@ export const ManageTab: React.FC<Props> = ({
                         setCorpName(userTeam.ownCorporation?.name ?? '');
                         setCorpIndustry(userTeam.ownCorporation?.industry ?? CORP_INDUSTRIES[0]);
                         setCorpSpecialty(userTeam.ownCorporation?.specialty ?? 'balanced');
+                        setCorpRegionId(userTeam.regionId);
                         setEditingCorp((v) => !v);
                       }}
                       className="py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-200 border border-slate-700"
                     >
-                      {editingCorp ? '편집 닫기' : `명칭·특화 변경 (${CORP_RENAME_COST}억)`}
+                      {editingCorp ? '편집 닫기' : `명칭·연고지 변경 (${CORP_RENAME_COST}억~)`}
                     </button>
                   </div>
-                  {editingCorp && (
+                  {editingCorp && (() => {
+                    const regionChanged = corpRegionId !== userTeam.regionId;
+                    const selReg = REGIONS.find((r) => r.id === corpRegionId) ?? curRegion;
+                    const editCost = CORP_RENAME_COST + (regionChanged ? RELOCATION_COST : 0);
+                    return (
                     <div className="pt-2 border-t border-slate-800 space-y-2">
                       <input
                         value={corpName}
@@ -287,6 +306,26 @@ export const ManageTab: React.FC<Props> = ({
                         placeholder="기업 명칭 (예: 오로라, 넥스트원)"
                         className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs"
                       />
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-400">
+                          연고지 선택 {regionChanged && <span className="text-amber-300 font-bold">(이전비 +{RELOCATION_COST}억 · 팬심 -5)</span>}
+                        </div>
+                        <select
+                          value={corpRegionId}
+                          onChange={(e) => setCorpRegionId(e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px]"
+                        >
+                          {REGIONS.map((r) => (
+                            <option key={r.id} value={r.id}>{formatRegionOption(r)}</option>
+                          ))}
+                        </select>
+                        {corpName.trim() && (
+                          <div className="text-[10px] text-amber-200">
+                            변경 후 구단명: <b>{formatTeamFullName(selReg.shortName, corpName, userTeam.branding.baseName, true)}</b>
+                            {regionChanged ? ` · 구장: ${selReg.defaultStadium}` : ''}
+                          </div>
+                        )}
+                      </div>
                       <div className="flex flex-wrap gap-1">
                         {CORP_INDUSTRIES.map((ind) => (
                           <button
@@ -326,21 +365,23 @@ export const ManageTab: React.FC<Props> = ({
                       </div>
                       <button
                         type="button"
-                        disabled={!corpName.trim() || userTeam.finances.cash < CORP_RENAME_COST}
+                        disabled={!corpName.trim() || userTeam.finances.cash < editCost}
                         onClick={() => {
-                          onUpdateOwnCorp({ name: corpName, industry: corpIndustry, specialty: corpSpecialty });
+                          if (regionChanged && !window.confirm(`연고지를 ${curRegion.shortName} → ${selReg.shortName}(으)로 이전하며 기업 정보를 변경할까요?\n총 비용: ${editCost}억 (시설 유지 · 팬심 -5)`)) return;
+                          onUpdateOwnCorp({ name: corpName, industry: corpIndustry, specialty: corpSpecialty, regionId: corpRegionId });
                           setEditingCorp(false);
                         }}
                         className={`w-full py-1.5 rounded-lg text-[11px] font-bold ${
-                          corpName.trim() && userTeam.finances.cash >= CORP_RENAME_COST
+                          corpName.trim() && userTeam.finances.cash >= editCost
                             ? 'bg-emerald-400 text-slate-950'
                             : 'bg-slate-800 text-slate-500'
                         }`}
                       >
-                        변경 적용 (-{CORP_RENAME_COST}억)
+                        변경 적용 (-{editCost}억)
                       </button>
                     </div>
-                  )}
+                    );
+                  })()}
                 </>
               )}
               {userTeam.namingSponsor.bonusAmount > 0 &&
@@ -365,7 +406,10 @@ export const ManageTab: React.FC<Props> = ({
           </section>
 
           {/* Found Own Corporation / Return to Own Corp Banner */}
-          {!userTeam.ownCorporation ? (
+          {!userTeam.ownCorporation ? (() => {
+            const selReg = REGIONS.find((r) => r.id === corpRegionId) ?? curRegion;
+            const willRelocate = selReg.id !== userTeam.regionId;
+            return (
             <section className="bg-gradient-to-br from-amber-500/15 via-slate-900 to-indigo-500/15 border border-amber-400/45 rounded-2xl p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-amber-300">자체 기업 창단 (스폰서 대체 · 직영 운영)</h3>
@@ -383,9 +427,26 @@ export const ManageTab: React.FC<Props> = ({
                 placeholder="기업 명칭 입력 (예: 오로라, 타이탄, 에이펙스)"
                 className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs"
               />
+              <div className="space-y-1">
+                <label className="text-[10px] text-slate-400">
+                  연고지 선택 <span className="text-emerald-300">(창단 시 무료 이전 포함)</span>
+                </label>
+                <select
+                  value={corpRegionId}
+                  onChange={(e) => setCorpRegionId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2 text-[11px]"
+                >
+                  {REGIONS.map((r) => (
+                    <option key={r.id} value={r.id}>{formatRegionOption(r)}</option>
+                  ))}
+                </select>
+              </div>
               {corpName.trim() && (
                 <div className="text-[10px] text-amber-200 bg-slate-950/70 rounded-lg px-2.5 py-1 border border-slate-800">
-                  구단명 미리보기: <b>{formatTeamFullName(regShort, corpName, userTeam.branding.baseName, true)}</b>
+                  구단명 미리보기: <b>{formatTeamFullName(selReg.shortName, corpName, userTeam.branding.baseName, true)}</b>
+                  {willRelocate && (
+                    <span className="text-emerald-300"> · {curRegion.shortName}→{selReg.shortName} 이전 ({selReg.defaultStadium})</span>
+                  )}
                 </div>
               )}
               <div className="flex flex-wrap gap-1">
@@ -429,8 +490,9 @@ export const ManageTab: React.FC<Props> = ({
                 type="button"
                 disabled={!corpName.trim() || userTeam.finances.cash < CORP_LEVEL_COSTS[0]}
                 onClick={() => {
-                  if (window.confirm(`'${corpName.trim()}' 기업을 ${CORP_LEVEL_COSTS[0]}억에 창단하고 구단을 직영 체제로 전환할까요?`)) {
-                    onFoundOwnCorp(corpName.trim(), corpIndustry, corpSpecialty);
+                  const relocLine = willRelocate ? `\n연고지 이전: ${curRegion.shortName} → ${selReg.shortName} (무료 포함)` : '';
+                  if (window.confirm(`'${corpName.trim()}' 기업을 ${CORP_LEVEL_COSTS[0]}억에 창단하고 구단을 직영 체제로 전환할까요?${relocLine}`)) {
+                    onFoundOwnCorp(corpName.trim(), corpIndustry, corpSpecialty, corpRegionId);
                   }
                 }}
                 className={`w-full py-2.5 rounded-xl text-xs font-bold ${
@@ -446,7 +508,8 @@ export const ManageTab: React.FC<Props> = ({
                   : `기업 창단 & 직영 전환 (${CORP_LEVEL_COSTS[0]}억)`}
               </button>
             </section>
-          ) : !userTeam.namingSponsor.isOwnCorp ? (
+            );
+          })() : !userTeam.namingSponsor.isOwnCorp ? (
             <section className="bg-amber-500/10 border border-amber-400/35 rounded-2xl p-3 flex items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-amber-200">
@@ -1529,6 +1592,85 @@ export const ManageTab: React.FC<Props> = ({
               ))}
             </div>
           </div>
+          {(() => {
+            const selReg = REGIONS.find((r) => r.id === relocateRegionId) ?? curRegion;
+            const changed = selReg.id !== userTeam.regionId;
+            const canAfford = userTeam.finances.cash >= RELOCATION_COST;
+            const nextFullName = formatTeamFullName(
+              selReg.shortName,
+              userTeam.namingSponsor.name,
+              userTeam.branding.baseName,
+              Boolean(userTeam.namingSponsor.isOwnCorp),
+            );
+            return (
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-cyan-300">연고지 이전 (지역 변경)</div>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-200 border border-cyan-500/30 font-bold">
+                    비용 {RELOCATION_COST}억
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  현재 연고지: <span className="text-slate-200 font-semibold">{curRegion.name}</span> ({curRegion.province} · 시장 {curRegion.marketScore}) · 홈구장 <span className="text-slate-200">{userTeam.stadiumBaseName}</span>
+                </div>
+                <select
+                  value={relocateRegionId}
+                  onChange={(e) => setRelocateRegionId(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100"
+                >
+                  {REGIONS.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {formatRegionOption(r)}
+                    </option>
+                  ))}
+                </select>
+                {changed && (
+                  <div className="bg-cyan-950/30 border border-cyan-500/25 rounded-lg p-2.5 space-y-1 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400">변경 구단명</span>
+                      <span className="font-bold text-cyan-200 truncate">{nextFullName}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400">시장 규모</span>
+                      <span className="font-semibold text-slate-200">
+                        {curRegion.marketScore} → {selReg.marketScore}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-400">새 홈구장명</span>
+                      <span className="text-slate-200 truncate">{selReg.defaultStadium}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 pt-0.5">
+                      기존 시설·돔·박물관·랜드마크 유지 · 일시 팬심 -6 · 스폰서 제안 갱신
+                    </div>
+                  </div>
+                )}
+                <button
+                  disabled={!changed || !canAfford}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `${curRegion.name}에서 ${selReg.name}(으)로 연고지를 이전하시겠습니까?\n비용: ${RELOCATION_COST}억\n새 구단명: ${nextFullName}\n(시설·돔·박물관·랜드마크는 유지되며 팬심이 6 하락합니다.)`,
+                      )
+                    ) {
+                      onRelocateTeam(selReg.id);
+                    }
+                  }}
+                  className={`w-full py-2 rounded-xl text-xs font-bold transition ${
+                    changed && canAfford
+                      ? 'bg-cyan-500 text-slate-950 active:scale-[0.98]'
+                      : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                  }`}
+                >
+                  {!changed
+                    ? '이전할 지역을 선택하세요'
+                    : canAfford
+                    ? `연고지 이전 실행 (${RELOCATION_COST}억)`
+                    : `자금 부족 (${RELOCATION_COST}억 필요)`}
+                </button>
+              </div>
+            );
+          })()}
           <div className="space-y-1.5">
             <label className="text-xs text-slate-400">팀 컬러 & 유니폼 스타일</label>
             <div className="grid grid-cols-4 gap-2">

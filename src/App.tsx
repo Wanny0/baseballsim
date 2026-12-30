@@ -40,6 +40,7 @@ import {
   proposeRetirement,
   pushMediaArticle,
   refreshCoachMarket,
+  relocateUserTeam,
   resolveFaCompOffer,
   respondCoachPoachOffer,
   respondPlayerDemand,
@@ -681,9 +682,9 @@ export default function App() {
                 playSound('deal');
                 commit(next, `모기업 계약 완료: ${t.branding.fullName}${penaltyMsg}`);
               }}
-              onFoundOwnCorp={(name, industry, specialty) => {
+              onFoundOwnCorp={(name, industry, specialty, regionId) => {
                 const next = structuredClone(state);
-                const res = foundOwnCorporation(next, name, industry, specialty);
+                const res = foundOwnCorporation(next, name, industry, specialty, regionId);
                 playSound(res.ok ? 'champion' : 'alert');
                 commit(next, res.message);
               }}
@@ -702,6 +703,12 @@ export default function App() {
               onActivateOwnCorp={() => {
                 const next = structuredClone(state);
                 const res = activateOwnCorporationSponsor(next);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onRelocateTeam={(regionId, newBaseName) => {
+                const next = structuredClone(state);
+                const res = relocateUserTeam(next, regionId, newBaseName);
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}

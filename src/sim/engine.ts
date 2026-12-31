@@ -31,13 +31,23 @@ import {
   RetiredCoachOffer,
   RetiredNumberEntry,
   SeasonArchive,
+  SeasonQuest,
+  SeasonQuestType,
   SponsorGoalType,
   Strategy,
   Team,
+  UnlockId,
   VipOverseasAuction,
 } from '../types/game';
 import { REGIONS, formatTeamFullName } from '../data/world';
 import { HOMETOWN_MAP } from '../data/hometowns';
+import {
+  addAchievementPoints,
+  grantUnlock,
+  loadMetaProgress,
+  recordHallOfFameClub,
+  spendAchievementPoints,
+} from '../utils/unlocks';
 import {
   autoSetLineupAndRotation,
   calcOverall,
@@ -473,6 +483,15 @@ export function sanitizeGameState(state: GameState): GameState {
     if (!userTeam.ownerMission) {
       userTeam.ownerMission = generateOwnerMission(state, userTeam);
     }
+  }
+
+  if (!state.seasonQuests || state.seasonQuests.length === 0 || state.seasonQuests[0]?.year !== state.year) {
+    state.seasonQuests = generateSeasonQuests(state);
+  }
+  const metaUnlocks = loadMetaProgress().unlockedIds;
+  if (metaUnlocks.length > 0) {
+    const merged = new Set<UnlockId>([...(state.unlockedPerks ?? []), ...metaUnlocks]);
+    state.unlockedPerks = [...merged];
   }
 
   ensureDraftPicks(state);
@@ -2129,8 +2148,12 @@ export function simulateDays(state: GameState, numDays: number): GameState {
       simulateAiToAiTrade(state, d);
     }
     // Media feed streak headline check every 5 days
+    const utStreak = state.teams.find((t) => t.id === state.userTeamId);
+    if (utStreak && utStreak.record.streak > (state.maxWinStreakThisYear ?? 0)) {
+      state.maxWinStreakThisYear = utStreak.record.streak;
+    }
     if (d % 5 === 0) {
-      const ut = state.teams.find((t) => t.id === state.userTeamId);
+      const ut = utStreak;
       if (ut && ut.record.streak >= 4) {
         pushMediaArticle(state, d, 'streak', `[연승 행진] ${ut.branding.fullName}, ${ut.record.streak}연승 질주! 팬심 들썩`, 'pos');
       } else if (ut && ut.record.streak <= -4) {
@@ -2243,8 +2266,12 @@ export function playUserLiveDay(
   if (!state.tradeDeadlinePassed && d % 12 === 0) {
     simulateAiToAiTrade(state, d);
   }
+  const utLiveStreak = state.teams.find((t) => t.id === state.userTeamId);
+  if (utLiveStreak && utLiveStreak.record.streak > (state.maxWinStreakThisYear ?? 0)) {
+    state.maxWinStreakThisYear = utLiveStreak.record.streak;
+  }
   if (d % 5 === 0) {
-    const ut = state.teams.find((t) => t.id === state.userTeamId);
+    const ut = utLiveStreak;
     if (ut && ut.record.streak >= 4) {
       pushMediaArticle(state, d, 'streak', `[연승 행진] ${ut.branding.fullName}, ${ut.record.streak}연승 질주! 팬심 들썩`, 'pos');
     } else if (ut && ut.record.streak <= -4) {
@@ -2418,6 +2445,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   const runnerUp = state.teams.find((t) => t.id === runnerUpId)!;
   champion.championships += 1;
   champion.fanLoyalty = clamp(champion.fanLoyalty + 8, 10, 100);
+  if (champion.isUser && (state.options?.difficulty === 'veteran' || state.options?.difficulty === 'legend')) {
+    state.hardcoreTitles = (state.hardcoreTitles ?? 0) + 1;
+  }
 
   // Compute league averages
   let totAB = 0, totH = 0, totHR = 0, totOuts = 0, totER = 0;
@@ -2572,6 +2602,50 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           });
         }
         t.ownerMission = null;
+      }
+
+      // Auto-claim completed season quests so earned AP/rewards aren't lost at rollover
+      for (const q of state.seasonQuests ?? []) {
+        if (!q.claimed && q.year === state.year) {
+          const qp = getSeasonQuestProgress(state, q);
+          if (qp.completed) {
+            claimSeasonQuest(state, q.id);
+          }
+        }
+      }
+
+      // Track consecutive profitable/healthy seasons
+      const seasonIncome =
+        t.finances.ticketIncome +
+        t.finances.tvIncome +
+        t.finances.sponsorIncome +
+        t.finances.goodsIncome +
+        (t.finances.businessIncome ?? 0) +
+        t.finances.postseasonIncome;
+      const seasonExpense =
+        t.finances.payrollExpense +
+        t.finances.coachExpense +
+        t.finances.upkeepExpense +
+        t.finances.luxuryTaxExpense +
+        (t.finances.deadCapExpense ?? 0);
+      const seasonCashDelta = seasonIncome - seasonExpense;
+      if (seasonCashDelta >= 0 || t.finances.cash >= 50) {
+        state.profitStreak = (state.profitStreak ?? 0) + 1;
+      } else {
+        state.profitStreak = 0;
+      }
+
+      // Record cross-save Hall of Fame club entry
+      if (typeof window !== 'undefined') {
+        recordHallOfFameClub({
+          clubName: t.branding.fullName,
+          emblem: t.branding.emblem,
+          primaryColor: t.branding.primaryColor,
+          secondaryColor: t.branding.secondaryColor,
+          wins: t.record.wins,
+          wonTitle: champion.id === t.id,
+          year: state.year,
+        });
       }
 
       // Set next season's board goal dynamically (champion goal ~once every 8-10 seasons)
@@ -3239,7 +3313,12 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.foreignPool = generateForeignPool();
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
   const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
-  state.draftPool = generateDraftPool(state.year + 1, userRegion.province, getYouthAcademyLevel(userTeam.facilities));
+  state.draftPool = generateDraftPool(
+    state.year + 1,
+    userRegion.province,
+    getYouthAcademyLevel(userTeam.facilities),
+    hasUnlock(state, 'legend_draft_pool'),
+  );
   state.draftRound = 1;
   state.draftPicksMade = 0;
   state.draftOrder = undefined;
@@ -3248,7 +3327,12 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.vipOverseasAuction = generateVipOverseasAuction(state);
 
   // Prepare offers for user team
-  state.offers = generateSponsorOffers(userTeam, userRegion, state.archives.length);
+  state.offers = generateSponsorOffers(
+    userTeam,
+    userRegion,
+    state.archives.length,
+    hasUnlock(state, 'legend_sponsor_slot'),
+  );
 
   for (const t of state.teams) {
     t.springCampTier = undefined;
@@ -4038,6 +4122,8 @@ export function startNextSeason(state: GameState): GameState {
   if (openingUserTeam) {
     openingUserTeam.ownerMission = generateOwnerMission(state, openingUserTeam);
   }
+  state.maxWinStreakThisYear = 0;
+  state.seasonQuests = generateSeasonQuests(state);
 
   // Youth Academy annual local prospect graduates (Lv.1: 1-2명, Lv.2: 3명, Lv.3: 5명)
   const academyPositions: Position[] = ['SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
@@ -4334,8 +4420,11 @@ export function getClubTransferEligibility(state: GameState): {
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   const championships = userTeam?.championships ?? 0;
   const seasonsManaged = userTeam?.history?.length ?? 0;
-  const eligible = championships >= 1 || seasonsManaged >= 5;
-  const reason = eligible
+  const freeUnlock = hasUnlock(state, 'free_club_transfer');
+  const eligible = freeUnlock || championships >= 1 || seasonsManaged >= 5;
+  const reason = freeUnlock
+    ? `명문 구단 즉시 부임권 해금 — 조건 없이 언제든 타구단 이적 가능`
+    : eligible
     ? `우승 ${championships}회 · ${seasonsManaged}시즌 운영 — 타구단 이적 가능`
     : `한국시리즈 1회 이상 우승 또는 5시즌 이상 운영 시 해금 (현재 우승 ${championships}회 · ${seasonsManaged}시즌)`;
   return { eligible, championships, seasonsManaged, reason };
@@ -6311,8 +6400,271 @@ export function getAllTimeRecords(state: GameState): LeagueAllTimeRecords {
 }
 
 // ============================================================================
-// 6. Achievement Statuses, Rewards & Club Titles
+// 6. Meta Unlocks, Season Quests, Achievement Statuses & Rewards
 // ============================================================================
+
+export function hasUnlock(state: GameState | undefined, id: UnlockId): boolean {
+  if (state?.unlockedPerks?.includes(id)) return true;
+  return loadMetaProgress().unlockedIds.includes(id);
+}
+
+export function getIntlScoutCost(state?: GameState): number {
+  return hasUnlock(state, 'global_scout_network') ? 30 : INTL_AMATEUR_SCOUT_COST;
+}
+
+export function getEffectiveScoutRating(team: Team | undefined, state?: GameState): number {
+  const base = team?.coaches.find((c) => c.role === 'scout')?.rating ?? 55;
+  const bonus = hasUnlock(state, 'scout_accuracy_boost') ? 15 : 0;
+  return clamp(base + bonus, 20, 99);
+}
+
+const SEASON_QUEST_DEFS: Record<
+  SeasonQuestType,
+  {
+    group: 'offense' | 'pitching' | 'club';
+    title: string;
+    description: string;
+    target: number;
+    rewardAp: number;
+    rewardCash: number;
+    rewardLoyalty: number;
+  }
+> = {
+  homeRunKing: {
+    group: 'offense',
+    title: '거포 탄생 (단일 28홈런)',
+    description: '소속 타자 중 시즌 28홈런 이상을 기록한 선수를 배출하세요.',
+    target: 28,
+    rewardAp: 45,
+    rewardCash: 10,
+    rewardLoyalty: 3,
+  },
+  youthBreakout: {
+    group: 'offense',
+    title: '영건 폭발 (23세 이하 주전 활약)',
+    description: '23세 이하 소속 선수가 시즌 75안타 또는 6승을 달성하세요.',
+    target: 75,
+    rewardAp: 50,
+    rewardCash: 10,
+    rewardLoyalty: 4,
+  },
+  teamEraSub39: {
+    group: 'pitching',
+    title: '철벽 마운드 (팀 ERA 3.90 이하)',
+    description: '정규 50경기 이상 소화 시 팀 평균자책점 3.90 이하를 기록하세요.',
+    target: 3.9,
+    rewardAp: 50,
+    rewardCash: 12,
+    rewardLoyalty: 3,
+  },
+  bullpenLockdown: {
+    group: 'pitching',
+    title: '뒷문 봉쇄 (팀 28세이브)',
+    description: '소속 투수진이 시즌 합산 28세이브 이상을 달성하세요.',
+    target: 28,
+    rewardAp: 45,
+    rewardCash: 10,
+    rewardLoyalty: 3,
+  },
+  localPride: {
+    group: 'club',
+    title: '연고지 프라이드 (도내 5명 기용)',
+    description: '30경기 이상 소화 시 같은 도 출신 선수 5명 이상을 1군에 두세요.',
+    target: 5,
+    rewardAp: 40,
+    rewardCash: 8,
+    rewardLoyalty: 5,
+  },
+  winStreak5: {
+    group: 'club',
+    title: '파죽지세 (5연승 달성)',
+    description: '시즌 중 한 번 이상 5연승 이상을 기록하세요.',
+    target: 5,
+    rewardAp: 40,
+    rewardCash: 8,
+    rewardLoyalty: 4,
+  },
+  attendanceBoom: {
+    group: 'club',
+    title: '흥행 대박 (평균 관중 18,000명)',
+    description: '40경기 이상 소화 시 평균 관중 18,000명 이상을 달성하세요.',
+    target: 18000,
+    rewardAp: 45,
+    rewardCash: 12,
+    rewardLoyalty: 4,
+  },
+  farmGraduate: {
+    group: 'club',
+    title: '육성 성과 (저연차 60경기 출장)',
+    description: '입단 2년차 이하 국내 선수가 1군에서 60경기 이상 출장하세요.',
+    target: 60,
+    rewardAp: 45,
+    rewardCash: 10,
+    rewardLoyalty: 3,
+  },
+};
+
+export function generateSeasonQuests(state: GameState): SeasonQuest[] {
+  const byGroup = {
+    offense: (['homeRunKing', 'youthBreakout'] as SeasonQuestType[]),
+    pitching: (['teamEraSub39', 'bullpenLockdown'] as SeasonQuestType[]),
+    club: (['localPride', 'winStreak5', 'attendanceBoom', 'farmGraduate'] as SeasonQuestType[]),
+  };
+  const pickTypes: SeasonQuestType[] = [
+    byGroup.offense[randInt(0, byGroup.offense.length - 1)],
+    byGroup.pitching[randInt(0, byGroup.pitching.length - 1)],
+    byGroup.club[randInt(0, byGroup.club.length - 1)],
+  ];
+  return pickTypes.map((type) => {
+    const def = SEASON_QUEST_DEFS[type];
+    return {
+      id: `q-${state.year}-${type}`,
+      year: state.year,
+      type,
+      title: def.title,
+      description: def.description,
+      target: def.target,
+      rewardAp: def.rewardAp,
+      rewardCash: def.rewardCash,
+      rewardLoyalty: def.rewardLoyalty,
+      claimed: false,
+    };
+  });
+}
+
+export function getSeasonQuestProgress(
+  state: GameState,
+  quest: SeasonQuest,
+): { current: number; target: number; currentText: string; targetText: string; ratio: number; completed: boolean } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const target = quest.target;
+  if (!userTeam) {
+    return { current: 0, target, currentText: '0', targetText: String(target), ratio: 0, completed: false };
+  }
+  const mine = state.players.filter((p) => p.teamId === userTeam.id);
+  const gamesPlayed = userTeam.record.wins + userTeam.record.losses + userTeam.record.draws;
+
+  switch (quest.type) {
+    case 'homeRunKing': {
+      const cur = Math.max(0, ...mine.filter((p) => !p.isPitcher).map((p) => p.stats.hr));
+      return { current: cur, target, currentText: `${cur}홈런`, targetText: `${target}홈런`, ratio: clamp(cur / target, 0, 1), completed: cur >= target };
+    }
+    case 'youthBreakout': {
+      const young = mine.filter((p) => p.age <= 23);
+      const maxHits = Math.max(0, ...young.filter((p) => !p.isPitcher).map((p) => p.stats.hits));
+      const maxWins = Math.max(0, ...young.filter((p) => p.isPitcher).map((p) => p.stats.wins));
+      const winRatio = clamp(maxWins / 6, 0, 1);
+      const hitRatio = clamp(maxHits / target, 0, 1);
+      const useWin = winRatio > hitRatio;
+      return {
+        current: useWin ? maxWins : maxHits,
+        target: useWin ? 6 : target,
+        currentText: useWin ? `${maxWins}승` : `${maxHits}안타`,
+        targetText: useWin ? '6승' : `${target}안타`,
+        ratio: Math.max(hitRatio, winRatio),
+        completed: maxHits >= target || maxWins >= 6,
+      };
+    }
+    case 'teamEraSub39': {
+      let outs = 0;
+      let er = 0;
+      for (const p of mine) {
+        if (p.isPitcher) {
+          outs += p.stats.ipOuts;
+          er += p.stats.er;
+        }
+      }
+      const era = outs > 0 ? (er * 27) / outs : 9.99;
+      const done = gamesPlayed >= 50 && era <= target;
+      const ratio = gamesPlayed < 50 ? clamp((gamesPlayed / 50) * (era <= target ? 0.9 : 0.6), 0, 0.95) : era <= target ? 1 : clamp(target / era, 0, 0.95);
+      return {
+        current: outs > 0 ? Math.round(era * 100) / 100 : 0,
+        target,
+        currentText: outs > 0 ? `${era.toFixed(2)} (${gamesPlayed}G)` : '기록 없음',
+        targetText: `≤${target.toFixed(2)} (50G+)`,
+        ratio,
+        completed: done,
+      };
+    }
+    case 'bullpenLockdown': {
+      const cur = mine.reduce((acc, p) => acc + (p.isPitcher ? p.stats.saves : 0), 0);
+      return { current: cur, target, currentText: `${cur}세이브`, targetText: `${target}세이브`, ratio: clamp(cur / target, 0, 1), completed: cur >= target };
+    }
+    case 'localPride': {
+      const cur = mine.filter((p) => p.rosterLevel === 1 && isSameProvince(p, userTeam.regionId)).length;
+      const completed = gamesPlayed >= 30 && cur >= target;
+      const ratio = gamesPlayed >= 30 ? clamp(cur / target, 0, 1) : clamp((cur / target) * 0.85, 0, 0.85);
+      return {
+        current: cur,
+        target,
+        currentText: `${cur}명 (${gamesPlayed}G)`,
+        targetText: `${target}명 (30G+)`,
+        ratio,
+        completed,
+      };
+    }
+    case 'winStreak5': {
+      const cur = Math.max(state.maxWinStreakThisYear ?? 0, userTeam.record.streak > 0 ? userTeam.record.streak : 0);
+      return { current: cur, target, currentText: `${cur}연승`, targetText: `${target}연승`, ratio: clamp(cur / target, 0, 1), completed: cur >= target };
+    }
+    case 'attendanceBoom': {
+      const cur = Math.round(userTeam.finances.avgAttendance ?? 0);
+      const completed = gamesPlayed >= 40 && cur >= target;
+      const ratio = gamesPlayed >= 40 ? clamp(cur / target, 0, 1) : clamp((cur / target) * 0.85, 0, 0.85);
+      return {
+        current: cur,
+        target,
+        currentText: `${cur.toLocaleString()}명`,
+        targetText: `${target.toLocaleString()}명`,
+        ratio,
+        completed,
+      };
+    }
+    case 'farmGraduate': {
+      const cur = Math.max(0, ...mine.filter((p) => !p.isForeign && p.serviceYears <= 2).map((p) => p.stats.games));
+      return { current: cur, target, currentText: `${cur}G`, targetText: `${target}G`, ratio: clamp(cur / target, 0, 1), completed: cur >= target };
+    }
+  }
+}
+
+export function claimSeasonQuest(
+  state: GameState,
+  questId: string,
+): { ok: boolean; message: string; apEarned: number } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const quest = (state.seasonQuests ?? []).find((q) => q.id === questId);
+  if (!userTeam || !quest) return { ok: false, message: '퀘스트를 찾을 수 없습니다.', apEarned: 0 };
+  if (quest.claimed) return { ok: false, message: '이미 보상을 수령한 퀘스트입니다.', apEarned: 0 };
+  const prog = getSeasonQuestProgress(state, quest);
+  if (!prog.completed) return { ok: false, message: '아직 달성하지 못한 퀘스트입니다.', apEarned: 0 };
+
+  quest.claimed = true;
+  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + quest.rewardCash, -30, MAX_TEAM_CASH) * 10) / 10;
+  userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + quest.rewardLoyalty, 10, 100);
+  addAchievementPoints(quest.rewardAp);
+
+  const msg = `[시즌 퀘스트 완료] "${quest.title}" (+${quest.rewardAp} AP · +${quest.rewardCash}억 · 충성 +${quest.rewardLoyalty})`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'board', msg, 'pos');
+  return { ok: true, message: msg, apEarned: quest.rewardAp };
+}
+
+export function applyApSupportGrant(state: GameState): { ok: boolean; message: string } {
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+  if (state.apSupportUsedYear === state.year) {
+    return { ok: false, message: '특별 스카우트 지원금은 시즌당 1회만 사용할 수 있습니다.' };
+  }
+  const spend = spendAchievementPoints(60);
+  if (!spend.ok) return { ok: false, message: spend.message };
+
+  state.apSupportUsedYear = state.year;
+  userTeam.finances.cash = Math.round(clamp(userTeam.finances.cash + 25, -30, MAX_TEAM_CASH) * 10) / 10;
+  userTeam.fanLoyalty = clamp(userTeam.fanLoyalty + 3, 10, 100);
+  const msg = '[AP 상점] 특별 스카우트 지원금 수령! (+25억 · 충성도 +3 · -60 AP)';
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  return { ok: true, message: msg };
+}
 
 export interface AchievementStatus {
   id: string;
@@ -6321,7 +6673,9 @@ export interface AchievementStatus {
   goal: number;
   rewardCash: number;
   rewardLoyalty: number;
+  rewardAp: number;
   title: string;
+  unlockId?: UnlockId;
   claimed: boolean;
 }
 
@@ -6341,19 +6695,37 @@ export function getAchievementStatuses(state: GameState): AchievementStatus[] {
   const maxWins = Math.max(0, ...mine.map((p) => p.careerStats.wins));
   const stars = mine.filter((p) => p.isFranchiseStar).length;
   const seasons = state.archives.length;
+  const retiredCount = (userTeam?.retiredNumbers ?? []).length;
+  const naturalizedCount = mine.filter((p) => p.naturalizedDomestic).length;
+  const globalTalentCur = naturalizedCount * 3 + (state.intlAmateursSignedTotal ?? 0);
+  const profitStreak = state.profitStreak ?? 0;
+  const homegrownAwardsCount = mine.filter(
+    (p) => !p.isForeign && !p.overseasReturn && (p.awards ?? []).some((aw) => aw.type === 'MVP' || aw.type === 'GG'),
+  ).length;
+  const metaChampionClubs = loadMetaProgress().championClubs.length;
+  const stintChampionClubs = (state.gmCareer?.stints ?? []).filter((s) => s.championships > 0).length + (titles > 0 ? 1 : 0);
+  const distinctChampionClubs = Math.max(metaChampionClubs, stintChampionClubs);
+  const hardcoreTitles = state.hardcoreTitles ?? 0;
 
-  const defs = [
-    { id: 'first_title', name: '첫 우승', cur: titles, goal: 1, rewardCash: 15, rewardLoyalty: 5, title: '첫 정상' },
-    { id: 'dynasty_3', name: '왕조 건설 (우승 3회)', cur: titles, goal: 3, rewardCash: 30, rewardLoyalty: 8, title: '왕조' },
-    { id: 'legend_7', name: '레전드 구단 (우승 7회)', cur: titles, goal: 7, rewardCash: 50, rewardLoyalty: 12, title: '전설의 구단' },
-    { id: 'finals_5', name: '한국시리즈 진출 5회', cur: finals, goal: 5, rewardCash: 20, rewardLoyalty: 5, title: '가을의 강자' },
-    { id: 'wins_90', name: '시즌 90승 달성', cur: best, goal: 90, rewardCash: 15, rewardLoyalty: 4, title: '압도적 1위' },
-    { id: 'wins_100', name: '시즌 100승 달성', cur: best, goal: 100, rewardCash: 25, rewardLoyalty: 8, title: '역대 최강' },
-    { id: 'seasons_25', name: '25시즌 운영', cur: seasons, goal: 25, rewardCash: 20, rewardLoyalty: 5, title: '전통 명문' },
-    { id: 'seasons_50', name: '50시즌 운영', cur: seasons, goal: 50, rewardCash: 40, rewardLoyalty: 10, title: '백년대계' },
-    { id: 'career_hr_300', name: '소속 선수 통산 300홈런', cur: maxHr, goal: 300, rewardCash: 18, rewardLoyalty: 5, title: '거포 군단' },
-    { id: 'career_wins_150', name: '소속 선수 통산 150승', cur: maxWins, goal: 150, rewardCash: 18, rewardLoyalty: 5, title: '투수 왕국' },
-    { id: 'franchise_3', name: '프랜차이즈 스타 3명 보유', cur: stars, goal: 3, rewardCash: 15, rewardLoyalty: 6, title: '원클럽맨 명가' },
+  const defs: Omit<AchievementStatus, 'claimed'>[] = [
+    { id: 'first_title', name: '첫 우승', cur: titles, goal: 1, rewardCash: 15, rewardLoyalty: 5, rewardAp: 60, title: '첫 정상' },
+    { id: 'dynasty_3', name: '왕조 건설 (우승 3회)', cur: titles, goal: 3, rewardCash: 30, rewardLoyalty: 8, rewardAp: 100, title: '왕조', unlockId: 'gold_dynasty_theme' },
+    { id: 'legend_7', name: '레전드 구단 (우승 7회)', cur: titles, goal: 7, rewardCash: 50, rewardLoyalty: 12, rewardAp: 150, title: '전설의 구단' },
+    { id: 'finals_5', name: '한국시리즈 진출 5회', cur: finals, goal: 5, rewardCash: 20, rewardLoyalty: 5, rewardAp: 70, title: '가을의 강자' },
+    { id: 'wins_90', name: '시즌 90승 달성', cur: best, goal: 90, rewardCash: 15, rewardLoyalty: 4, rewardAp: 50, title: '압도적 1위' },
+    { id: 'wins_100', name: '시즌 100승 달성', cur: best, goal: 100, rewardCash: 25, rewardLoyalty: 8, rewardAp: 90, title: '역대 최강' },
+    { id: 'seasons_10', name: '10시즌 완주', cur: seasons, goal: 10, rewardCash: 20, rewardLoyalty: 5, rewardAp: 100, title: '십년지기', unlockId: 'national_first_pick' },
+    { id: 'seasons_25', name: '25시즌 운영', cur: seasons, goal: 25, rewardCash: 20, rewardLoyalty: 5, rewardAp: 110, title: '전통 명문' },
+    { id: 'seasons_50', name: '50시즌 운영', cur: seasons, goal: 50, rewardCash: 40, rewardLoyalty: 10, rewardAp: 180, title: '백년대계' },
+    { id: 'career_hr_300', name: '소속 선수 통산 300홈런', cur: maxHr, goal: 300, rewardCash: 18, rewardLoyalty: 5, rewardAp: 65, title: '거포 군단' },
+    { id: 'career_wins_150', name: '소속 선수 통산 150승', cur: maxWins, goal: 150, rewardCash: 18, rewardLoyalty: 5, rewardAp: 65, title: '투수 왕국' },
+    { id: 'franchise_3', name: '프랜차이즈 스타 3명 보유', cur: stars, goal: 3, rewardCash: 15, rewardLoyalty: 6, rewardAp: 60, title: '원클럽맨 명가' },
+    { id: 'retired_3', name: '영구결번 3명 지정', cur: retiredCount, goal: 3, rewardCash: 25, rewardLoyalty: 8, rewardAp: 90, title: '레전드 명가', unlockId: 'legend_draft_pool' },
+    { id: 'global_talent', name: '외인 귀화 또는 해외유망주 3회 영입', cur: globalTalentCur, goal: 3, rewardCash: 20, rewardLoyalty: 5, rewardAp: 75, title: '글로벌 스카우터', unlockId: 'global_scout_network' },
+    { id: 'profit_5', name: '연속 흑자 경영 5시즌', cur: profitStreak, goal: 5, rewardCash: 30, rewardLoyalty: 6, rewardAp: 80, title: '흑자 경영왕', unlockId: 'legend_sponsor_slot' },
+    { id: 'journeyman_2', name: '2개 구단 우승 (이적 후 우승)', cur: distinctChampionClubs, goal: 2, rewardCash: 30, rewardLoyalty: 6, rewardAp: 80, title: '명장 저니맨', unlockId: 'free_club_transfer' },
+    { id: 'homegrown_award', name: '자체 육성 선수 MVP·골든글러브 배출', cur: homegrownAwardsCount, goal: 1, rewardCash: 20, rewardLoyalty: 6, rewardAp: 70, title: '육성 명가', unlockId: 'scout_accuracy_boost' },
+    { id: 'hardcore_champ', name: '베테랑·레전드 난이도 우승', cur: hardcoreTitles, goal: 1, rewardCash: 40, rewardLoyalty: 10, rewardAp: 150, title: '하드코어 제패' },
   ];
   return defs.map((d) => ({ ...d, claimed: claimedSet.has(d.id) }));
 }
@@ -6372,8 +6744,18 @@ export function claimAchievementReward(state: GameState, achievementId: string):
   const titles = new Set(userTeam.clubTitles ?? []);
   titles.add(ach.title);
   userTeam.clubTitles = [...titles];
+  addAchievementPoints(ach.rewardAp);
 
-  const msg = `[업적 달성] "${ach.name}" 보상 수령! (+${ach.rewardCash}억 · 충성도 +${ach.rewardLoyalty} · 칭호 "${ach.title}")`;
+  let unlockNote = '';
+  if (ach.unlockId) {
+    grantUnlock(ach.unlockId);
+    const perks = new Set<UnlockId>(state.unlockedPerks ?? []);
+    perks.add(ach.unlockId);
+    state.unlockedPerks = [...perks];
+    unlockNote = ' · 특별 기능 영구 해금!';
+  }
+
+  const msg = `[업적 달성] "${ach.name}" 보상 수령! (+${ach.rewardCash}억 · +${ach.rewardAp} AP · 충성도 +${ach.rewardLoyalty} · 칭호 "${ach.title}"${unlockNote})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   pushMediaArticle(state, state.day, 'board', msg, 'pos');
   return { ok: true, message: msg };
@@ -6433,11 +6815,13 @@ export function scoutInternationalAmateurs(state: GameState): { ok: boolean; mes
   if (state.intlScoutYear === targetYear) {
     return { ok: false, message: '올해 국제 아마추어 직영 스카우트는 이미 진행했습니다.' };
   }
-  if (userTeam.finances.cash < INTL_AMATEUR_SCOUT_COST) {
-    return { ok: false, message: `자금이 부족합니다. (${INTL_AMATEUR_SCOUT_COST}억 필요)` };
+  const hasGlobal = hasUnlock(state, 'global_scout_network');
+  const scoutCost = getIntlScoutCost(state);
+  if (userTeam.finances.cash < scoutCost) {
+    return { ok: false, message: `자금이 부족합니다. (${scoutCost}억 필요)` };
   }
 
-  userTeam.finances.cash = Math.round((userTeam.finances.cash - INTL_AMATEUR_SCOUT_COST) * 10) / 10;
+  userTeam.finances.cash = Math.round((userTeam.finances.cash - scoutCost) * 10) / 10;
   const pool: Player[] = [];
   for (let i = 0; i < 3; i += 1) {
     const pos = INTL_POSITIONS[randInt(0, INTL_POSITIONS.length - 1)];
@@ -6462,9 +6846,10 @@ export function scoutInternationalAmateurs(state: GameState): { ok: boolean; mes
     p.hometownRegionId = undefined;
     p.hometownProvince = undefined;
     p.overall = clamp(p.overall, 44, 58);
-    // High-variance boom/bust upside
-    const boom = Math.random() < 0.45 ? randInt(86, 93) : randInt(76, 86);
-    p.potential = clamp(boom, p.overall + 18, 93);
+    // High-variance boom/bust upside (enhanced by global_scout_network unlock)
+    const boomChance = hasGlobal ? 0.68 : 0.45;
+    const boom = Math.random() < boomChance ? randInt(hasGlobal ? 88 : 86, hasGlobal ? 95 : 93) : randInt(76, 86);
+    p.potential = clamp(boom, p.overall + 18, hasGlobal ? 95 : 93);
     p.peakAge = randInt(28, 31);
     p.salary = 0.5;
     p.contractYears = 4;
@@ -6474,7 +6859,7 @@ export function scoutInternationalAmateurs(state: GameState): { ok: boolean; mes
 
   state.intlAmateurPool = pool;
   state.intlScoutYear = targetYear;
-  const msg = `[국제 스카우트] 해외 유망주 3명 발굴 완료! (-${INTL_AMATEUR_SCOUT_COST}억 · 1명을 2군 직영 영입 가능)`;
+  const msg = `[국제 스카우트] 해외 유망주 3명 발굴 완료! (-${scoutCost}억${hasGlobal ? ' · 글로벌 네트워크 할인' : ''} · 1명을 2군 직영 영입 가능)`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   pushMediaArticle(state, state.day, 'transfer', `[국제 스카우트] ${userTeam.branding.shortName}, 해외 18~20세 유망주 3인 리포트 확보!`, 'pos');
   return { ok: true, message: msg };
@@ -6499,6 +6884,7 @@ export function signInternationalAmateur(state: GameState, playerId: string): { 
   state.players.push(p);
   state.intlAmateurPool = [];
   state.intlSignedYear = targetYear;
+  state.intlAmateursSignedTotal = (state.intlAmateursSignedTotal ?? 0) + 1;
 
   const msg = `[국제 아마추어 영입] ${p.nationality} 출신 ${p.name}(${p.position}, ${p.age}세) 2군 직영 계약! (외인 슬롯 미차감)`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });

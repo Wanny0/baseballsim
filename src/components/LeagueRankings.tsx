@@ -4,9 +4,11 @@ import {
   displayScoutPotential,
   getAchievementStatuses,
   getAllTimeRecords,
+  getEffectiveScoutRating,
   getStandings,
   getTeamPowerRatings,
 } from '../sim/engine';
+import { UNLOCK_MAP } from '../utils/unlocks';
 
 interface Props {
   state: GameState;
@@ -42,7 +44,7 @@ export const LeagueRankings: React.FC<Props> = ({ state, onSelectPlayer, onClaim
   const teamById = new Map(state.teams.map((t) => [t.id, t]));
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
-  const scoutRating = scoutCoach?.rating ?? 55;
+  const scoutRating = getEffectiveScoutRating(userTeam, state);
   const scoutStyle = scoutCoach?.style;
 
   const posList = useMemo(() => {
@@ -236,8 +238,13 @@ export const LeagueRankings: React.FC<Props> = ({ state, onSelectPlayer, onClaim
                 <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
                   <div className={`h-full ${done ? 'bg-emerald-400' : 'bg-sky-500'}`} style={{ width: `${pct}%` }} />
                 </div>
-                <div className="flex items-center justify-between text-[10px] gap-2">
-                  <span className="text-slate-400">보상: +{g.rewardCash}억 · 충성 +{g.rewardLoyalty} · 칭호 "{g.title}"</span>
+                <div className="flex items-center justify-between text-[10px] gap-2 flex-wrap">
+                  <span className="text-slate-400">
+                    보상: +{g.rewardCash}억 · <b className="text-amber-300">+{g.rewardAp} AP</b> · 충성 +{g.rewardLoyalty} · 칭호 "{g.title}"
+                    {g.unlockId && UNLOCK_MAP.get(g.unlockId) && (
+                      <span className="text-sky-300 font-bold"> · 🔓 {UNLOCK_MAP.get(g.unlockId)!.name}</span>
+                    )}
+                  </span>
                   {g.claimed ? (
                     <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 font-bold shrink-0">수령 완료</span>
                   ) : done && onClaimAchievement ? (

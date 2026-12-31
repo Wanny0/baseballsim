@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BatterPosition, CorpSpecialty, GameState, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team } from '../types/game';
+import { BatterPosition, CorpSpecialty, GameState, JerseyStyle, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team, UnlockId } from '../types/game';
 import {
   CORP_ANNUAL_SUPPORT,
   CORP_INDUSTRIES,
@@ -77,7 +77,7 @@ interface Props {
   onEmergencyRehab: (playerId: string) => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
   onRunMediaCampaign: (kind: 'cf' | 'variety' | 'fanEvent' | 'farmClinic') => void;
-  onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string; jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan' }) => void;
+  onUpdateBranding: (patch: { baseName?: string; emblem?: string; primaryColor?: string; secondaryColor?: string; jerseyStyle?: JerseyStyle }) => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
   onResetGame: () => void;
@@ -85,6 +85,8 @@ interface Props {
   onOpenClubTransfer?: () => void;
   proUnlocked?: boolean;
   onOpenProStore?: () => void;
+  unlockedIds?: UnlockId[];
+  onOpenQuestHub?: () => void;
 }
 
 const slotLabels: Record<SubSponsorDeal['slot'], string> = {
@@ -136,6 +138,8 @@ export const ManageTab: React.FC<Props> = ({
   onOpenClubTransfer,
   proUnlocked,
   onOpenProStore,
+  unlockedIds = [],
+  onOpenQuestHub,
 }) => {
   const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
   const [selectedParkFactor, setSelectedParkFactor] = useState<'balanced' | 'hitter' | 'pitcher'>(
@@ -1726,25 +1730,43 @@ export const ManageTab: React.FC<Props> = ({
                 />
               ))}
             </div>
-            <div className="grid grid-cols-4 gap-1.5 pt-1">
-              {[
-                { id: 'classic' as const, l: '클래식' },
-                { id: 'pinstripe' as const, l: '핀스트라이프' },
-                { id: 'vneck' as const, l: 'V넥 컬러' },
-                { id: 'raglan' as const, l: '나그랑' },
-              ].map((j) => (
-                <button
-                  key={j.id}
-                  onClick={() => onUpdateBranding({ jerseyStyle: j.id })}
-                  className={`py-1.5 rounded-lg text-[10px] font-bold border ${
-                    (userTeam.branding.jerseyStyle ?? 'classic') === j.id
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                      : 'bg-slate-950 border-slate-800 text-slate-400'
-                  }`}
-                >
-                  {j.l}
-                </button>
-              ))}
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              {([
+                { id: 'classic' as const, l: '클래식', req: undefined },
+                { id: 'pinstripe' as const, l: '핀스트라이프', req: undefined },
+                { id: 'vneck' as const, l: 'V넥 컬러', req: undefined },
+                { id: 'raglan' as const, l: '나그랑', req: undefined },
+                { id: 'retro' as const, l: '레트로', req: 'retro_uniform' as UnlockId },
+                { id: 'gold' as const, l: '챔피언 골드', req: 'gold_dynasty_theme' as UnlockId },
+              ]).map((j) => {
+                const locked = Boolean(j.req && !unlockedIds.includes(j.req));
+                const active = (userTeam.branding.jerseyStyle ?? 'classic') === j.id;
+                return (
+                  <button
+                    key={j.id}
+                    type="button"
+                    onClick={() => {
+                      if (locked) {
+                        onOpenQuestHub?.();
+                        return;
+                      }
+                      onUpdateBranding({ jerseyStyle: j.id });
+                    }}
+                    className={`py-1.5 px-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 ${
+                      active
+                        ? j.id === 'gold'
+                          ? 'bg-amber-400/20 border-amber-300 text-amber-200'
+                          : 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : locked
+                        ? 'bg-slate-950/60 border-slate-800 text-slate-500'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {locked && <Lock className="w-2.5 h-2.5" />}
+                    <span>{j.l}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </section>

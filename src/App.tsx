@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BatterPosition, Coach, CorpSpecialty, GameLogSummary, GameState, LiveMatchTactic, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
+import { BatterPosition, Coach, CorpSpecialty, GameLogSummary, GameState, LiveMatchTactic, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal, UnlockId } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, preserveAndPatchLineupAndRotation, uid } from './sim/generator';
 import {
   FUTURES_COMPLEX_COSTS,
@@ -18,6 +18,7 @@ import {
   advancePostseason,
   advancePostseasonGame,
   applyAiRosterAutoFix,
+  applyApSupportGrant,
   applyEmergencyRehab,
   applyMentalCare,
   applyRivalTransferPenalty,
@@ -31,14 +32,17 @@ import {
   changePrimaryPosition,
   checkManagerRequestFulfillment,
   claimAchievementReward,
+  claimSeasonQuest,
   dismissHofCandidate,
   editPlayerRatings,
   ensureDraftPicks,
   extendPlayerContract,
   formatCash,
   foundOwnCorporation,
+  getAchievementStatuses,
   getDraftSlotOwner,
   getFanLoyaltyFloor,
+  getSeasonQuestProgress,
   getYouthAcademyLevel,
   isDraftPickTradable,
   playUserLiveDay,
@@ -89,16 +93,27 @@ import { ManageTab } from './components/ManageTab';
 import { RosterTab } from './components/RosterTab';
 import { MarketTab } from './components/MarketTab';
 import { RecordsTab } from './components/RecordsTab';
-import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen } from 'lucide-react';
+import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen, Trophy } from 'lucide-react';
 import { OptionsModal } from './components/OptionsModal';
 import { PremiumStoreModal } from './components/PremiumStoreModal';
+import { QuestUnlockModal } from './components/QuestUnlockModal';
 import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { ClubTransferModal } from './components/ClubTransferModal';
 import { LiveMatchModal } from './components/LiveMatchModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { playSound, setSoundConfig } from './audio/sound';
 import { initBackNavigation } from './utils/backNav';
-import { loadEntitlements, purchaseProPack, restorePurchases, setTestProPack } from './utils/billing';
+import {
+  BillingEntitlements,
+  activateProTrial,
+  getProTrialRemainingMs,
+  isProActive,
+  loadEntitlements,
+  purchaseProPack,
+  restorePurchases,
+  setTestProPack,
+} from './utils/billing';
+import { MetaProgress, loadMetaProgress, purchaseUnlockWithAp, spendAchievementPoints } from './utils/unlocks';
 
 type Tab = 'home' | 'manage' | 'roster' | 'market' | 'records';
 
@@ -115,7 +130,10 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [showProStore, setShowProStore] = useState(false);
-  const [proUnlocked, setProUnlocked] = useState<boolean>(() => loadEntitlements().proPackUnlocked);
+  const [showQuestHub, setShowQuestHub] = useState(false);
+  const [entitlements, setEntitlements] = useState<BillingEntitlements>(() => loadEntitlements());
+  const proUnlocked = isProActive(entitlements);
+  const [meta, setMeta] = useState<MetaProgress>(() => loadMetaProgress());
   const [showSaveSlots, setShowSaveSlots] = useState(false);
   const [showClubTransfer, setShowClubTransfer] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -231,7 +249,7 @@ export default function App() {
 
   const handlePurchaseProPack = () => {
     const ent = purchaseProPack();
-    setProUnlocked(ent.proPackUnlocked);
+    setEntitlements(ent);
     playSound('win');
     showToast('PRO 에디션이 영구 해제되었습니다! 모든 커스텀 옵션을 사용할 수 있습니다.', 3200);
     setShowProStore(false);
@@ -239,7 +257,7 @@ export default function App() {
 
   const handleRestoreProPack = () => {
     const res = restorePurchases();
-    setProUnlocked(res.entitlements.proPackUnlocked);
+    setEntitlements(res.entitlements);
     if (res.ok) {
       playSound('win');
       showToast(res.message);
@@ -252,9 +270,73 @@ export default function App() {
 
   const handleToggleTestPro = (unlocked: boolean) => {
     const ent = setTestProPack(unlocked);
-    setProUnlocked(ent.proPackUnlocked);
+    setEntitlements(ent);
     playSound(unlocked ? 'win' : 'click');
     showToast(unlocked ? '테스트용 PRO 에디션 언락이 활성화되었습니다.' : '테스트용 PRO 에디션 언락이 해제되었습니다.');
+  };
+
+  const handleClaimSeasonQuest = (questId: string) => {
+    if (!state) return;
+    const next = structuredClone(state);
+    const res = claimSeasonQuest(next, questId);
+    setMeta(loadMetaProgress());
+    playSound(res.ok ? 'win' : 'alert');
+    commit(next, res.message, { forceSave: res.ok });
+  };
+
+  const handleClaimAchievement = (achId: string) => {
+    if (!state) return;
+    const next = structuredClone(state);
+    const res = claimAchievementReward(next, achId);
+    setMeta(loadMetaProgress());
+    playSound(res.ok ? 'win' : 'alert');
+    commit(next, res.message, { forceSave: res.ok });
+  };
+
+  const handlePurchaseUnlock = (id: UnlockId) => {
+    const res = purchaseUnlockWithAp(id);
+    setMeta(res.meta);
+    if (!res.ok) {
+      playSound('alert');
+      showToast(res.message);
+      return;
+    }
+    playSound('win');
+    if (state) {
+      const next = structuredClone(state);
+      const perks = new Set<UnlockId>([...(next.unlockedPerks ?? []), ...res.meta.unlockedIds]);
+      next.unlockedPerks = [...perks];
+      commit(next, res.message, { forceSave: true });
+    } else {
+      showToast(res.message);
+    }
+  };
+
+  const handleRedeemProTrial = () => {
+    if (entitlements.proPackUnlocked) {
+      showToast('이미 PRO 에디션을 영구 보유 중입니다.');
+      return;
+    }
+    const spend = spendAchievementPoints(80);
+    setMeta(spend.meta);
+    if (!spend.ok) {
+      playSound('alert');
+      showToast(spend.message);
+      return;
+    }
+    const nextEnt = activateProTrial(24);
+    setEntitlements(nextEnt);
+    playSound('win');
+    showToast('PRO 에디션 24시간 체험이 활성화되었습니다!', 3200);
+  };
+
+  const handleRedeemApSupport = () => {
+    if (!state) return;
+    const next = structuredClone(state);
+    const res = applyApSupportGrant(next);
+    setMeta(loadMetaProgress());
+    playSound(res.ok ? 'deal' : 'alert');
+    commit(next, res.message, { forceSave: res.ok });
   };
 
   const handleEditPlayerRatings = (playerId: string, patch: PlayerRatingPatch) => {
@@ -343,6 +425,7 @@ export default function App() {
     const cloned: GameState = { ...next };
     const targetSlot = opts?.slotId ?? activeSlotId;
     setState(cloned);
+    setMeta(loadMetaProgress());
     if (opts?.forceSave || cloned.options?.autoSaveEnabled !== false) {
       void saveSlotState(targetSlot, cloned, { forceBackup: opts?.forceBackup }).then(() => refreshSlots());
     }
@@ -580,6 +663,12 @@ export default function App() {
       ? `radial-gradient(ellipse 85% 48% at 12% 0%, ${primary}33 0%, transparent 68%), radial-gradient(ellipse 75% 42% at 90% 10%, rgba(71,85,105,0.32) 0%, transparent 65%), radial-gradient(ellipse 70% 45% at 50% 100%, rgba(30,41,59,0.4) 0%, transparent 70%), #050911`
       : `radial-gradient(ellipse 85% 48% at 12% 0%, ${primary}52 0%, transparent 66%), radial-gradient(ellipse 65% 38% at 90% 8%, ${secondary}24 0%, transparent 62%), radial-gradient(ellipse 60% 38% at 50% 100%, ${primary}24 0%, transparent 70%), #060b16`;
 
+  const questClaimableCount = (state.seasonQuests ?? []).filter(
+    (q) => !q.claimed && getSeasonQuestProgress(state, q).completed,
+  ).length;
+  const achClaimableCount = getAchievementStatuses(state).filter((a) => !a.claimed && a.cur >= a.goal).length;
+  const questHubBadge = questClaimableCount + achClaimableCount;
+
   return (
     <div
       className="min-h-screen text-slate-100 stadium-bg-grid transition-all duration-700"
@@ -609,6 +698,22 @@ export default function App() {
             <div className="text-[11px] font-semibold text-emerald-300">
               {state.year} · {formatCash(userTeam.finances.cash, 0, true)}
             </div>
+            <button
+              onClick={() => {
+                playSound('click');
+                setShowQuestHub(true);
+              }}
+              aria-label="퀘스트 및 업적 해금"
+              title={`퀘스트·해금 (보유 ${meta.ap} AP)`}
+              className="relative px-1.5 py-1 rounded-lg bg-slate-900 border border-amber-500/40 text-amber-300 hover:text-amber-100 flex items-center gap-1"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              {questHubBadge > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {questHubBadge}
+                </span>
+              )}
+            </button>
             <button
               onClick={() => {
                 playSound('click');
@@ -772,6 +877,9 @@ export default function App() {
               proUnlocked={proUnlocked}
               onOpenProStore={() => setShowProStore(true)}
               onEditPlayerRatings={handleEditPlayerRatings}
+              metaAp={meta.ap}
+              onClaimSeasonQuest={handleClaimSeasonQuest}
+              onOpenQuestHub={() => setShowQuestHub(true)}
             />
           )}
 
@@ -1158,6 +1266,8 @@ export default function App() {
               }}
               proUnlocked={proUnlocked}
               onOpenProStore={() => setShowProStore(true)}
+              unlockedIds={meta.unlockedIds}
+              onOpenQuestHub={() => setShowQuestHub(true)}
             />
           )}
 
@@ -1872,12 +1982,7 @@ export default function App() {
               state={state}
               onGoTradePlayer={handleGoTradeWithPlayer}
               onChangePrimaryPosition={handleChangePrimaryPosition}
-              onClaimAchievement={(achId) => {
-                const next = structuredClone(state);
-                const res = claimAchievementReward(next, achId);
-                playSound(res.ok ? 'win' : 'alert');
-                commit(next, res.message);
-              }}
+              onClaimAchievement={handleClaimAchievement}
               proUnlocked={proUnlocked}
               onOpenProStore={() => setShowProStore(true)}
               onEditPlayerRatings={handleEditPlayerRatings}
@@ -1915,6 +2020,21 @@ export default function App() {
             onRestore={handleRestoreProPack}
             onToggleTest={handleToggleTestPro}
             onClose={() => setShowProStore(false)}
+          />
+        )}
+
+        {showQuestHub && (
+          <QuestUnlockModal
+            state={state}
+            meta={meta}
+            proTrialRemainingMs={getProTrialRemainingMs(entitlements)}
+            proPackOwned={entitlements.proPackUnlocked}
+            onClaimSeasonQuest={handleClaimSeasonQuest}
+            onClaimAchievement={handleClaimAchievement}
+            onPurchaseUnlock={handlePurchaseUnlock}
+            onRedeemProTrial={handleRedeemProTrial}
+            onRedeemApSupport={handleRedeemApSupport}
+            onClose={() => setShowQuestHub(false)}
           />
         )}
 

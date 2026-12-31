@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, GameLogSummary, GameState, LiveMatchTactic, Player, Team } from '../types/game';
-import { PlayerRatingPatch, formatCash, getOwnerMissionProgress, getStandings, getTeamStarter } from '../sim/engine';
+import { PlayerRatingPatch, formatCash, getEffectiveScoutRating, getOwnerMissionProgress, getSeasonQuestProgress, getStandings, getTeamStarter } from '../sim/engine';
 import {
   Play,
   FastForward,
@@ -58,6 +58,9 @@ interface Props {
   proUnlocked?: boolean;
   onOpenProStore?: () => void;
   onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
+  metaAp?: number;
+  onClaimSeasonQuest?: (questId: string) => void;
+  onOpenQuestHub?: () => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -87,6 +90,9 @@ export const HomeTab: React.FC<Props> = ({
   proUnlocked,
   onOpenProStore,
   onEditPlayerRatings,
+  metaAp = 0,
+  onClaimSeasonQuest,
+  onOpenQuestHub,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -763,6 +769,53 @@ export const HomeTab: React.FC<Props> = ({
             ))}
           </div>
         )}
+        {(state.seasonQuests ?? []).length > 0 && (
+          <div className="bg-slate-950/75 border border-amber-500/25 rounded-xl p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-bold text-amber-300">🎯 시즌 퀘스트 ({state.year})</span>
+              {onOpenQuestHub && (
+                <button
+                  type="button"
+                  onClick={onOpenQuestHub}
+                  className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 font-bold"
+                >
+                  해금 상점 · {metaAp} AP
+                </button>
+              )}
+            </div>
+            {(state.seasonQuests ?? []).map((q) => {
+              const qp = getSeasonQuestProgress(state, q);
+              return (
+                <div key={q.id} className="space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className={`truncate ${q.claimed ? 'text-slate-500 line-through' : qp.completed ? 'text-emerald-300 font-bold' : 'text-slate-300'}`}>
+                      {q.claimed ? '✓ ' : qp.completed ? '🎉 ' : ''}{q.title}
+                    </span>
+                    {q.claimed ? (
+                      <span className="text-[9px] text-slate-500 shrink-0">완료</span>
+                    ) : qp.completed && onClaimSeasonQuest ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimSeasonQuest(q.id)}
+                        className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 text-[9px] font-black shrink-0"
+                      >
+                        +{q.rewardAp}AP 수령
+                      </button>
+                    ) : (
+                      <span className="text-[9px] text-slate-400 shrink-0">{qp.currentText}/{qp.targetText}</span>
+                    )}
+                  </div>
+                  <div className="h-1 bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all ${q.claimed || qp.completed ? 'bg-emerald-400' : 'bg-sky-400'}`}
+                      style={{ width: `${Math.round(qp.ratio * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
         {(userTeam.goalMissStreak ?? 0) > 0 && (
           <div className="text-[10px] text-rose-300">
             주의: 연속 목표 미달 {userTeam.goalMissStreak}회 (5회 연속 미달 또는 신뢰도 5% 이하 시 해임)
@@ -1218,7 +1271,7 @@ export const HomeTab: React.FC<Props> = ({
             secondaryColor={userTeam.branding.secondaryColor}
             userRegionId={userTeam.regionId}
             isUserPlayer
-            scoutRating={scoutCoach?.rating ?? 55}
+            scoutRating={getEffectiveScoutRating(userTeam, state)}
             scoutStyle={scoutCoach?.style}
             isForcedStarter={userTeam.forcedStarterIds?.includes(liveInspect.id)}
             teamCash={userTeam.finances.cash}

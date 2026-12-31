@@ -16,6 +16,8 @@ import {
   evaluateTradePackage,
   formatCash,
   getDraftSlotOwner,
+  getEffectiveScoutRating,
+  getIntlScoutCost,
   getPlayerTeamPreference,
   getRegionName,
   getRegionProvince,
@@ -24,6 +26,7 @@ import {
   getTeamPositionDepth,
   getTradeUntouchableReason,
   getYouthAcademyLevel,
+  hasUnlock,
   PlayerRatingPatch,
   isSameProvince,
   listTradableTeamPicks,
@@ -152,8 +155,9 @@ export const MarketTab: React.FC<Props> = ({
   };
 
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
-  const scoutRating = scoutCoach?.rating ?? 55;
+  const scoutRating = getEffectiveScoutRating(userTeam, state);
   const scoutStyle = scoutCoach?.style;
+  const [firstPickScope, setFirstPickScope] = useState<'national' | 'local'>('national');
   const myForeign = state.players.filter((p) => p.teamId === userTeam.id && p.isForeign);
   const myRegForeign = myForeign.filter((p) => !p.isAsianQuota);
   const myAsiaForeign = myForeign.filter((p) => p.isAsianQuota);
@@ -495,16 +499,51 @@ export const MarketTab: React.FC<Props> = ({
           {(state.options?.regionalFirstPick ?? true) && !state.regionalPickUsed && state.draftPool.length > 0 && (() => {
             const academyLv = getYouthAcademyLevel(userTeam.facilities);
             const firstPickLimit = academyLv >= 3 ? 5 : academyLv === 2 ? 4 : 3;
+            const hasNationalPick = hasUnlock(state, 'national_first_pick');
+            const effectiveScope = hasNationalPick ? firstPickScope : 'local';
+            const candidates = (effectiveScope === 'national'
+              ? state.draftPool
+              : state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId))
+            ).slice(0, firstPickLimit);
             return (
             <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-3 space-y-2">
-              <div className="text-xs font-bold text-emerald-300">
-                연고지 1차 우선 지명 ({getRegionProvince(userTeam.regionId)} 도내 출신 · 아카데미 Lv.{academyLv} 최대 {firstPickLimit}명)
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs font-bold text-emerald-300">
+                  {effectiveScope === 'national'
+                    ? `전국 슈퍼리그 1차 우선 지명 (최대 ${firstPickLimit}명)`
+                    : `연고지 1차 우선 지명 (${getRegionProvince(userTeam.regionId)} 도내 출신 · 아카데미 Lv.${academyLv} 최대 ${firstPickLimit}명)`}
+                </div>
+                {hasNationalPick && (
+                  <div className="flex gap-1 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setFirstPickScope('national')}
+                      className={`px-2 py-0.5 rounded font-bold ${effectiveScope === 'national' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+                    >
+                      전국
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFirstPickScope('local')}
+                      className={`px-2 py-0.5 rounded font-bold ${effectiveScope === 'local' ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+                    >
+                      연고 도내
+                    </button>
+                  </div>
+                )}
               </div>
-              <p className="text-[10px] text-slate-300">추첨 전에 같은 도({getRegionProvince(userTeam.regionId)}) 출신 유망주 1명을 우선 지명할 수 있습니다.</p>
-              {state.draftPool.filter((p) => isSameProvince(p, userTeam.regionId)).slice(0, firstPickLimit).map((p) => (
+              <p className="text-[10px] text-slate-300">
+                {effectiveScope === 'national'
+                  ? '전국 1차 지명 해금 적용: 도 제한 없이 전국 최상위 유망주 중 1명을 우선 지명할 수 있습니다.'
+                  : `추첨 전에 같은 도(${getRegionProvince(userTeam.regionId)}) 출신 유망주 1명을 우선 지명할 수 있습니다.`}
+              </p>
+              {candidates.map((p) => (
                 <div key={p.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2 flex items-center justify-between text-xs gap-2">
                   <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
-                    <div className="font-bold truncate">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</div>
+                    <div className="font-bold flex items-center gap-1 flex-wrap">
+                      <span className="truncate">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</span>
+                      {p.isLegendProspect && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 font-black">🌟 레전드</span>}
+                    </div>
                     <div className="text-[10px] text-slate-400">OVR {p.overall} · 잠재 {displayScoutPotential(p, scoutRating)}</div>
                   </button>
                   <button
@@ -637,6 +676,7 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
                           <span>{p.name}</span>
                           <span className="text-slate-400 font-normal">({p.age}세 · {getRegionName(p.hometownRegionId)})</span>
+                          {p.isLegendProspect && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 font-black">🌟 레전드</span>}
                           {idx < 3 && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">추천 #{idx + 1}</span>}
                           {isLocal && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">연고</span>}
                         </div>
@@ -997,20 +1037,24 @@ export const MarketTab: React.FC<Props> = ({
                       18~20세 해외 원석 3명 발굴 · 1명 2군 직영 계약 (외인 슬롯 미차감!)
                     </div>
                   </div>
-                  {!scoutedThisYear && (
+                  {!scoutedThisYear && (() => {
+                    const intlCost = getIntlScoutCost(state);
+                    const discounted = intlCost < INTL_AMATEUR_SCOUT_COST;
+                    return (
                     <button
                       type="button"
-                      disabled={userTeam.finances.cash < INTL_AMATEUR_SCOUT_COST}
+                      disabled={userTeam.finances.cash < intlCost}
                       onClick={onScoutIntlAmateurs}
                       className={`shrink-0 px-3 py-1.5 rounded-xl text-[10px] font-bold ${
-                        userTeam.finances.cash >= INTL_AMATEUR_SCOUT_COST
+                        userTeam.finances.cash >= intlCost
                           ? 'bg-cyan-400 text-slate-950 active:scale-95'
                           : 'bg-slate-800 text-slate-500'
                       }`}
                     >
-                      파견 ({INTL_AMATEUR_SCOUT_COST}억)
+                      파견 ({intlCost}억{discounted ? ' · 네트워크 할인' : ''})
                     </button>
-                  )}
+                    );
+                  })()}
                 </div>
                 {signedThisYear ? (
                   <div className="text-[10px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-2.5 py-1.5">

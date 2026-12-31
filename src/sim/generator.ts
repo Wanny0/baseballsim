@@ -4,6 +4,7 @@ import {
   CoachRole,
   CoachStyle,
   GameState,
+  JerseyStyle,
   NamingSponsor,
   OfferPool,
   Player,
@@ -553,7 +554,12 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
   return roster;
 }
 
-export function generateDraftPool(year: number, userProvince?: string, academyLevel = 0): Player[] {
+export function generateDraftPool(
+  year: number,
+  userProvince?: string,
+  academyLevel = 0,
+  includeLegendProspect = false,
+): Player[] {
   const positions: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   const pool: Player[] = [];
   const targetProv = userProvince as Province | undefined;
@@ -605,7 +611,31 @@ export function generateDraftPool(year: number, userProvince?: string, academyLe
     p.scoutNoise = randInt(-11, 11);
     pool.push(p);
   }
-  return pool.sort((a, b) => b.potential - a.potential);
+  if (includeLegendProspect) {
+    const legPos = pick(['SP', 'SS', 'CF', '3B', '1B', 'RF'] as Position[]);
+    const lp = generatePlayer({
+      teamId: null,
+      position: legPos,
+      age: 19,
+      meanOvr: 53,
+      stdOvr: 2,
+      rosterLevel: 2,
+      salary: 0.5,
+    });
+    const h = pickWeightedHometown();
+    lp.hometownRegionId = h.id;
+    lp.hometownProvince = h.province;
+    lp.overall = clamp(lp.overall, 51, 56);
+    lp.potential = randInt(92, 97);
+    lp.peakAge = randInt(30, 33);
+    lp.personality.workEthic = clamp(Math.max(lp.personality.workEthic, 80), 80, 96);
+    lp.personality.clutch = clamp(Math.max(lp.personality.clutch, 78), 78, 96);
+    lp.contractYears = 3;
+    lp.scoutNoise = randInt(-5, 5);
+    lp.isLegendProspect = true;
+    pool.push(lp);
+  }
+  return pool.sort((a, b) => (b.isLegendProspect ? 1 : 0) - (a.isLegendProspect ? 1 : 0) || b.potential - a.potential);
 }
 
 function shuffleArray<T>(arr: T[]): T[] {
@@ -741,7 +771,12 @@ export function generateOverseasReturnees(count = randInt(2, 3), teamIds?: strin
   return list.sort((a, b) => b.overall - a.overall);
 }
 
-export function generateSponsorOffers(team: Team, region: RegionInfo, seasonsPlayed = 0): OfferPool {
+export function generateSponsorOffers(
+  team: Team,
+  region: RegionInfo,
+  seasonsPlayed = 0,
+  hasLegendSponsorUnlock = false,
+): OfferPool {
   const rankFactor = team.lastRank <= 2 ? 1.3 : team.lastRank <= 5 ? 1.1 : 0.92;
   const loyaltyFactor = 0.78 + team.fanLoyalty / 200;
   const marketFactor = region.marketScore;
@@ -887,6 +922,23 @@ export function generateSponsorOffers(team: Team, region: RegionInfo, seasonsPla
       unlockConditionText: '통산 우승 2회 + 팬심 85+ + 구장 Lv.4 이상',
     },
   ];
+
+  if (hasLegendSponsorUnlock) {
+    namingOffers.push({
+      id: uid('ns'),
+      name: '글로벌 아펙스',
+      tier: 5,
+      industry: '초특급/전설해금',
+      annualSupport: Math.round(46 * power * 10) / 10,
+      bonusTarget: 'champion',
+      bonusGoalType: 'champion',
+      bonusAmount: Math.round(45 * bonusMarket * 10) / 10,
+      yearsLeft: 3,
+      pressure: 65,
+      description: '전설 해금 전용 초특급 스폰서 · 우승 시 초대형 보너스',
+      unlocked: true,
+    });
+  }
 
   const megaUnlocked = team.facilities.stadiumLevel >= 2 || seasonsPlayed >= 1;
   const solarUnlocked = team.facilities.stadiumLevel >= 3 || team.facilities.dome || team.lastRank <= 4;
@@ -1258,7 +1310,7 @@ export function createNewGame(config: {
   primaryColor: string;
   secondaryColor: string;
   emblem: string;
-  jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan';
+  jerseyStyle?: JerseyStyle;
   startTier: 1 | 2;
 }): GameState {
   recentUsedNames.clear();

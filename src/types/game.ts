@@ -169,6 +169,7 @@ export interface Player {
   jerseyNumber?: number; // 등번호
   postedFromTeamId?: string | null; // 포스팅 진출 원소속팀
   isIntlAmateur?: boolean; // 국제 아마추어 직영 스카우트 출신
+  isLegendProspect?: boolean; // 클래식 레전드 드래프트 특별 유망주
 }
 
 export interface VipOverseasAuction {
@@ -450,6 +451,41 @@ export interface TeamFinances {
   avgAttendance: number;
 }
 
+export type JerseyStyle = 'classic' | 'pinstripe' | 'vneck' | 'raglan' | 'retro' | 'gold';
+
+export type UnlockId =
+  | 'gold_dynasty_theme'
+  | 'retro_uniform'
+  | 'legend_draft_pool'
+  | 'global_scout_network'
+  | 'legend_sponsor_slot'
+  | 'national_first_pick'
+  | 'free_club_transfer'
+  | 'scout_accuracy_boost';
+
+export type SeasonQuestType =
+  | 'homeRunKing'
+  | 'teamEraSub39'
+  | 'localPride'
+  | 'youthBreakout'
+  | 'winStreak5'
+  | 'attendanceBoom'
+  | 'farmGraduate'
+  | 'bullpenLockdown';
+
+export interface SeasonQuest {
+  id: string;
+  year: number;
+  type: SeasonQuestType;
+  title: string;
+  description: string;
+  target: number;
+  rewardAp: number;
+  rewardCash: number;
+  rewardLoyalty: number;
+  claimed: boolean;
+}
+
 export interface TeamBranding {
   baseName: string; // 마스코트/애칭 (e.g., 웨이브스)
   fullName: string; // {지역} {네이밍스폰서(3자)} {이름}
@@ -457,7 +493,7 @@ export interface TeamBranding {
   primaryColor: string;
   secondaryColor: string;
   emblem: string; // emoji/icon key
-  jerseyStyle?: 'classic' | 'pinstripe' | 'vneck' | 'raglan';
+  jerseyStyle?: JerseyStyle;
 }
 
 export interface TeamRecord {
@@ -756,4 +792,11 @@ export interface GameState {
   onboardingDone?: boolean;
   quickstartDismissed?: boolean;
   quickstartSteps?: { roster?: boolean; liveMatch?: boolean; manage?: boolean };
+  seasonQuests?: SeasonQuest[];
+  maxWinStreakThisYear?: number;
+  profitStreak?: number;
+  intlAmateursSignedTotal?: number;
+  apSupportUsedYear?: number;
+  hardcoreTitles?: number;
+  unlockedPerks?: UnlockId[];
 }

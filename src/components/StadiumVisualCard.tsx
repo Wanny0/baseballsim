@@ -45,13 +45,16 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
   const scoreboardX = 160 - scoreboardW / 2;
   const scoreboardY = standTopY - scoreboardH - (dome || superDome ? 2 : 5);
 
+  const isDynastyTheme = team.branding.jerseyStyle === 'gold' || team.championships >= 3;
+
   return (
-    <div className={`bg-slate-950/80 border rounded-2xl p-3 space-y-2.5 ${superDome ? 'border-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.12)]' : 'border-slate-800'}`}>
+    <div className={`bg-slate-950/80 border rounded-2xl p-3 space-y-2.5 ${superDome || isDynastyTheme ? 'border-amber-400/60 shadow-[0_0_24px_rgba(251,191,36,0.18)]' : 'border-slate-800'}`}>
       <div className="flex items-center justify-between text-xs gap-2">
         <div className="min-w-0">
           <div className="font-bold text-slate-100 truncate flex items-center gap-1.5">
             <span>{stadiumName}</span>
             {superDome && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 shrink-0">슈퍼돔</span>}
+            {isDynastyTheme && <span className="text-[9px] px-1.5 py-0.5 rounded bg-yellow-400/20 text-yellow-200 border border-yellow-300/50 shrink-0">🏆 왕조 테마</span>}
           </div>
           <div className="text-[10px] text-slate-400">
             수용 {capacity.toLocaleString()}석 · {superDome ? 'MLB급 복합 돔구장' : dome ? '돔구장 (전천후)' : '야외구장'}

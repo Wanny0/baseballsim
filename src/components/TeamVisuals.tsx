@@ -195,7 +195,7 @@ export const EmblemVector: React.FC<EmblemProps> = ({ emblem, accentColor = '#fb
 };
 
 interface LogoProps {
-  branding: Pick<TeamBranding, 'primaryColor' | 'secondaryColor' | 'emblem' | 'shortName'>;
+  branding: Pick<TeamBranding, 'primaryColor' | 'secondaryColor' | 'emblem' | 'shortName' | 'jerseyStyle'>;
   size?: number;
 }
 
@@ -207,6 +207,7 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
   const clipId = `lc-${uid}`;
   const ribbonGrad = `rb-${uid}`;
   const medGlowId = `mg-${uid}`;
+  const isGold = branding.jerseyStyle === 'gold';
 
   return (
     <svg
@@ -214,7 +215,11 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
       height={size}
       viewBox="0 0 120 120"
       className="shrink-0"
-      style={{ filter: `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 8px ${branding.primaryColor}55)` }}
+      style={{
+        filter: isGold
+          ? `drop-shadow(0 6px 14px rgba(0,0,0,0.7)) drop-shadow(0 0 11px rgba(251,191,36,0.55))`
+          : `drop-shadow(0 6px 14px rgba(0,0,0,0.65)) drop-shadow(0 0 8px ${branding.primaryColor}55)`,
+      }}
     >
       <defs>
         <linearGradient id={shieldGrad} x1="15%" y1="0%" x2="85%" y2="100%">
@@ -223,10 +228,21 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
           <stop offset="100%" stopColor="#0f172a" />
         </linearGradient>
         <linearGradient id={rimGrad} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
-          <stop offset="38%" stopColor={branding.secondaryColor} />
-          <stop offset="72%" stopColor="#f8fafc" stopOpacity="0.88" />
-          <stop offset="100%" stopColor="#64748b" />
+          {isGold ? (
+            <>
+              <stop offset="0%" stopColor="#fef08a" />
+              <stop offset="38%" stopColor="#f59e0b" />
+              <stop offset="72%" stopColor="#fef9c3" />
+              <stop offset="100%" stopColor="#b45309" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.98" />
+              <stop offset="38%" stopColor={branding.secondaryColor} />
+              <stop offset="72%" stopColor="#f8fafc" stopOpacity="0.88" />
+              <stop offset="100%" stopColor="#64748b" />
+            </>
+          )}
         </linearGradient>
         <linearGradient id={glossGrad} x1="0%" y1="0%" x2="65%" y2="70%">
           <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
@@ -235,8 +251,8 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
         </linearGradient>
         <linearGradient id={ribbonGrad} x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stopColor="#ffffff" stopOpacity="0.35" />
-          <stop offset="22%" stopColor={branding.secondaryColor} />
-          <stop offset="100%" stopColor={branding.secondaryColor} />
+          <stop offset="22%" stopColor={isGold ? '#fbbf24' : branding.secondaryColor} />
+          <stop offset="100%" stopColor={isGold ? '#d97706' : branding.secondaryColor} />
         </linearGradient>
         <radialGradient id={medGlowId} cx="50%" cy="38%" r="58%">
           <stop offset="0%" stopColor="#1e293b" />
@@ -256,8 +272,8 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
       <path
         d="M60 10 L106 24 V58 C106 87 82.5 102 60 111 C37.5 102 14 87 14 58 V24 Z"
         fill={`url(#${shieldGrad})`}
-        stroke={branding.secondaryColor}
-        strokeWidth="2.4"
+        stroke={isGold ? '#fbbf24' : branding.secondaryColor}
+        strokeWidth={isGold ? '3' : '2.4'}
       />
 
       {/* Clipped Interior Highlights */}
@@ -267,31 +283,39 @@ export const TeamLogo: React.FC<LogoProps> = ({ branding, size = 48 }) => {
           <path
             key={deg}
             d="M60 46 L54 -2 L66 -2 Z"
-            fill="#ffffff"
-            fillOpacity="0.12"
+            fill={isGold ? '#fef08a' : '#ffffff'}
+            fillOpacity={isGold ? '0.18' : '0.12'}
             transform={`rotate(${deg} 60 46)`}
           />
         ))}
         {/* Subtle dark lower band for depth */}
         <path d="M8 62 L60 80 L112 62 V118 H8 Z" fill="#020617" fillOpacity="0.34" />
         {/* Inner silver bevel line */}
-        <path d="M60 15 L101 27.5 V57 C101 83 80 97 60 105.5 C40 97 19 83 19 57 V27.5 Z" fill="none" stroke="rgba(255,255,255,0.42)" strokeWidth="1.6" />
+        <path d="M60 15 L101 27.5 V57 C101 83 80 97 60 105.5 C40 97 19 83 19 57 V27.5 Z" fill="none" stroke={isGold ? 'rgba(254,240,138,0.6)' : 'rgba(255,255,255,0.42)'} strokeWidth="1.6" />
         {/* Glossy studio sweep */}
         <path d="M8 4 H102 L26 92 H8 Z" fill={`url(#${glossGrad})`} />
       </g>
 
       {/* Large High-Contrast Center Emblem Medallion */}
       <circle cx="60" cy="46" r="32.5" fill="rgba(2,6,23,0.55)" />
-      <circle cx="60" cy="46" r="30.5" fill={`url(#${medGlowId})`} stroke={branding.secondaryColor} strokeWidth="2.8" />
-      <circle cx="60" cy="46" r="27" fill="none" stroke="#ffffff" strokeOpacity="0.28" strokeWidth="1.2" />
+      <circle cx="60" cy="46" r="30.5" fill={`url(#${medGlowId})`} stroke={isGold ? '#fbbf24' : branding.secondaryColor} strokeWidth="2.8" />
+      <circle cx="60" cy="46" r="27" fill="none" stroke={isGold ? '#fef08a' : '#ffffff'} strokeOpacity={isGold ? '0.45' : '0.28'} strokeWidth="1.2" />
       <g transform="translate(33.4, 19.4) scale(1.48)">
-        <EmblemVector emblem={branding.emblem} accentColor={branding.secondaryColor} size={36} />
+        <EmblemVector emblem={branding.emblem} accentColor={isGold ? '#fbbf24' : branding.secondaryColor} size={36} />
       </g>
+      {isGold && (
+        <path
+          d="M60 5.5 L62.6 10.8 L68.4 11.6 L64.2 15.6 L65.2 21.3 L60 18.5 L54.8 21.3 L55.8 15.6 L51.6 11.6 L57.4 10.8 Z"
+          fill="#fef08a"
+          stroke="#92400e"
+          strokeWidth="1.2"
+        />
+      )}
 
       {/* Bold Modern Nameplate Banner */}
       <path d="M12 81 L18 77 H102 L108 81 L104 103 H16 Z" fill="#020617" fillOpacity="0.72" />
-      <rect x="14" y="79" width="92" height="23" rx="5.5" fill="#0f172a" stroke="#f8fafc" strokeOpacity="0.75" strokeWidth="1.6" />
-      <rect x="16.5" y="81.3" width="87" height="18.4" rx="4" fill={branding.secondaryColor} />
+      <rect x="14" y="79" width="92" height="23" rx="5.5" fill="#0f172a" stroke={isGold ? '#fef08a' : '#f8fafc'} strokeOpacity="0.82" strokeWidth="1.6" />
+      <rect x="16.5" y="81.3" width="87" height="18.4" rx="4" fill={isGold ? '#fbbf24' : branding.secondaryColor} />
       <rect x="16.5" y="81.3" width="87" height="7" rx="3.5" fill={`url(#${ribbonGrad})`} fillOpacity="0.65" />
       <text x="60" y="96.2" textAnchor="middle" fontSize="15" fontWeight="900" letterSpacing="1" fill="#0f172a">
         {branding.shortName.slice(0, 3)}
@@ -312,23 +336,42 @@ export const TeamUniform: React.FC<UniformProps> = ({ branding, size = 64, varia
   const shadeId = `sh-${uid}`;
   const bodyClipId = `bc-${uid}`;
   const style = branding.jerseyStyle ?? 'classic';
+  const isGold = style === 'gold';
+  const isRetro = style === 'retro';
 
   const isAway = variant === 'away';
-  const bodyFill = isAway
+  const bodyFill = isGold
+    ? isAway
+      ? '#111827'
+      : branding.primaryColor
+    : isRetro
+    ? isAway
+      ? '#bae6fd'
+      : '#fef3c7'
+    : isAway
     ? style === 'vneck'
       ? '#1e293b'
       : '#cbd5e1'
     : style === 'vneck'
     ? branding.primaryColor
     : '#f8fafc';
-  const textFill = isAway
+  const accentColor = isGold ? '#fbbf24' : branding.secondaryColor;
+  const textFill = isGold
+    ? '#fef08a'
+    : isRetro
+    ? '#7f1d1d'
+    : isAway
     ? style === 'vneck'
       ? branding.secondaryColor
       : branding.primaryColor
     : style === 'vneck'
     ? '#f8fafc'
     : branding.primaryColor;
-  const textStroke = isAway
+  const textStroke = isGold
+    ? '#451a03'
+    : isRetro
+    ? '#fffbeb'
+    : isAway
     ? style === 'vneck'
       ? '#0f172a'
       : '#f8fafc'
@@ -336,13 +379,13 @@ export const TeamUniform: React.FC<UniformProps> = ({ branding, size = 64, varia
     ? '#0f172a'
     : '#ffffff';
   const sleeveFill = style === 'raglan' ? branding.primaryColor : bodyFill;
-  const stripeStroke = isAway ? '#0f172a' : branding.primaryColor;
+  const stripeStroke = isGold ? '#fbbf24' : isAway ? '#0f172a' : branding.primaryColor;
 
   return (
     <svg width={size} height={size} viewBox="0 0 140 140" className="shrink-0 drop-shadow-md">
       <defs>
         <pattern id={stripeId} width="8" height="8" patternUnits="userSpaceOnUse">
-          <line x1="0" y1="0" x2="0" y2="8" stroke={stripeStroke} strokeWidth="1.5" strokeOpacity="0.35" />
+          <line x1="0" y1="0" x2="0" y2="8" stroke={stripeStroke} strokeWidth={isGold ? '1.2' : '1.5'} strokeOpacity={isGold ? '0.28' : '0.35'} />
         </pattern>
         <linearGradient id={shadeId} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#020617" stopOpacity="0.28" />
@@ -361,11 +404,17 @@ export const TeamUniform: React.FC<UniformProps> = ({ branding, size = 64, varia
       <path d="M100 28 L128 49 L115 70 L98 56 Z" fill={sleeveFill} stroke="#1e293b" strokeWidth="2.2" strokeLinejoin="round" />
 
       {/* Torso Silhouette */}
-      <path d="M40 28 L57 22 Q70 33 83 22 L100 28 L100 120 Q70 127 40 120 Z" fill={bodyFill} stroke="#1e293b" strokeWidth="2.2" strokeLinejoin="round" />
+      <path d="M40 28 L57 22 Q70 33 83 22 L100 28 L100 120 Q70 127 40 120 Z" fill={bodyFill} stroke={isGold ? '#f59e0b' : '#1e293b'} strokeWidth={isGold ? '2.6' : '2.2'} strokeLinejoin="round" />
 
       {/* Torso Patterns & Cylindrical Fabric Shading */}
       <g clipPath={`url(#${bodyClipId})`}>
-        {style === 'pinstripe' && <rect x="38" y="20" width="64" height="108" fill={`url(#${stripeId})`} />}
+        {(style === 'pinstripe' || isGold) && <rect x="38" y="20" width="64" height="108" fill={`url(#${stripeId})`} />}
+        {isRetro && (
+          <>
+            <rect x="38" y="70" width="64" height="5" fill={branding.primaryColor} opacity="0.88" />
+            <rect x="38" y="76" width="64" height="3" fill={branding.secondaryColor} opacity="0.9" />
+          </>
+        )}
         {style === 'raglan' && (
           <>
             <path d="M40 28 L56 22 L42 56 Z" fill={branding.primaryColor} />
@@ -373,42 +422,48 @@ export const TeamUniform: React.FC<UniformProps> = ({ branding, size = 64, varia
           </>
         )}
         <path d="M41 30 L57 24 M99 30 L83 24" stroke="rgba(255,255,255,0.35)" strokeWidth="1.4" />
-        <path d="M40 116 Q70 122 100 116" fill="none" stroke={branding.secondaryColor} strokeWidth="2.2" strokeOpacity="0.65" />
+        <path d="M40 116 Q70 122 100 116" fill="none" stroke={accentColor} strokeWidth={isGold ? '3' : '2.2'} strokeOpacity={isGold ? '0.9' : '0.65'} />
         <rect x="38" y="20" width="64" height="108" fill={`url(#${shadeId})`} />
       </g>
 
       {/* Neckline & Collar Piping */}
       <path d="M55 22 Q70 36 85 22" fill="none" stroke="#0f172a" strokeWidth="4.2" strokeLinecap="round" />
-      <path d="M56 22 Q70 35 84 22" fill="none" stroke={branding.secondaryColor} strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M56 22 Q70 35 84 22" fill="none" stroke={accentColor} strokeWidth="2.4" strokeLinecap="round" />
 
       {/* Placket & Buttons */}
       {style !== 'vneck' ? (
         <>
-          <line x1="70" y1="30" x2="70" y2="122" stroke={branding.primaryColor} strokeWidth="2" strokeOpacity="0.55" />
+          <line x1="70" y1="30" x2="70" y2="122" stroke={isGold ? '#fbbf24' : branding.primaryColor} strokeWidth="2" strokeOpacity="0.65" />
           <line x1="71.4" y1="30" x2="71.4" y2="122" stroke="rgba(255,255,255,0.35)" strokeWidth="0.9" />
           {[44, 62, 80, 98, 112].map((cy) => (
-            <circle key={cy} cx="70" cy={cy} r="2" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="0.7" />
+            <circle key={cy} cx="70" cy={cy} r="2" fill={accentColor} stroke="#0f172a" strokeWidth="0.7" />
           ))}
         </>
       ) : (
-        <path d="M57 23 L70 42 L83 23" fill="none" stroke={branding.secondaryColor} strokeWidth="2.4" strokeLinejoin="round" />
+        <path d="M57 23 L70 42 L83 23" fill="none" stroke={accentColor} strokeWidth="2.4" strokeLinejoin="round" />
       )}
 
       {/* Double Sleeve Piping */}
-      <line x1="14" y1="50" x2="26" y2="68" stroke={branding.primaryColor} strokeWidth="3.4" />
-      <line x1="16.5" y1="48" x2="28" y2="66" stroke={branding.secondaryColor} strokeWidth="1.7" />
-      <line x1="126" y1="50" x2="114" y2="68" stroke={branding.primaryColor} strokeWidth="3.4" />
-      <line x1="123.5" y1="48" x2="112" y2="66" stroke={branding.secondaryColor} strokeWidth="1.7" />
+      <line x1="14" y1="50" x2="26" y2="68" stroke={isGold ? '#fbbf24' : branding.primaryColor} strokeWidth="3.4" />
+      <line x1="16.5" y1="48" x2="28" y2="66" stroke={accentColor} strokeWidth="1.7" />
+      <line x1="126" y1="50" x2="114" y2="68" stroke={isGold ? '#fbbf24' : branding.primaryColor} strokeWidth="3.4" />
+      <line x1="123.5" y1="48" x2="112" y2="66" stroke={accentColor} strokeWidth="1.7" />
 
       {/* Shoulder Patch */}
-      <circle cx="29" cy="49" r="4.8" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="1.1" />
+      <circle cx="29" cy="49" r="4.8" fill={accentColor} stroke="#0f172a" strokeWidth="1.1" />
       <circle cx="29" cy="49" r="2.2" fill={branding.primaryColor} />
-      <circle cx="111" cy="49" r="4.8" fill={branding.secondaryColor} stroke="#0f172a" strokeWidth="1.1" />
+      <circle cx="111" cy="49" r="4.8" fill={accentColor} stroke="#0f172a" strokeWidth="1.1" />
       <circle cx="111" cy="49" r="2.2" fill={branding.primaryColor} />
 
       {/* Subtle Chest Crest Accent */}
-      <circle cx="52" cy="86" r="5" fill={branding.primaryColor} fillOpacity="0.85" stroke={branding.secondaryColor} strokeWidth="1.2" />
-      <circle cx="52" cy="86" r="2" fill={branding.secondaryColor} />
+      {isGold ? (
+        <path d="M52 80 L53.6 83.6 L57.5 84 L54.6 86.7 L55.4 90.5 L52 88.5 L48.6 90.5 L49.4 86.7 L46.5 84 L50.4 83.6 Z" fill="#fbbf24" stroke="#78350f" strokeWidth="0.9" />
+      ) : (
+        <>
+          <circle cx="52" cy="86" r="5" fill={branding.primaryColor} fillOpacity="0.85" stroke={accentColor} strokeWidth="1.2" />
+          <circle cx="52" cy="86" r="2" fill={accentColor} />
+        </>
+      )}
 
       {/* Chest Wordmark & Front Number */}
       <text x="70" y="62" textAnchor="middle" fontSize="16.5" fontWeight="900" letterSpacing="0.7" fill={textFill} stroke={textStroke} strokeWidth="1" paintOrder="stroke">

@@ -12,6 +12,7 @@ import {
   formatPersonalityGrade,
   getAiRosterRecommendations,
   getEffectiveDefense,
+  getEffectiveScoutRating,
   getEffectiveStrategy,
   getPlayerBattingMetrics,
   getPlayerPitchingMetrics,
@@ -178,7 +179,7 @@ export const RosterTab: React.FC<Props> = ({
   onEditPlayerRatings,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
-  const scoutRating = scoutCoach?.rating ?? 55;
+  const scoutRating = getEffectiveScoutRating(userTeam, state);
   const scoutStyle = scoutCoach?.style;
   const forcedIds = userTeam.forcedStarterIds ?? [];
   const [sub, setSub] = useState<'all' | 'batters' | 'pitchers' | 'strategy' | 'coaches'>('all');

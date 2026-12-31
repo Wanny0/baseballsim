@@ -2,6 +2,7 @@ export interface BillingEntitlements {
   proPackUnlocked: boolean;
   purchasedAt?: number;
   isTestMode?: boolean;
+  proTrialUntil?: number;
 }
 
 export const PRO_PACK_PRODUCT = {
@@ -23,6 +24,7 @@ export function loadEntitlements(): BillingEntitlements {
       proPackUnlocked: Boolean(parsed.proPackUnlocked),
       purchasedAt: parsed.purchasedAt,
       isTestMode: Boolean(parsed.isTestMode),
+      proTrialUntil: typeof parsed.proTrialUntil === 'number' ? parsed.proTrialUntil : undefined,
     };
   } catch {
     return { proPackUnlocked: false };
@@ -38,8 +40,31 @@ function saveEntitlements(ent: BillingEntitlements): void {
   }
 }
 
-export function purchaseProPack(): BillingEntitlements {
+export function isProActive(ent?: BillingEntitlements): boolean {
+  const cur = ent ?? loadEntitlements();
+  return cur.proPackUnlocked || (cur.proTrialUntil ?? 0) > Date.now();
+}
+
+export function getProTrialRemainingMs(ent?: BillingEntitlements): number {
+  const cur = ent ?? loadEntitlements();
+  return Math.max(0, (cur.proTrialUntil ?? 0) - Date.now());
+}
+
+export function activateProTrial(hours = 24): BillingEntitlements {
+  const prev = loadEntitlements();
+  const base = Math.max(Date.now(), prev.proTrialUntil ?? 0);
   const ent: BillingEntitlements = {
+    ...prev,
+    proTrialUntil: base + hours * 3600_000,
+  };
+  saveEntitlements(ent);
+  return ent;
+}
+
+export function purchaseProPack(): BillingEntitlements {
+  const prev = loadEntitlements();
+  const ent: BillingEntitlements = {
+    ...prev,
     proPackUnlocked: true,
     purchasedAt: Date.now(),
     isTestMode: false,
@@ -57,9 +82,10 @@ export function restorePurchases(): { ok: boolean; entitlements: BillingEntitlem
 }
 
 export function setTestProPack(unlocked: boolean): BillingEntitlements {
+  const prev = loadEntitlements();
   const ent: BillingEntitlements = unlocked
-    ? { proPackUnlocked: true, purchasedAt: Date.now(), isTestMode: true }
-    : { proPackUnlocked: false, isTestMode: false };
+    ? { ...prev, proPackUnlocked: true, purchasedAt: Date.now(), isTestMode: true }
+    : { proPackUnlocked: false, isTestMode: false, proTrialUntil: prev.proTrialUntil };
   saveEntitlements(ent);
   return ent;
 }

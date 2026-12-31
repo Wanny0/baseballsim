@@ -9,6 +9,7 @@ import {
   Player,
   PlayerSeasonStats,
   Position,
+  Province,
   RegionInfo,
   StadiumNamingDeal,
   Strategy,
@@ -17,20 +18,29 @@ import {
 } from '../types/game';
 import {
   AI_TEAM_PRESETS,
+  ANGLO_FIRST_NAMES,
+  ANGLO_LAST_NAMES,
   ASIAN_NAMES,
   ASIAN_NAME_PARTS,
+  ASIAN_NATION_WEIGHTS,
   ASIAN_NATIONALITIES,
+  DUTCH_FIRST_NAMES,
+  DUTCH_LAST_NAMES,
   FOREIGN_FIRST_NAMES,
   FOREIGN_LAST_NAMES,
+  FOREIGN_NATION_WEIGHTS,
+  INTL_AMATEUR_NATION_WEIGHTS,
   KOR_FIRST_NAMES,
   KOR_LAST_NAMES,
+  LATIN_FIRST_NAMES,
+  LATIN_LAST_NAMES,
   NAMING_SPONSOR_POOL,
-  NATIONALITIES,
   REGIONS,
   STADIUM_BRAND_POOL,
   SUB_SPONSOR_BRANDS,
   formatTeamFullName,
 } from '../data/world';
+import { pickWeightedHometown } from '../data/hometowns';
 
 let idCounter = 1;
 export function uid(prefix: string): string {
@@ -231,6 +241,28 @@ export function randomKoreanName(): string {
   return `${pick(KOR_LAST_NAMES)}${pick(KOR_FIRST_NAMES)}`;
 }
 
+function pickWeightedNation(list: readonly { nation: string; weight: number }[]): string {
+  const total = list.reduce((acc, item) => acc + item.weight, 0);
+  let r = Math.random() * total;
+  for (const item of list) {
+    r -= item.weight;
+    if (r <= 0) return item.nation;
+  }
+  return list[0].nation;
+}
+
+export function pickWeightedForeignNationality(): string {
+  return pickWeightedNation(FOREIGN_NATION_WEIGHTS);
+}
+
+export function pickWeightedAsianNationality(): (typeof ASIAN_NATIONALITIES)[number] {
+  return pickWeightedNation(ASIAN_NATION_WEIGHTS) as (typeof ASIAN_NATIONALITIES)[number];
+}
+
+export function pickWeightedIntlAmateurNationality(): string {
+  return pickWeightedNation(INTL_AMATEUR_NATION_WEIGHTS);
+}
+
 export function randomForeignName(): string {
   return `${pick(FOREIGN_FIRST_NAMES)} ${pick(FOREIGN_LAST_NAMES)}`;
 }
@@ -241,6 +273,14 @@ export function randomAsianName(nat: (typeof ASIAN_NATIONALITIES)[number]): stri
   if (nat === '대만') return `${pick(parts.last)}${pick(parts.first)}`;
   if (nat === '호주') return `${pick(parts.first)} ${pick(parts.last)}`;
   return `${pick(parts.last)} ${pick(parts.first)}`;
+}
+
+export function randomNameByNationality(nat: string): string {
+  if (nat === '대한민국') return randomKoreanName();
+  if (nat === '일본' || nat === '대만' || nat === '호주') return randomAsianName(nat);
+  if (nat === '미국' || nat === '캐나다') return `${pick(ANGLO_FIRST_NAMES)} ${pick(ANGLO_LAST_NAMES)}`;
+  if (nat === '네덜란드') return `${pick(DUTCH_FIRST_NAMES)} ${pick(DUTCH_LAST_NAMES)}`;
+  return `${pick(LATIN_FIRST_NAMES)} ${pick(LATIN_LAST_NAMES)}`;
 }
 
 const recentUsedNames = new Set<string>();
@@ -259,6 +299,7 @@ export function generatePlayer(opts: {
   stdOvr?: number;
   isForeign?: boolean;
   isAsianQuota?: boolean;
+  nationality?: string;
   rosterLevel?: 1 | 2;
   salary?: number;
   usedNames?: Set<string>;
@@ -270,9 +311,14 @@ export function generatePlayer(opts: {
   const targetMean = opts.meanOvr ?? 58;
   const targetStd = opts.stdOvr ?? 7.5;
   const baseAbility = clamp(gaussian(targetMean, targetStd), 34, 88);
-  const asianNat = isAsianQuota ? pick(ASIAN_NATIONALITIES) : null;
-  const pickOneName = () =>
-    isAsianQuota && asianNat ? randomAsianName(asianNat) : isForeign ? randomForeignName() : randomKoreanName();
+  const chosenNationality =
+    opts.nationality ??
+    (isAsianQuota
+      ? pickWeightedAsianNationality()
+      : isForeign
+      ? pickWeightedForeignNationality()
+      : '대한민국');
+  const pickOneName = () => randomNameByNationality(chosenNationality);
   let playerName = pickOneName();
   for (let tries = 0; tries < 30; tries += 1) {
     const taken = recentUsedNames.has(playerName) || Boolean(opts.usedNames?.has(playerName));
@@ -291,7 +337,7 @@ export function generatePlayer(opts: {
     isForeign,
     isAsianQuota,
     kboForeignSeasons: isForeign ? 0 : undefined,
-    nationality: asianNat ?? (isForeign ? pick(NATIONALITIES) : '대한민국'),
+    nationality: chosenNationality,
     teamId: opts.teamId,
     rosterLevel: opts.rosterLevel ?? 1,
     salary: 1,
@@ -366,7 +412,7 @@ export function generatePlayer(opts: {
     player.preferredRole = opts.position === 'SP' ? 'SP' : player.overall >= 60 && Math.random() < 0.35 ? 'CL' : 'RP';
   }
   if (!isForeign) {
-    const homeReg = pick(REGIONS);
+    const homeReg = pickWeightedHometown();
     player.hometownRegionId = homeReg.id;
     player.hometownProvince = homeReg.province;
   }
@@ -510,7 +556,7 @@ export function generateRosterForTeam(teamId: string, meanOvr = 58): Player[] {
 export function generateDraftPool(year: number, userProvince?: string, academyLevel = 0): Player[] {
   const positions: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   const pool: Player[] = [];
-  const provRegions = userProvince ? REGIONS.filter((r) => r.province === userProvince) : [];
+  const targetProv = userProvince as Province | undefined;
   for (let i = 0; i < 50; i++) {
     const pos = pick(positions);
     const p = generatePlayer({
@@ -536,12 +582,12 @@ export function generateDraftPool(year: number, userProvince?: string, academyLe
       p.overall = calcOverall(p);
     }
     if (!p.hometownRegionId || !p.hometownProvince) {
-      const fallbackReg = pick(REGIONS);
+      const fallbackReg = pickWeightedHometown();
       p.hometownRegionId = fallbackReg.id;
       p.hometownProvince = fallbackReg.province;
     }
-    if (i < 6 && provRegions.length > 0) {
-      const reg = pick(provRegions);
+    if (i < 6 && targetProv) {
+      const reg = pickWeightedHometown(targetProv);
       p.hometownRegionId = reg.id;
       p.hometownProvince = reg.province;
       const acPotBoost = academyLevel >= 3 ? 4 : academyLevel >= 2 ? 2 : 0;
@@ -676,7 +722,7 @@ export function generateOverseasReturnees(count = randInt(2, 3), teamIds?: strin
       rosterLevel: 1,
       salary: cfg.salary,
     });
-    const reg = pick(REGIONS);
+    const reg = pickWeightedHometown();
     p.nationality = '대한민국';
     p.isForeign = false;
     p.isAsianQuota = false;

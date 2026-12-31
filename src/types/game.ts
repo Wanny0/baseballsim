@@ -284,6 +284,12 @@ export interface FarmStats {
   so: number;
 }
 
+export type GameDifficulty = 'rookie' | 'normal' | 'veteran' | 'legend';
+export type GrowthCurveSpeed = 'slow' | 'normal' | 'fast' | 'superstar';
+export type AgingRate = 'slow' | 'normal' | 'fast';
+export type InjuryFrequency = 'off' | 'low' | 'normal' | 'high';
+export type InjurySeverity = 'mild' | 'normal' | 'severe';
+
 export interface GameOptions {
   allowManualLineup: boolean; // true: 단장이 타순·포지션·로테이션 직접 수정 가능
   regionalFirstPick: boolean; // true: 연고지 도내 1차 우선 지명 활성화
@@ -291,6 +297,13 @@ export interface GameOptions {
   soundEnabled?: boolean; // true: 효과음 활성화
   soundVolume?: number; // 0..1 볼륨
   autoSaveEnabled?: boolean; // true: 자동 저장 및 30일 보관·월간 백업 활성화 (기본 true)
+  difficulty?: GameDifficulty;
+  growthCurveSpeed?: GrowthCurveSpeed;
+  agingRate?: AgingRate;
+  injuryFrequency?: InjuryFrequency;
+  injurySeverity?: InjurySeverity;
+  extraTrainingSessions?: 0 | 5 | 10 | 99;
+  allowRepeatTraining?: boolean;
 }
 
 export type CoachRole = 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical';

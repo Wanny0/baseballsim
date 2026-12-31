@@ -8,6 +8,7 @@ import {
   Facilities,
   FaCompOffer,
   GameLogSummary,
+  GameOptions,
   GameState,
   HofCandidate,
   LeagueAllTimeRecords,
@@ -36,6 +37,7 @@ import {
   VipOverseasAuction,
 } from '../types/game';
 import { REGIONS, formatTeamFullName } from '../data/world';
+import { HOMETOWN_MAP } from '../data/hometowns';
 import {
   autoSetLineupAndRotation,
   calcOverall,
@@ -52,9 +54,11 @@ import {
   generateSchedule,
   generateSponsorOffers,
   getEffectiveDefense,
+  pickWeightedIntlAmateurNationality,
   preserveAndPatchLineupAndRotation,
   rand,
   randInt,
+  randomNameByNationality,
   uid,
 } from './generator';
 
@@ -187,16 +191,35 @@ export const LANDMARK_ANNUAL_INCOME = [0, 15, 35, 65] as const;
 export const LANDMARK_STAGE_NAMES = ['미건립', '1단계: 호텔·쇼핑몰', '2단계: 복합 문화센터', '3단계: 야구 테마파크'] as const;
 export const INTL_AMATEUR_SCOUT_COST = 45;
 export const COACH_MLB_TRAINING_COST = 35;
+export const SPECIAL_TRAINING_POT_COST = 25; // PRO 잠재력 돌파 특훈 비용(억)
 export const MENTAL_CARE_COSTS = { clutch: 20, workEthic: 18, loyalty: 15 } as const;
 export const MENTAL_CARE_MAX_PER_YEAR = 5;
 export const CAP_DIET_PRESETS = [0, 15, 30, 50] as const;
 
-export function getSpecialTrainingProfile(team: Team): {
+export function getDifficultyModifiers(options?: GameOptions): {
+  userPerf: number;
+  aiPerf: number;
+  revMult: number;
+  tradeAiMarkup: number;
+  missLimit: number;
+} {
+  const diff = options?.difficulty ?? 'normal';
+  if (diff === 'rookie') return { userPerf: 1.4, aiPerf: -0.8, revMult: 1.18, tradeAiMarkup: 0.9, missLimit: 6 };
+  if (diff === 'veteran') return { userPerf: -0.4, aiPerf: 0.9, revMult: 0.92, tradeAiMarkup: 1.1, missLimit: 5 };
+  if (diff === 'legend') return { userPerf: -0.9, aiPerf: 1.7, revMult: 0.84, tradeAiMarkup: 1.22, missLimit: 4 };
+  return { userPerf: 0, aiPerf: 0, revMult: 1.0, tradeAiMarkup: 1.0, missLimit: 5 };
+}
+
+export function getSpecialTrainingProfile(
+  team: Team,
+  options?: GameOptions,
+): {
   maxPerYear: number;
   minGain: number;
   maxGain: number;
   statCap: number;
   hasFacilityBonus: boolean;
+  allowRepeat: boolean;
 } {
   const trLv = team.facilities.trainingLevel;
   const sciLv = team.facilities.sportsScienceLevel ?? 0;
@@ -206,7 +229,8 @@ export function getSpecialTrainingProfile(team: Team): {
     (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) +
     (sciLv >= 3 ? 2 : sciLv >= 2 ? 1 : 0) +
     (futLv >= 2 ? 2 : futLv >= 1 ? 1 : 0);
-  const maxPerYear = 5 + extraSessions;
+  const extraOpt = options?.extraTrainingSessions ?? 0;
+  const maxPerYear = extraOpt >= 99 ? 99 : 5 + extraSessions + extraOpt;
   const minGain = 3 + (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) + (sciLv >= 2 ? 1 : 0) + (futLv >= 2 ? 1 : 0);
   const maxGain =
     5 +
@@ -221,10 +245,14 @@ export function getSpecialTrainingProfile(team: Team): {
     maxGain,
     statCap,
     hasFacilityBonus: extraSessions > 0 || minGain > 3 || maxGain > 5,
+    allowRepeat: Boolean(options?.allowRepeatTraining),
   };
 }
 
-export function getMentalCareProfile(team: Team): {
+export function getMentalCareProfile(
+  team: Team,
+  options?: GameOptions,
+): {
   maxPerYear: number;
   minGain: number;
   maxGain: number;
@@ -240,7 +268,8 @@ export function getMentalCareProfile(team: Team): {
     (trLv >= 5 ? 2 : trLv >= 3 ? 1 : 0) +
     (sciLv >= 3 ? 2 : sciLv >= 1 ? 1 : 0) +
     (amLv >= 4 || musLv >= 1 ? 1 : 0);
-  const maxPerYear = MENTAL_CARE_MAX_PER_YEAR + extraSessions;
+  const extraOpt = options?.extraTrainingSessions ?? 0;
+  const maxPerYear = extraOpt >= 99 ? 99 : MENTAL_CARE_MAX_PER_YEAR + extraSessions + extraOpt;
   const minGain = 12 + (trLv >= 5 ? 4 : trLv >= 3 ? 2 : 0) + (sciLv >= 3 ? 5 : sciLv >= 1 ? 2 : 0);
   const maxGain = 18 + (trLv >= 5 ? 6 : trLv >= 3 ? 3 : 0) + (sciLv >= 3 ? 8 : sciLv >= 1 ? 3 : 0);
   const maxCap = sciLv >= 3 ? 99 : 95;
@@ -377,11 +406,11 @@ export function sanitizeGameState(state: GameState): GameState {
   state.draftPool = dedupePool(state.draftPool ?? []);
   state.foreignPool = dedupePool(state.foreignPool ?? []);
 
-  // 2a. Migrate domestic hometownProvince to the 9-province (도 단위) mapping
+  // 2a. Migrate domestic hometownProvince to the 9-province (도 단위) mapping across all 161 municipalities
   const migrateProvince = (list: Player[]) => {
     for (const p of list) {
       if (p.isForeign || !p.hometownRegionId) continue;
-      const reg = REGIONS.find((r) => r.id === p.hometownRegionId);
+      const reg = HOMETOWN_MAP.get(p.hometownRegionId) ?? REGIONS.find((r) => r.id === p.hometownRegionId);
       if (reg) p.hometownProvince = reg.province;
     }
   };
@@ -950,9 +979,11 @@ export function simulateMatch(
     recordStats?: boolean;
     capturePlayByPlay?: boolean;
     userTacticOverride?: LiveMatchTactic;
+    options?: GameOptions;
   },
 ): GameLogSummary {
   const recordStats = opts.recordStats !== false;
+  const diffMod = getDifficultyModifiers(opts.options);
   const userTactic = opts.userTacticOverride && opts.userTacticOverride !== 'default' ? opts.userTacticOverride : undefined;
   const hMgrStyleInit = home.coaches.find((c) => c.role === 'manager')?.style;
   const aMgrStyleInit = away.coaches.find((c) => c.role === 'manager')?.style;
@@ -984,6 +1015,8 @@ export function simulateMatch(
   const aStrat = applyTactic(aStratBase, away.isUser);
   const hAllOutBoost = home.isUser && userTactic === 'allOut' ? 1.4 : 0;
   const aAllOutBoost = away.isUser && userTactic === 'allOut' ? 1.4 : 0;
+  const hDiffBoost = home.isUser ? diffMod.userPerf : diffMod.aiPerf;
+  const aDiffBoost = away.isUser ? diffMod.userPerf : diffMod.aiPerf;
   const hMgrStyle = home.coaches.find((c) => c.role === 'manager')?.style;
   const aMgrStyle = away.coaches.find((c) => c.role === 'manager')?.style;
   const hHitStyle = home.coaches.find((c) => c.role === 'hitting')?.style;
@@ -996,6 +1029,7 @@ export function simulateMatch(
     (home.chemistry - 65) * 0.05 +
     1.2 +
     hAllOutBoost +
+    hDiffBoost +
     (hMgrStyle === 'analytics' ? 1.2 : 0) +
     (opts.isPostseason && hMgrStyle === 'clutchMaster' ? 2.2 : 0) +
     (hHitStyle === 'contactEye' || hHitStyle === 'powerHit' ? 1.3 : 0);
@@ -1003,6 +1037,7 @@ export function simulateMatch(
     getCoachBonus(away, 'hitting') +
     (away.chemistry - 65) * 0.05 +
     aAllOutBoost +
+    aDiffBoost +
     (aMgrStyle === 'analytics' ? 1.2 : 0) +
     (opts.isPostseason && aMgrStyle === 'clutchMaster' ? 2.2 : 0) +
     (aHitStyle === 'contactEye' || aHitStyle === 'powerHit' ? 1.3 : 0);
@@ -1010,6 +1045,7 @@ export function simulateMatch(
     getCoachBonus(home, 'pitching') +
     (home.chemistry - 65) * 0.04 +
     hAllOutBoost +
+    hDiffBoost +
     (hMgrStyle === 'analytics' ? 1.0 : 0) +
     (opts.isPostseason && hMgrStyle === 'clutchMaster' ? 1.8 : 0) +
     (hPitStyle === 'velocity' || hPitStyle === 'controlMaster' || hPitStyle === 'breakingMaster' ? 1.4 : 0);
@@ -1017,6 +1053,7 @@ export function simulateMatch(
     getCoachBonus(away, 'pitching') +
     (away.chemistry - 65) * 0.04 +
     aAllOutBoost +
+    aDiffBoost +
     (aMgrStyle === 'analytics' ? 1.0 : 0) +
     (opts.isPostseason && aMgrStyle === 'clutchMaster' ? 1.8 : 0) +
     (aPitStyle === 'velocity' || aPitStyle === 'controlMaster' || aPitStyle === 'breakingMaster' ? 1.4 : 0);
@@ -1770,6 +1807,10 @@ export function simulateMatch(
       const campInjuryMult = team.springCampTier === 'arizona' ? 0.8 : team.springCampTier === 'okinawa' ? 0.9 : 1.0;
       const fatigueFactor = trainingReduction * travelMult;
       const injuryFactor = trainingReduction * travelMult * campInjuryMult;
+      const injFreqOpt = opts.options?.injuryFrequency ?? 'normal';
+      const injFreqMult = injFreqOpt === 'off' ? 0 : injFreqOpt === 'low' ? 0.5 : injFreqOpt === 'high' ? 1.65 : 1.0;
+      const injSevOpt = opts.options?.injurySeverity ?? 'normal';
+      const injSevMult = injSevOpt === 'mild' ? 0.6 : injSevOpt === 'severe' ? 1.5 : 1.0;
       const allOutBullpenMult = team.isUser && userTactic === 'allOut' ? 1.18 : 1.0;
       for (const b of line) {
         if (!b.isPitcher && b.position !== 'DH') {
@@ -1783,15 +1824,15 @@ export function simulateMatch(
           }
         }
         b.fatigue = clamp(b.fatigue + rand(1.1, 2.0) * fatigueFactor, 0, 100);
-        if (b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * injuryFactor) {
-          b.injuryDays = Math.max(3, Math.round(randInt(4, 16) * injuryFactor));
+        if (injFreqMult > 0 && b.injuryDays === 0 && Math.random() < (0.0014 + (b.fatigue > 80 ? 0.004 : 0)) * injuryFactor * injFreqMult) {
+          b.injuryDays = Math.max(2, Math.round(randInt(4, 16) * injuryFactor * injSevMult));
           b.injuryType = BATTER_INJURIES[randInt(0, BATTER_INJURIES.length - 1)];
         }
       }
       if (sp) {
         sp.fatigue = clamp(sp.fatigue + 18 * fatigueFactor, 0, 100);
-        if (sp.injuryDays === 0 && Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * injuryFactor) {
-          sp.injuryDays = Math.max(5, Math.round(randInt(7, 24) * injuryFactor));
+        if (injFreqMult > 0 && sp.injuryDays === 0 && Math.random() < (0.003 + (sp.fatigue > 85 ? 0.008 : 0)) * injuryFactor * injFreqMult) {
+          sp.injuryDays = Math.max(3, Math.round(randInt(7, 24) * injuryFactor * injSevMult));
           sp.injuryType = PITCHER_INJURIES[randInt(0, PITCHER_INJURIES.length - 1)];
         }
       }
@@ -1836,11 +1877,12 @@ export function simulateMatch(
   const attendance = Math.round(capacity * fillRate);
   if (!opts.isPostseason) {
     const corpMod = getOwnCorpModifiers(home);
+    const revMult = home.isUser ? diffMod.revMult : 1.0;
     const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018 + (home.facilities.superDome ? 0.000025 : 0);
     home.finances.totalAttendance += attendance;
-    home.finances.ticketIncome += attendance * ticketPrice;
+    home.finances.ticketIncome += attendance * ticketPrice * revMult;
     home.finances.goodsIncome +=
-      attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost * corpMod.goodsBizMult;
+      attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost * corpMod.goodsBizMult * revMult;
     // Business upgrades revenue (scales with attendance, fan loyalty, winBoost, fame, own corp)
     const biz = home.businessUpgrades;
     if (biz) {
@@ -1849,7 +1891,8 @@ export function simulateMatch(
           attendance * (biz.foodCourt * 0.000014) +
           attendance * (biz.vipLounge * 0.000016 * winBoost) +
           biz.ottChannel * 0.035 * (home.fanLoyalty / 70) * (fameAvg / 50)) *
-        corpMod.goodsBizMult;
+        corpMod.goodsBizMult *
+        revMult;
       home.finances.businessIncome = (home.finances.businessIncome ?? 0) + bizRev;
     }
   }
@@ -2020,7 +2063,7 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     for (const g of todays) {
       const home = state.teams.find((t) => t.id === g.homeId)!;
       const away = state.teams.find((t) => t.id === g.awayId)!;
-      const log = simulateMatch(home, away, state.players, { day: d, isDerby: g.isDerby });
+      const log = simulateMatch(home, away, state.players, { day: d, isDerby: g.isDerby, options: state.options });
       g.played = true;
       g.homeScore = log.homeScore;
       g.awayScore = log.awayScore;
@@ -2134,6 +2177,7 @@ export function playUserLiveDay(
       isDerby: g.isDerby,
       capturePlayByPlay: isUserGame,
       userTacticOverride: isUserGame ? tactic : undefined,
+      options: state.options,
     });
     g.played = true;
     g.homeScore = log.homeScore;
@@ -2304,6 +2348,7 @@ export function advancePostseason(state: GameState): GameState {
         isPostseason: true,
         seriesLabel: current.label,
         recordStats: false,
+        options: state.options,
       });
       current.games.push({ homeId: higher.id, awayId: lower.id, homeScore: log.homeScore, awayScore: log.awayScore });
       if (log.homeScore >= log.awayScore) current.higherWins += 1;
@@ -2347,6 +2392,7 @@ export function advancePostseasonGame(
     recordStats: false,
     capturePlayByPlay: true,
     userTacticOverride: isUserGame ? tactic : undefined,
+    options: state.options,
   });
   current.games.push({ homeId: higher.id, awayId: lower.id, homeScore: log.homeScore, awayScore: log.awayScore });
   if (log.homeScore >= log.awayScore) current.higherWins += 1;
@@ -2500,7 +2546,8 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         pushMediaArticle(state, state.day, 'board', `[이사회 경고] ${t.branding.shortName} 시즌 목표 미달 (연속 ${t.goalMissStreak}회)`, 'neg');
       }
 
-      if (!state.options?.cannotBeFired && ((t.boardTrust ?? 65) <= 5 || (t.goalMissStreak ?? 0) >= 5)) {
+      const diffMissLimit = getDifficultyModifiers(state.options).missLimit;
+      if (!state.options?.cannotBeFired && ((t.boardTrust ?? 65) <= 5 || (t.goalMissStreak ?? 0) >= diffMissLimit)) {
         state.fired = true;
         state.firedReason = `이사회 목표 연속 미달(${t.goalMissStreak}회) 및 신뢰 상실로 단장에서 해임되었습니다.`;
       }
@@ -2861,7 +2908,11 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const ethicBoost = (p.personality.workEthic - 55) * 0.02;
     const capGap = p.potential - p.overall;
 
-    const delta =
+    const growthOpt = state.options?.growthCurveSpeed ?? 'normal';
+    const growthMult = growthOpt === 'slow' ? 0.75 : growthOpt === 'fast' ? 1.35 : growthOpt === 'superstar' ? 1.7 : 1.0;
+    const agingOpt = state.options?.agingRate ?? 'normal';
+    const agingMult = agingOpt === 'slow' ? 0.55 : agingOpt === 'fast' ? 1.35 : 1.0;
+    const rawDelta =
       p.age <= 24
         ? rand(-0.4, Math.min(3.4, 1.0 + capGap * 0.11)) + devBoost + ethicBoost
         : p.age <= effectivePeakAge
@@ -2869,6 +2920,12 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         : p.age <= effectivePeakAge + 2
         ? rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5 + antiAgingBonus * 0.65
         : (rand(-4.2, -1.0) + longevityBonus + antiAgingBonus) * (academyLv >= 3 ? 0.88 : 1.0);
+    const delta =
+      rawDelta > 0 && p.age <= effectivePeakAge
+        ? rawDelta * growthMult
+        : rawDelta < 0 && p.age > effectivePeakAge
+        ? rawDelta * agingMult
+        : rawDelta;
 
     if (p.isPitcher && p.pitcher) {
       p.pitcher.stuff = clamp(Math.round(p.pitcher.stuff + delta), 25, 92);
@@ -2878,16 +2935,17 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       p.batter.contact = clamp(Math.round(p.batter.contact + delta * 0.9), 25, 92);
       p.batter.power = clamp(Math.round(p.batter.power + delta * 0.9), 25, 92);
       p.batter.eye = clamp(Math.round(p.batter.eye + delta * 0.8), 25, 92);
-      p.batter.speed = clamp(Math.round(p.batter.speed + (p.age > 28 ? -1.6 : delta * 0.3)), 20, 92);
+      p.batter.speed = clamp(Math.round(p.batter.speed + (p.age > 28 ? -1.6 * agingMult : delta * 0.3)), 20, 92);
     }
     p.overall = calcOverall(p);
-    // 잠재력 변동: 젊은 선수는 성장 결과 및 아카데미 단계에 따라 상/하향
+    // 잠재력 변동: 젊은 선수는 성장 결과 및 아카데미 단계·성장 곡선 옵션에 따라 상/하향
+    const potCurveBonus = p.age <= 25 ? (growthOpt === 'superstar' ? 1.2 : growthOpt === 'fast' ? 0.5 : 0) : 0;
     if (p.age <= 25 && academyLv >= 2) {
       const potLow = academyLv >= 3 ? -0.2 : -0.6;
       const potHigh = academyLv >= 3 ? 3.0 : 2.2;
-      p.potential = clamp(Math.round(p.potential + rand(potLow, potHigh)), 30, 99);
+      p.potential = clamp(Math.round(p.potential + rand(potLow, potHigh) + potCurveBonus), 30, 99);
     } else if (p.age <= 27) {
-      p.potential = clamp(Math.round(p.potential + rand(-1.6, 1.6)), 30, 99);
+      p.potential = clamp(Math.round(p.potential + rand(-1.6, 1.6) + potCurveBonus), 30, 99);
     } else if (p.age >= 31) {
       p.potential = Math.max(p.overall, p.potential - 1);
     }
@@ -4216,7 +4274,8 @@ export function evaluateTradePackage(
   const maxAiCash = Math.min(80, Math.floor(Math.max(0, (aiTeam?.finances.cash ?? 0) - 10)));
   const clampedAiCash = Math.max(0, Math.round(aiCashOffer));
   const aiCashVal = Math.round(clampedAiCash * 0.75);
-  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.03 : 0.96)) + aiPickVal + aiCashVal;
+  const diffTradeMarkup = getDifficultyModifiers(stateForPicks?.options).tradeAiMarkup;
+  const aiReqVal = Math.round(aiBaseSum * (aiTopVal >= 85 ? 1.03 : 0.96) * diffTradeMarkup) + aiPickVal + aiCashVal;
 
   const rawCashBonus = Math.round(Math.max(0, cashOffer) * 0.55);
   const maxCashShare = (aiTeam?.finances.cash ?? 50) < 30 ? 0.5 : 0.35;
@@ -4584,12 +4643,12 @@ export function runSpringCamp(
 export function applySpecialTraining(
   state: GameState,
   playerId: string,
-  mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole',
+  mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential',
   target: string,
 ): { ok: boolean; message: string } {
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
-  const profile = getSpecialTrainingProfile(userTeam);
+  const profile = getSpecialTrainingProfile(userTeam, state.options);
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const usedCount = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
   if (usedCount >= profile.maxPerYear) {
@@ -4597,17 +4656,35 @@ export function applySpecialTraining(
   }
   const p = state.players.find((x) => x.id === playerId && x.teamId === userTeam.id);
   if (!p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
-  if (p.specialTrainedYear === targetYear) {
+  if (!profile.allowRepeat && p.specialTrainedYear === targetYear) {
     return { ok: false, message: `${p.name} 선수는 이미 ${targetYear} 시즌 개인 특훈을 마쳤습니다.` };
   }
 
-  const cost = mode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
+  const cost =
+    mode === 'stat'
+      ? SPECIAL_TRAINING_STAT_COST
+      : mode === 'potential'
+      ? SPECIAL_TRAINING_POT_COST
+      : SPECIAL_TRAINING_POS_COST;
   if (userTeam.finances.cash < cost) {
     return { ok: false, message: `자금이 부족합니다. (필요 ${cost}억)` };
   }
 
   let detail = '';
-  if (mode === 'stat') {
+  if (mode === 'potential') {
+    if (p.potential >= 99 && p.peakAge >= 34) {
+      return { ok: false, message: `${p.name} 선수는 이미 잠재력/전성기 상한에 도달했습니다.` };
+    }
+    const potInc = randInt(2, 4);
+    const prevPot = p.potential;
+    p.potential = clamp(p.potential + potInc, p.overall, 99);
+    let peakNote = '';
+    if (p.peakAge < 34) {
+      p.peakAge += 1;
+      peakNote = ` · 전성기 +1세(${p.peakAge}세)`;
+    }
+    detail = `잠재력 돌파 ${prevPot}→${p.potential}${peakNote}`;
+  } else if (mode === 'stat') {
     const inc = randInt(profile.minGain, profile.maxGain);
     if (p.isPitcher && p.pitcher) {
       const valid: Record<string, string> = { stuff: '구위', control: '제구', breaking: '변화', stamina: '체력' };
@@ -5088,20 +5165,22 @@ export function businessUpgradeCost(kind: 'goodsShop' | 'foodCourt' | 'vipLounge
 
 export function getRegionName(regionId?: string): string {
   if (!regionId) return '해외';
-  return REGIONS.find((r) => r.id === regionId)?.shortName ?? '기타';
+  return HOMETOWN_MAP.get(regionId)?.name ?? REGIONS.find((r) => r.id === regionId)?.shortName ?? '기타';
 }
 
 export function getRegionProvince(regionId?: string): string {
   if (!regionId) return '';
-  return REGIONS.find((r) => r.id === regionId)?.province ?? '';
+  return HOMETOWN_MAP.get(regionId)?.province ?? REGIONS.find((r) => r.id === regionId)?.province ?? '';
 }
 
 export function isSameProvince(p: Player, teamRegionId: string): boolean {
   if (p.isForeign) return false;
   const teamReg = REGIONS.find((r) => r.id === teamRegionId);
   if (!teamReg) return false;
-  const pReg = p.hometownRegionId ? REGIONS.find((r) => r.id === p.hometownRegionId) : undefined;
-  if (pReg) return pReg.province === teamReg.province;
+  if (p.hometownRegionId) {
+    const hProv = HOMETOWN_MAP.get(p.hometownRegionId)?.province ?? REGIONS.find((r) => r.id === p.hometownRegionId)?.province;
+    if (hProv) return hProv === teamReg.province;
+  }
   return Boolean(p.hometownProvince && p.hometownProvince === teamReg.province);
 }
 
@@ -5191,13 +5270,17 @@ export function proposeRetirement(state: GameState, playerId: string): { accepte
 
 export function simulateFarmDay(state: GameState): void {
   const byTeam = new Map(state.teams.map((t) => [t.id, t]));
+  const injFreqOpt = state.options?.injuryFrequency ?? 'normal';
+  const injFreqMult = injFreqOpt === 'off' ? 0 : injFreqOpt === 'low' ? 0.5 : injFreqOpt === 'high' ? 1.65 : 1.0;
+  const injSevOpt = state.options?.injurySeverity ?? 'normal';
+  const injSevMult = injSevOpt === 'mild' ? 0.6 : injSevOpt === 'severe' ? 1.5 : 1.0;
   for (const p of state.players) {
     if (!p.teamId || p.rosterLevel !== 2 || p.injuryDays > 0) continue;
     const team = byTeam.get(p.teamId);
     const futuresLv = team?.facilities.futuresComplexLevel ?? 0;
     const injuryMult = futuresLv >= 2 ? 0.45 : futuresLv === 1 ? 0.7 : 1.0;
-    if (Math.random() < 0.0022 * injuryMult) {
-      p.injuryDays = Math.max(2, randInt(3, 9));
+    if (injFreqMult > 0 && Math.random() < 0.0022 * injuryMult * injFreqMult) {
+      p.injuryDays = Math.max(2, Math.round(randInt(3, 9) * injSevMult));
       p.injuryType = p.isPitcher ? '2군 투구 피로' : '2군 훈련 경미한 통증';
       continue;
     }
@@ -6340,7 +6423,6 @@ export function extendPlayerContract(
   };
 }
 
-const INTL_NATIONALITIES = ['도미니카', '베네수엘라', '쿠바', '일본', '대만', '미국', '호주'] as const;
 const INTL_POSITIONS: Position[] = ['SP', 'SP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
 
 export function scoutInternationalAmateurs(state: GameState): { ok: boolean; message: string } {
@@ -6359,7 +6441,7 @@ export function scoutInternationalAmateurs(state: GameState): { ok: boolean; mes
   const pool: Player[] = [];
   for (let i = 0; i < 3; i += 1) {
     const pos = INTL_POSITIONS[randInt(0, INTL_POSITIONS.length - 1)];
-    const nat = INTL_NATIONALITIES[randInt(0, INTL_NATIONALITIES.length - 1)];
+    const nat = pickWeightedIntlAmateurNationality();
     const p = generatePlayer({
       teamId: null,
       position: pos,
@@ -6369,12 +6451,16 @@ export function scoutInternationalAmateurs(state: GameState): { ok: boolean; mes
       rosterLevel: 2,
       salary: 0.5,
       isForeign: false,
+      nationality: nat,
     });
-    // Guarantee domestic quota exemption while keeping international origin identity
+    // Guarantee domestic quota exemption while keeping authentic international origin identity
     p.isForeign = false;
     p.isAsianQuota = false;
     p.isIntlAmateur = true;
     p.nationality = nat;
+    p.name = randomNameByNationality(nat);
+    p.hometownRegionId = undefined;
+    p.hometownProvince = undefined;
     p.overall = clamp(p.overall, 44, 58);
     // High-variance boom/bust upside
     const boom = Math.random() < 0.45 ? randInt(86, 93) : randInt(76, 86);
@@ -6631,7 +6717,7 @@ export function applyMentalCare(
   const p = state.players.find((x) => x.id === playerId && x.teamId === state.userTeamId);
   if (!userTeam || !p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
 
-  const profile = getMentalCareProfile(userTeam);
+  const profile = getMentalCareProfile(userTeam, state.options);
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const used = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
   if (used >= profile.maxPerYear) {
@@ -6665,6 +6751,66 @@ export function applyMentalCare(
   const msg = `[멘탈 케어] ${p.name} ${traitKor}: ${beforeGrade}(${beforeVal}) → ${afterGrade}(${afterVal}) · 사기 +${profile.moraleGain} (-${cost}억, ${used + 1}/${profile.maxPerYear})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   return { ok: true, message: msg };
+}
+
+export interface PlayerRatingPatch {
+  age?: number;
+  peakAge?: number;
+  potential?: number;
+  batter?: Partial<NonNullable<Player['batter']>>;
+  pitcher?: Partial<NonNullable<Player['pitcher']>>;
+  personality?: Partial<Player['personality']>;
+  clearInjury?: boolean;
+  clearFatigue?: boolean;
+}
+
+export function editPlayerRatings(
+  state: GameState,
+  playerId: string,
+  patch: PlayerRatingPatch,
+): { ok: boolean; message: string } {
+  const p =
+    state.players.find((x) => x.id === playerId) ??
+    state.faPool.find((x) => x.id === playerId) ??
+    state.draftPool.find((x) => x.id === playerId) ??
+    state.foreignPool.find((x) => x.id === playerId);
+  if (!p) return { ok: false, message: '선수를 찾을 수 없습니다.' };
+
+  if (patch.age !== undefined) p.age = clamp(Math.round(patch.age), 18, 45);
+  if (patch.peakAge !== undefined) p.peakAge = clamp(Math.round(patch.peakAge), 22, 38);
+  if (patch.batter && p.batter) {
+    if (patch.batter.contact !== undefined) p.batter.contact = clamp(Math.round(patch.batter.contact), 20, 99);
+    if (patch.batter.power !== undefined) p.batter.power = clamp(Math.round(patch.batter.power), 20, 99);
+    if (patch.batter.eye !== undefined) p.batter.eye = clamp(Math.round(patch.batter.eye), 20, 99);
+    if (patch.batter.speed !== undefined) p.batter.speed = clamp(Math.round(patch.batter.speed), 20, 99);
+    if (patch.batter.defense !== undefined) p.batter.defense = clamp(Math.round(patch.batter.defense), 20, 99);
+  }
+  if (patch.pitcher && p.pitcher) {
+    if (patch.pitcher.stuff !== undefined) p.pitcher.stuff = clamp(Math.round(patch.pitcher.stuff), 20, 99);
+    if (patch.pitcher.control !== undefined) p.pitcher.control = clamp(Math.round(patch.pitcher.control), 20, 99);
+    if (patch.pitcher.breaking !== undefined) p.pitcher.breaking = clamp(Math.round(patch.pitcher.breaking), 20, 99);
+    if (patch.pitcher.stamina !== undefined) p.pitcher.stamina = clamp(Math.round(patch.pitcher.stamina), 20, 99);
+  }
+  if (patch.personality) {
+    if (patch.personality.clutch !== undefined) p.personality.clutch = clamp(Math.round(patch.personality.clutch), 1, 99);
+    if (patch.personality.workEthic !== undefined) p.personality.workEthic = clamp(Math.round(patch.personality.workEthic), 1, 99);
+    if (patch.personality.loyalty !== undefined) p.personality.loyalty = clamp(Math.round(patch.personality.loyalty), 1, 99);
+  }
+  if (patch.clearInjury) {
+    p.injuryDays = 0;
+    p.injuryType = undefined;
+  }
+  if (patch.clearFatigue) {
+    p.fatigue = 0;
+  }
+
+  p.overall = calcOverall(p);
+  if (patch.potential !== undefined) {
+    p.potential = clamp(Math.round(patch.potential), p.overall, 99);
+  } else {
+    p.potential = Math.max(p.potential, p.overall);
+  }
+  return { ok: true, message: `[PRO 에디터] ${p.name} 능력치 수정 완료 (OVR ${p.overall} · 잠재 ${p.potential})` };
 }
 
 // ============================================================================

@@ -7,6 +7,7 @@ import {
   LANDMARK_STAGE_NAMES,
   MAX_STATUES,
   MUSEUM_COSTS,
+  PlayerRatingPatch,
   SPORTS_SCIENCE_COSTS,
   STATUE_COST,
   TRAVEL_UPGRADE_COSTS,
@@ -31,6 +32,7 @@ import {
   checkManagerRequestFulfillment,
   claimAchievementReward,
   dismissHofCandidate,
+  editPlayerRatings,
   ensureDraftPicks,
   extendPlayerContract,
   formatCash,
@@ -89,12 +91,14 @@ import { MarketTab } from './components/MarketTab';
 import { RecordsTab } from './components/RecordsTab';
 import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen } from 'lucide-react';
 import { OptionsModal } from './components/OptionsModal';
+import { PremiumStoreModal } from './components/PremiumStoreModal';
 import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { ClubTransferModal } from './components/ClubTransferModal';
 import { LiveMatchModal } from './components/LiveMatchModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { playSound, setSoundConfig } from './audio/sound';
 import { initBackNavigation } from './utils/backNav';
+import { loadEntitlements, purchaseProPack, restorePurchases, setTestProPack } from './utils/billing';
 
 type Tab = 'home' | 'manage' | 'roster' | 'market' | 'records';
 
@@ -110,6 +114,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [toast, setToast] = useState<string | null>(null);
   const [showOptions, setShowOptions] = useState(false);
+  const [showProStore, setShowProStore] = useState(false);
+  const [proUnlocked, setProUnlocked] = useState<boolean>(() => loadEntitlements().proPackUnlocked);
   const [showSaveSlots, setShowSaveSlots] = useState(false);
   const [showClubTransfer, setShowClubTransfer] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -221,6 +227,42 @@ export default function App() {
     const res = changePrimaryPosition(next, playerId, pos);
     playSound(res.ok ? 'click' : 'alert');
     commit(next, res.message);
+  };
+
+  const handlePurchaseProPack = () => {
+    const ent = purchaseProPack();
+    setProUnlocked(ent.proPackUnlocked);
+    playSound('win');
+    showToast('PRO 에디션이 영구 해제되었습니다! 모든 커스텀 옵션을 사용할 수 있습니다.', 3200);
+    setShowProStore(false);
+  };
+
+  const handleRestoreProPack = () => {
+    const res = restorePurchases();
+    setProUnlocked(res.entitlements.proPackUnlocked);
+    if (res.ok) {
+      playSound('win');
+      showToast(res.message);
+      setShowProStore(false);
+    } else {
+      playSound('alert');
+      showToast(res.message);
+    }
+  };
+
+  const handleToggleTestPro = (unlocked: boolean) => {
+    const ent = setTestProPack(unlocked);
+    setProUnlocked(ent.proPackUnlocked);
+    playSound(unlocked ? 'win' : 'click');
+    showToast(unlocked ? '테스트용 PRO 에디션 언락이 활성화되었습니다.' : '테스트용 PRO 에디션 언락이 해제되었습니다.');
+  };
+
+  const handleEditPlayerRatings = (playerId: string, patch: PlayerRatingPatch) => {
+    if (!state) return;
+    const next = structuredClone(state);
+    const res = editPlayerRatings(next, playerId, patch);
+    playSound(res.ok ? 'deal' : 'alert');
+    commit(next, res.message, { forceSave: res.ok });
   };
 
   const handleTransferClub = (targetTeamId: string) => {
@@ -727,6 +769,9 @@ export default function App() {
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
+              proUnlocked={proUnlocked}
+              onOpenProStore={() => setShowProStore(true)}
+              onEditPlayerRatings={handleEditPlayerRatings}
             />
           )}
 
@@ -1111,6 +1156,8 @@ export default function App() {
                 playSound('click');
                 setShowClubTransfer(true);
               }}
+              proUnlocked={proUnlocked}
+              onOpenProStore={() => setShowProStore(true)}
             />
           )}
 
@@ -1413,6 +1460,9 @@ export default function App() {
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
+              proUnlocked={proUnlocked}
+              onOpenProStore={() => setShowProStore(true)}
+              onEditPlayerRatings={handleEditPlayerRatings}
             />
           )}
 
@@ -1811,6 +1861,9 @@ export default function App() {
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
+              proUnlocked={proUnlocked}
+              onOpenProStore={() => setShowProStore(true)}
+              onEditPlayerRatings={handleEditPlayerRatings}
             />
           )}
 
@@ -1825,6 +1878,9 @@ export default function App() {
                 playSound(res.ok ? 'win' : 'alert');
                 commit(next, res.message);
               }}
+              proUnlocked={proUnlocked}
+              onOpenProStore={() => setShowProStore(true)}
+              onEditPlayerRatings={handleEditPlayerRatings}
             />
           )}
         </main>
@@ -1839,6 +1895,9 @@ export default function App() {
         {showOptions && (
           <OptionsModal
             options={state.options ?? { allowManualLineup: false, regionalFirstPick: true, cannotBeFired: false }}
+            proUnlocked={proUnlocked}
+            onToggleTestPro={handleToggleTestPro}
+            onOpenProStore={() => setShowProStore(true)}
             onChange={(nextOpts) => {
               const next = structuredClone(state);
               next.options = nextOpts;
@@ -1846,6 +1905,16 @@ export default function App() {
             }}
             onOpenGuide={() => setShowOnboarding(true)}
             onClose={() => setShowOptions(false)}
+          />
+        )}
+
+        {showProStore && (
+          <PremiumStoreModal
+            proUnlocked={proUnlocked}
+            onPurchase={handlePurchaseProPack}
+            onRestore={handleRestoreProPack}
+            onToggleTest={handleToggleTestPro}
+            onClose={() => setShowProStore(false)}
           />
         )}
 

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { BatterPosition, Player, Team } from '../types/game';
+import { BatterPosition, GameOptions, Player, Team } from '../types/game';
 import {
   MENTAL_CARE_COSTS,
+  PlayerRatingPatch,
   SPECIAL_TRAINING_POS_COST,
+  SPECIAL_TRAINING_POT_COST,
   SPECIAL_TRAINING_STAT_COST,
   displayScoutPotential,
   formatCash,
@@ -21,7 +23,7 @@ import {
   isSameProvince,
   previewPrimaryPositionChange,
 } from '../sim/engine';
-import { X, ArrowLeftRight, Star, Megaphone, Shuffle, Sparkles, Brain } from 'lucide-react';
+import { X, ArrowLeftRight, Star, Megaphone, Shuffle, Sparkles, Brain, Crown, SlidersHorizontal } from 'lucide-react';
 import { PlayerAvatar } from './PlayerAvatar';
 import { useBackHandler } from '../utils/backNav';
 
@@ -41,6 +43,10 @@ interface Props {
   userTeam?: Team;
   targetYear?: number;
   initialPanel?: 'training' | 'mental' | null;
+  options?: GameOptions;
+  proUnlocked?: boolean;
+  onOpenProStore?: () => void;
+  onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
   onClose: () => void;
   onToggleTradeBlock?: (playerId: string) => void;
   onToggleFavorite?: (playerId: string) => void;
@@ -50,7 +56,7 @@ interface Props {
   onEmergencyRehab?: (playerId: string) => void;
   onGoTrade?: (playerId: string) => void;
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
-  onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
+  onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential', target: string) => void;
   onMentalCare?: (playerId: string, trait: 'clutch' | 'workEthic' | 'loyalty') => void;
   tradeTargetAction?: {
     inPackage: boolean;
@@ -74,6 +80,10 @@ export const PlayerModal: React.FC<Props> = ({
   userTeam,
   targetYear,
   initialPanel,
+  options,
+  proUnlocked,
+  onOpenProStore,
+  onEditPlayerRatings,
   onClose,
   onToggleTradeBlock,
   onToggleFavorite,
@@ -96,8 +106,24 @@ export const PlayerModal: React.FC<Props> = ({
     ((player.primaryPosition ?? player.position) as BatterPosition) || 'DH',
   );
   const [activeCarePanel, setActiveCarePanel] = useState<'none' | 'training' | 'mental'>(initialPanel ?? 'none');
-  const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole'>('stat');
+  const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential'>('stat');
   const [trainTarget, setTrainTarget] = useState<string>('');
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editAge, setEditAge] = useState(player.age);
+  const [editPot, setEditPot] = useState(player.potential);
+  const [editPeak, setEditPeak] = useState(player.peakAge);
+  const [editCon, setEditCon] = useState(player.batter?.contact ?? 50);
+  const [editPow, setEditPow] = useState(player.batter?.power ?? 50);
+  const [editEye, setEditEye] = useState(player.batter?.eye ?? 50);
+  const [editSpd, setEditSpd] = useState(player.batter?.speed ?? 50);
+  const [editDef, setEditDef] = useState(player.batter?.defense ?? 50);
+  const [editStuff, setEditStuff] = useState(player.pitcher?.stuff ?? 50);
+  const [editCtrl, setEditCtrl] = useState(player.pitcher?.control ?? 50);
+  const [editBrk, setEditBrk] = useState(player.pitcher?.breaking ?? 50);
+  const [editStam, setEditStam] = useState(player.pitcher?.stamina ?? 50);
+  const [editClutch, setEditClutch] = useState(player.personality.clutch);
+  const [editEthic, setEditEthic] = useState(player.personality.workEthic);
+  const [editLoyalty, setEditLoyalty] = useState(player.personality.loyalty);
   const bSeason = getPlayerBattingMetrics(player.stats);
   const bCareer = getPlayerBattingMetrics(player.careerStats);
   const pSeason = getPlayerPitchingMetrics(player.stats);
@@ -439,12 +465,12 @@ export const PlayerModal: React.FC<Props> = ({
 
           {isUserPlayer && userTeam && (onSpecialTraining || onMentalCare) && (() => {
             const effYear = targetYear ?? 0;
-            const trainProfile = getSpecialTrainingProfile(userTeam);
-            const mentalProfile = getMentalCareProfile(userTeam);
+            const trainProfile = getSpecialTrainingProfile(userTeam, options);
+            const mentalProfile = getMentalCareProfile(userTeam, options);
             const specialUsed = userTeam.specialTrainingsUsedYear === effYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
             const mentalUsed = userTeam.mentalCareUsedYear === effYear ? (userTeam.mentalCareCount ?? 0) : 0;
             const cash = teamCash ?? userTeam.finances.cash;
-            const alreadyTrained = player.specialTrainedYear === effYear;
+            const alreadyTrained = !trainProfile.allowRepeat && player.specialTrainedYear === effYear;
             const isPitcher = player.isPitcher;
             const statOpts = isPitcher
               ? [
@@ -472,17 +498,22 @@ export const PlayerModal: React.FC<Props> = ({
             const promoteOpts = !isPitcher
               ? (player.secondaryPositions ?? []).filter((pos) => !primList.includes(pos))
               : [];
-            const effMode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' = isPitcher
-              ? trainMode === 'pitcherRole'
-                ? 'pitcherRole'
-                : 'stat'
-              : trainMode === 'position' && posOpts.length > 0
-              ? 'position'
-              : trainMode === 'promotePrimary' && promoteOpts.length > 0
-              ? 'promotePrimary'
-              : 'stat';
+            const effMode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential' =
+              trainMode === 'potential'
+                ? 'potential'
+                : isPitcher
+                ? trainMode === 'pitcherRole'
+                  ? 'pitcherRole'
+                  : 'stat'
+                : trainMode === 'position' && posOpts.length > 0
+                ? 'position'
+                : trainMode === 'promotePrimary' && promoteOpts.length > 0
+                ? 'promotePrimary'
+                : 'stat';
             const effTarget =
-              effMode === 'stat'
+              effMode === 'potential'
+                ? 'potential'
+                : effMode === 'stat'
                 ? statOpts.some((s) => s.id === trainTarget)
                   ? trainTarget
                   : statOpts[0].id
@@ -497,9 +528,15 @@ export const PlayerModal: React.FC<Props> = ({
                 : player.position === 'SP' || player.preferredRole === 'SP'
                 ? 'RP'
                 : 'SP';
-            const trainCost = effMode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
+            const trainCost =
+              effMode === 'stat'
+                ? SPECIAL_TRAINING_STAT_COST
+                : effMode === 'potential'
+                ? SPECIAL_TRAINING_POT_COST
+                : SPECIAL_TRAINING_POS_COST;
             const canTrain =
               Boolean(onSpecialTraining) &&
+              (effMode !== 'potential' || Boolean(proUnlocked)) &&
               !alreadyTrained &&
               specialUsed < trainProfile.maxPerYear &&
               cash >= trainCost &&
@@ -612,8 +649,33 @@ export const PlayerModal: React.FC<Props> = ({
                         보조→주포지션 승격 ({SPECIAL_TRAINING_POS_COST}억)
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!proUnlocked) {
+                          onOpenProStore?.();
+                          return;
+                        }
+                        setTrainMode('potential');
+                        setTrainTarget('potential');
+                      }}
+                      className={`w-full py-1.5 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 ${
+                        effMode === 'potential'
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                          : proUnlocked
+                          ? 'bg-slate-950 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <Crown className="w-3 h-3" />
+                      잠재력 돌파 ({SPECIAL_TRAINING_POT_COST}억 · PRO)
+                    </button>
                     <div className="flex gap-1 flex-wrap">
-                      {effMode === 'stat'
+                      {effMode === 'potential' ? (
+                        <span className="text-[10px] text-amber-300">
+                          잠재력 +2~4 (최대 99) · 전성기 정점 +1세 (최대 34세)
+                        </span>
+                      ) : effMode === 'stat'
                         ? statOpts.map((s) => (
                             <button
                               key={s.id}
@@ -674,7 +736,9 @@ export const PlayerModal: React.FC<Props> = ({
                           : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                       }`}
                     >
-                      {alreadyTrained
+                      {effMode === 'potential' && !proUnlocked
+                        ? 'PRO 에디션 해제 필요'
+                        : alreadyTrained
                         ? '이 선수는 올해 특훈 완료'
                         : specialUsed >= trainProfile.maxPerYear
                         ? `올해 팀 특훈 한도(${trainProfile.maxPerYear}회) 도달`
@@ -729,6 +793,193 @@ export const PlayerModal: React.FC<Props> = ({
               </div>
             );
           })()}
+
+          {onEditPlayerRatings && (
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!proUnlocked) {
+                    onOpenProStore?.();
+                    return;
+                  }
+                  if (!editorOpen) {
+                    setEditAge(player.age);
+                    setEditPot(player.potential);
+                    setEditPeak(player.peakAge);
+                    setEditCon(player.batter?.contact ?? 50);
+                    setEditPow(player.batter?.power ?? 50);
+                    setEditEye(player.batter?.eye ?? 50);
+                    setEditSpd(player.batter?.speed ?? 50);
+                    setEditDef(player.batter?.defense ?? 50);
+                    setEditStuff(player.pitcher?.stuff ?? 50);
+                    setEditCtrl(player.pitcher?.control ?? 50);
+                    setEditBrk(player.pitcher?.breaking ?? 50);
+                    setEditStam(player.pitcher?.stamina ?? 50);
+                    setEditClutch(player.personality.clutch);
+                    setEditEthic(player.personality.workEthic);
+                    setEditLoyalty(player.personality.loyalty);
+                  }
+                  setEditorOpen((v) => !v);
+                }}
+                className={`w-full py-1.5 px-2.5 rounded-lg text-[11px] font-bold border flex items-center justify-center gap-1.5 transition ${
+                  editorOpen && proUnlocked
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                    : proUnlocked
+                    ? 'bg-slate-900 border-amber-500/40 text-amber-300 hover:bg-slate-800'
+                    : 'bg-slate-900 border-slate-700 text-slate-300 hover:border-amber-500/50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>선수 수치 조정 (PRO)</span>
+                {!proUnlocked && <Crown className="w-3 h-3 text-amber-400" />}
+              </button>
+
+              {proUnlocked && editorOpen && (
+                <div className="bg-slate-900/95 border border-amber-500/40 rounded-xl p-3 space-y-2.5 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-amber-300">커스텀 수치 편집기</span>
+                    <span className="text-[10px] text-slate-400">적용 시 OVR 자동 재계산</span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { label: '나이', val: editAge, set: setEditAge, min: 17, max: 45 },
+                      { label: '잠재력', val: editPot, set: setEditPot, min: 30, max: 99 },
+                      { label: '전성기', val: editPeak, set: setEditPeak, min: 22, max: 38 },
+                    ].map((f) => (
+                      <label key={f.label} className="space-y-0.5 block">
+                        <div className="flex justify-between text-[10px] text-slate-300">
+                          <span>{f.label}</span>
+                          <span className="font-bold text-amber-200">{f.val}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={f.min}
+                          max={f.max}
+                          value={f.val}
+                          onChange={(e) => f.set(Number(e.target.value))}
+                          className="w-full accent-amber-400"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-1 border-t border-slate-800">
+                    {(player.isPitcher
+                      ? [
+                          { label: '구위', val: editStuff, set: setEditStuff },
+                          { label: '제구', val: editCtrl, set: setEditCtrl },
+                          { label: '변화', val: editBrk, set: setEditBrk },
+                          { label: '체력', val: editStam, set: setEditStam },
+                        ]
+                      : [
+                          { label: '컨택', val: editCon, set: setEditCon },
+                          { label: '파워', val: editPow, set: setEditPow },
+                          { label: '선구', val: editEye, set: setEditEye },
+                          { label: '주력', val: editSpd, set: setEditSpd },
+                          { label: '수비', val: editDef, set: setEditDef },
+                        ]
+                    ).map((f) => (
+                      <label key={f.label} className="space-y-0.5 block">
+                        <div className="flex justify-between text-[10px] text-slate-300">
+                          <span>{f.label}</span>
+                          <span className="font-bold text-emerald-300">{f.val}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={20}
+                          max={99}
+                          value={f.val}
+                          onChange={(e) => f.set(Number(e.target.value))}
+                          className="w-full accent-emerald-400"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800">
+                    {[
+                      { label: '강심장', val: editClutch, set: setEditClutch },
+                      { label: '성실도', val: editEthic, set: setEditEthic },
+                      { label: '충성심', val: editLoyalty, set: setEditLoyalty },
+                    ].map((f) => (
+                      <label key={f.label} className="space-y-0.5 block">
+                        <div className="flex justify-between text-[10px] text-slate-300">
+                          <span>{f.label}</span>
+                          <span className="font-bold text-fuchsia-300">{f.val}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={99}
+                          value={f.val}
+                          onChange={(e) => f.set(Number(e.target.value))}
+                          className="w-full accent-fuchsia-400"
+                        />
+                      </label>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onEditPlayerRatings(player.id, { clearInjury: true })}
+                      className="py-1.5 rounded-lg text-[10px] font-bold bg-sky-500/20 border border-sky-400/50 text-sky-200 hover:bg-sky-500/30"
+                    >
+                      부상 즉시 회복
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onEditPlayerRatings(player.id, { clearFatigue: true })}
+                      className="py-1.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30"
+                    >
+                      피로 0% 회복
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const patch: PlayerRatingPatch = {
+                        age: editAge,
+                        potential: editPot,
+                        peakAge: editPeak,
+                        personality: {
+                          clutch: editClutch,
+                          workEthic: editEthic,
+                          loyalty: editLoyalty,
+                        },
+                        ...(player.isPitcher
+                          ? {
+                              pitcher: {
+                                stuff: editStuff,
+                                control: editCtrl,
+                                breaking: editBrk,
+                                stamina: editStam,
+                              },
+                            }
+                          : {
+                              batter: {
+                                contact: editCon,
+                                power: editPow,
+                                eye: editEye,
+                                speed: editSpd,
+                                defense: editDef,
+                              },
+                            }),
+                      };
+                      onEditPlayerRatings(player.id, patch);
+                      setEditorOpen(false);
+                    }}
+                    className="w-full py-2 rounded-lg text-[11px] font-bold bg-amber-400 text-slate-950 hover:bg-amber-300 active:scale-[0.99]"
+                  >
+                    능력치 적용
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Season & Career Stats (compact grid) */}

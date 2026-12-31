@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, GameLogSummary, GameState, LiveMatchTactic, Player, Team } from '../types/game';
-import { formatCash, getOwnerMissionProgress, getStandings, getTeamStarter } from '../sim/engine';
+import { PlayerRatingPatch, formatCash, getOwnerMissionProgress, getStandings, getTeamStarter } from '../sim/engine';
 import {
   Play,
   FastForward,
@@ -55,6 +55,9 @@ interface Props {
   onOpenOnboarding: () => void;
   onDismissQuickstart: () => void;
   onReplayLog: (log: GameLogSummary) => void;
+  proUnlocked?: boolean;
+  onOpenProStore?: () => void;
+  onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
@@ -81,6 +84,9 @@ export const HomeTab: React.FC<Props> = ({
   onOpenOnboarding,
   onDismissQuickstart,
   onReplayLog,
+  proUnlocked,
+  onOpenProStore,
+  onEditPlayerRatings,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -1219,6 +1225,10 @@ export const HomeTab: React.FC<Props> = ({
             onEmergencyRehab={onEmergencyRehab}
             onGoTrade={onGoTradePlayer}
             onChangePrimaryPosition={onChangePrimaryPosition}
+            options={state.options}
+            proUnlocked={proUnlocked}
+            onOpenProStore={onOpenProStore}
+            onEditPlayerRatings={onEditPlayerRatings}
             onClose={() => setInspectPlayer(null)}
           />
         );

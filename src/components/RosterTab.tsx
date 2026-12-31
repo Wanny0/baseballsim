@@ -17,6 +17,7 @@ import {
   getPlayerPitchingMetrics,
   getRegionName,
   isSameProvince,
+  PlayerRatingPatch,
   sortCoachesByRole,
 } from '../sim/engine';
 import { ChevronUp, ChevronDown, GripVertical, Shield, SlidersHorizontal, Sparkles, Star, Users } from 'lucide-react';
@@ -56,8 +57,11 @@ interface Props {
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
   onTrainCoachOverseas: (coachId: string) => void;
   onBuyoutAiCoach: (fromTeamId: string, coachId: string) => void;
-  onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
+  onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential', target: string) => void;
   onMentalCare?: (playerId: string, trait: 'clutch' | 'workEthic' | 'loyalty') => void;
+  proUnlocked?: boolean;
+  onOpenProStore?: () => void;
+  onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
 }
 
 const roleLabels: Record<Coach['role'], string> = {
@@ -169,6 +173,9 @@ export const RosterTab: React.FC<Props> = ({
   onBuyoutAiCoach,
   onSpecialTraining,
   onMentalCare,
+  proUnlocked,
+  onOpenProStore,
+  onEditPlayerRatings,
 }) => {
   const scoutCoach = userTeam.coaches.find((c) => c.role === 'scout');
   const scoutRating = scoutCoach?.rating ?? 55;
@@ -1381,6 +1388,10 @@ export const RosterTab: React.FC<Props> = ({
           onChangePrimaryPosition={onChangePrimaryPosition}
           onSpecialTraining={onSpecialTraining}
           onMentalCare={onMentalCare}
+          options={state.options}
+          proUnlocked={proUnlocked}
+          onOpenProStore={onOpenProStore}
+          onEditPlayerRatings={onEditPlayerRatings}
         />
       )}
     </div>

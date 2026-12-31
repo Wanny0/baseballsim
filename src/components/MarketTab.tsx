@@ -24,6 +24,7 @@ import {
   getTeamPositionDepth,
   getTradeUntouchableReason,
   getYouthAcademyLevel,
+  PlayerRatingPatch,
   isSameProvince,
   listTradableTeamPicks,
 } from '../sim/engine';
@@ -65,6 +66,9 @@ interface Props {
   onScoutIntlAmateurs: () => void;
   onSignIntlAmateur: (playerId: string) => void;
   onBidVipOverseas: (bidAmount: number) => void;
+  proUnlocked?: boolean;
+  onOpenProStore?: () => void;
+  onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
 }
 
 export const MarketTab: React.FC<Props> = ({
@@ -88,6 +92,9 @@ export const MarketTab: React.FC<Props> = ({
   onScoutIntlAmateurs,
   onSignIntlAmateur,
   onBidVipOverseas,
+  proUnlocked,
+  onOpenProStore,
+  onEditPlayerRatings,
 }) => {
   const tradeLocked = (state.phase === 'regular' && state.tradeDeadlinePassed) || state.phase === 'postseason';
   const [sub, setSub] = useState<'draft' | 'fa' | 'foreign' | 'block' | 'trade'>(
@@ -1922,6 +1929,10 @@ export const MarketTab: React.FC<Props> = ({
             onEmergencyRehab={liveInspect.teamId === userTeam.id ? onEmergencyRehab : undefined}
             onChangePrimaryPosition={liveInspect.teamId === userTeam.id ? onChangePrimaryPosition : undefined}
             onGoTrade={onGoTradePlayer}
+            options={state.options}
+            proUnlocked={proUnlocked}
+            onOpenProStore={onOpenProStore}
+            onEditPlayerRatings={onEditPlayerRatings}
             tradeTargetAction={
               isOppPlayer && !tradeLocked
                 ? {

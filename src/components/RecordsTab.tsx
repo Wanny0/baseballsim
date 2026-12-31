@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BatterPosition, GameState } from '../types/game';
-import { getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamPowerRatings, getTeamStatsSummary } from '../sim/engine';
+import { PlayerRatingPatch, getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamPowerRatings, getTeamStatsSummary } from '../sim/engine';
 import { Trophy, Award } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { EmblemVector } from './TeamVisuals';
@@ -11,9 +11,12 @@ interface Props {
   onClaimAchievement?: (id: string) => void;
   onGoTradePlayer?: (playerId: string) => void;
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
+  proUnlocked?: boolean;
+  onOpenProStore?: () => void;
+  onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
 }
 
-export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTradePlayer, onChangePrimaryPosition }) => {
+export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTradePlayer, onChangePrimaryPosition, proUnlocked, onOpenProStore, onEditPlayerRatings }) => {
   const [sub, setSub] = useState<'standings' | 'team' | 'bat' | 'pit' | 'rank' | 'history'>('standings');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
   const [teamSub, setTeamSub] = useState<'power' | 'stats'>('power');
@@ -691,6 +694,10 @@ export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTra
             isUserPlayer={isUserP}
             onGoTrade={onGoTradePlayer}
             onChangePrimaryPosition={isUserP ? onChangePrimaryPosition : undefined}
+            options={state.options}
+            proUnlocked={proUnlocked}
+            onOpenProStore={onOpenProStore}
+            onEditPlayerRatings={onEditPlayerRatings}
             onClose={() => setSelectedPlayerId(null)}
           />
         );

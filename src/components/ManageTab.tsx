@@ -15,6 +15,7 @@ import {
   MUSEUM_COSTS,
   RELOCATION_COST,
   SPECIAL_TRAINING_POS_COST,
+  SPECIAL_TRAINING_POT_COST,
   SPECIAL_TRAINING_STAT_COST,
   SPORTS_SCIENCE_COSTS,
   SPRING_CAMP_COSTS,
@@ -37,7 +38,7 @@ import {
   upgradeFacilityCost,
 } from '../sim/engine';
 import { COLOR_PRESETS, MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
-import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save, ArrowRightLeft } from 'lucide-react';
+import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save, ArrowRightLeft, Crown } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
 import { StadiumVisualCard } from './StadiumVisualCard';
 
@@ -71,7 +72,7 @@ interface Props {
   ) => void;
   onChangeParkFactor: (parkFactor: 'balanced' | 'hitter' | 'pitcher') => void;
   onRunSpringCamp: (tier: 'domestic' | 'okinawa' | 'arizona') => void;
-  onSpecialTraining: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole', target: string) => void;
+  onSpecialTraining: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential', target: string) => void;
   onMentalCare: (playerId: string, trait: 'clutch' | 'workEthic' | 'loyalty') => void;
   onEmergencyRehab: (playerId: string) => void;
   onUpgradeBusiness: (kind: 'goodsShop' | 'foodCourt' | 'vipLounge' | 'ottChannel') => void;
@@ -82,6 +83,8 @@ interface Props {
   onResetGame: () => void;
   onOpenSaveSlots?: () => void;
   onOpenClubTransfer?: () => void;
+  proUnlocked?: boolean;
+  onOpenProStore?: () => void;
 }
 
 const slotLabels: Record<SubSponsorDeal['slot'], string> = {
@@ -131,13 +134,15 @@ export const ManageTab: React.FC<Props> = ({
   onResetGame,
   onOpenSaveSlots,
   onOpenClubTransfer,
+  proUnlocked,
+  onOpenProStore,
 }) => {
   const [section, setSection] = useState<'sponsor' | 'business' | 'facility' | 'brand' | 'budget'>('sponsor');
   const [selectedParkFactor, setSelectedParkFactor] = useState<'balanced' | 'hitter' | 'pitcher'>(
     userTeam.facilities.parkFactor ?? 'balanced',
   );
   const [trainPlayerId, setTrainPlayerId] = useState<string>('');
-  const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole'>('stat');
+  const [trainMode, setTrainMode] = useState<'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential'>('stat');
   const [trainTarget, setTrainTarget] = useState<string>('');
   const [mentalPlayerId, setMentalPlayerId] = useState<string>('');
   const [corpName, setCorpName] = useState<string>(userTeam.ownCorporation?.name ?? '');
@@ -162,8 +167,8 @@ export const ManageTab: React.FC<Props> = ({
   const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
   const specialUsed = userTeam.specialTrainingsUsedYear === targetYear ? (userTeam.specialTrainingsCount ?? 0) : 0;
   const mentalUsed = userTeam.mentalCareUsedYear === targetYear ? (userTeam.mentalCareCount ?? 0) : 0;
-  const trainProfile = getSpecialTrainingProfile(userTeam);
-  const mentalProfile = getMentalCareProfile(userTeam);
+  const trainProfile = getSpecialTrainingProfile(userTeam, state.options);
+  const mentalProfile = getMentalCareProfile(userTeam, state.options);
   const corpMod = getOwnCorpModifiers(userTeam);
   const curRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
   const occupiedRegionIds = new Set(state.teams.filter((t) => !t.isUser).map((t) => t.regionId));
@@ -792,8 +797,10 @@ export const ManageTab: React.FC<Props> = ({
               const promoteOpts = chosenPlayer && !isPitcher
                 ? (chosenPlayer.secondaryPositions ?? []).filter((pos) => !primList.includes(pos))
                 : [];
-              const effMode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' =
-                isPitcher
+              const effMode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential' =
+                trainMode === 'potential'
+                  ? 'potential'
+                  : isPitcher
                   ? trainMode === 'pitcherRole'
                     ? 'pitcherRole'
                     : 'stat'
@@ -803,7 +810,9 @@ export const ManageTab: React.FC<Props> = ({
                   ? 'promotePrimary'
                   : 'stat';
               const effTarget =
-                effMode === 'stat'
+                effMode === 'potential'
+                  ? 'potential'
+                  : effMode === 'stat'
                   ? statOpts.some((s) => s.id === trainTarget)
                     ? trainTarget
                     : statOpts[0].id
@@ -818,10 +827,16 @@ export const ManageTab: React.FC<Props> = ({
                   : chosenPlayer?.position === 'SP' || chosenPlayer?.preferredRole === 'SP'
                   ? 'RP'
                   : 'SP';
-              const cost = effMode === 'stat' ? SPECIAL_TRAINING_STAT_COST : SPECIAL_TRAINING_POS_COST;
-              const alreadyTrained = chosenPlayer?.specialTrainedYear === targetYear;
+              const cost =
+                effMode === 'stat'
+                  ? SPECIAL_TRAINING_STAT_COST
+                  : effMode === 'potential'
+                  ? SPECIAL_TRAINING_POT_COST
+                  : SPECIAL_TRAINING_POS_COST;
+              const alreadyTrained = !trainProfile.allowRepeat && chosenPlayer?.specialTrainedYear === targetYear;
               const canTrain =
                 Boolean(chosenPlayer) &&
+                (effMode !== 'potential' || Boolean(proUnlocked)) &&
                 !alreadyTrained &&
                 specialUsed < trainProfile.maxPerYear &&
                 userTeam.finances.cash >= cost &&
@@ -839,7 +854,7 @@ export const ManageTab: React.FC<Props> = ({
                   >
                     {userPlayers.map((p) => (
                       <option key={p.id} value={p.id}>
-                        [{p.position}] {p.name} ({p.age}세 · OVR {p.overall}){p.specialTrainedYear === targetYear ? ' · 완료' : ''}
+                        [{p.position}] {p.name} ({p.age}세 · OVR {p.overall}){!trainProfile.allowRepeat && p.specialTrainedYear === targetYear ? ' · 완료' : ''}
                       </option>
                     ))}
                   </select>
@@ -901,8 +916,33 @@ export const ManageTab: React.FC<Props> = ({
                       보조→주포지션 승격 · 다중 주포지션 ({SPECIAL_TRAINING_POS_COST}억)
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!proUnlocked) {
+                        onOpenProStore?.();
+                        return;
+                      }
+                      setTrainMode('potential');
+                      setTrainTarget('potential');
+                    }}
+                    className={`w-full py-1.5 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 ${
+                      effMode === 'potential'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : proUnlocked
+                        ? 'bg-slate-950 border-amber-500/40 text-amber-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <Crown className="w-3 h-3" />
+                    잠재력 돌파 (PRO · {SPECIAL_TRAINING_POT_COST}억)
+                  </button>
                   <div className="flex gap-1 flex-wrap">
-                    {effMode === 'stat'
+                    {effMode === 'potential' ? (
+                      <span className="text-[10px] text-amber-300">
+                        잠재력 +2~4 (최대 99) · 전성기 정점 +1세 (최대 34세)
+                      </span>
+                    ) : effMode === 'stat'
                       ? statOpts.map((s) => (
                           <button
                             key={s.id}
@@ -955,7 +995,9 @@ export const ManageTab: React.FC<Props> = ({
                       canTrain ? 'bg-emerald-500 text-slate-950 active:scale-[0.99]' : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                     }`}
                   >
-                    {alreadyTrained
+                    {effMode === 'potential' && !proUnlocked
+                      ? 'PRO 에디션 해제 필요'
+                      : alreadyTrained
                       ? '해당 선수는 올해 특훈 완료'
                       : specialUsed >= trainProfile.maxPerYear
                       ? `올해 팀 특훈 한도(${trainProfile.maxPerYear}회) 도달`

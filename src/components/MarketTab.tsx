@@ -15,6 +15,7 @@ import {
   displayScoutPotential,
   evaluateTradePackage,
   formatCash,
+  getCuratedMarketHighlights,
   getDraftSlotOwner,
   getEffectiveScoutRating,
   getIntlScoutCost,
@@ -711,9 +712,46 @@ export const MarketTab: React.FC<Props> = ({
               <div className={`text-[11px] rounded-xl p-2.5 border ${cap.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-amber-300/90'}`}>
                 <div>
                   현재 연봉 <b>{cap.currentPayroll}억</b> / 캡 {cap.cap}억{' '}
-                  {cap.overCap ? `(사치세 ${cap.tax}억)` : <span className="text-emerald-300">(잔여 +{capSpace.toFixed(1)}억)</span>}
+                  {cap.overCap ? (
+                    <>
+                      ({cap.bracketLabel} +{cap.overPct}%{cap.repeatMult > 1 ? ` · 연속 ×${cap.repeatMult}` : ''} · 예상 사치세 <b>{cap.tax}억</b>)
+                    </>
+                  ) : (
+                    <span className="text-emerald-300">(잔여 +{capSpace.toFixed(1)}억)</span>
+                  )}
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5">AI 구단과 경쟁 입찰이 진행됩니다. (원소속/충성도 할인 10%)</div>
+              </div>
+            );
+          })()}
+          {state.faPool.length > 0 && (() => {
+            const { candidates, rep } = getCuratedMarketHighlights(state, userTeam, 'fa');
+            if (candidates.length === 0) return null;
+            return (
+              <div className="bg-slate-900 border border-amber-500/30 rounded-xl p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-amber-300">
+                    우리 구단 평판 맞춤 관심 후보 (평판 {rep.grade} · {candidates.length}명)
+                  </span>
+                  <span className="text-[9px] text-slate-400">평판 {rep.score}점 기준</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {candidates.map((cp) => (
+                    <button
+                      key={cp.id}
+                      type="button"
+                      onClick={() => setInspectPlayer(cp)}
+                      className="text-left bg-slate-950/80 border border-slate-800 hover:border-amber-400/50 rounded-lg px-2 py-1.5 transition"
+                    >
+                      <div className="text-[10px] font-bold text-slate-100 truncate">
+                        [{cp.position}] {cp.name}
+                      </div>
+                      <div className="text-[9px] text-slate-400 truncate">
+                        {cp.age}세 · OVR {displayScoutOverall(cp, scoutRating, scoutStyle)} · {cp.salary}억
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             );
           })()}
@@ -880,7 +918,9 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-rose-300"> · 경쟁: {aiBidder.branding.shortName} {p.aiBidSalary}억({p.aiBidYears}년)</span>
                         )}
                         {capAfter.overCap && (
-                          <span className="text-amber-300"> · 영입시 사치세 {capAfter.tax}억</span>
+                          <span className="text-amber-300">
+                            {' '}· 영입시 {capAfter.bracketLabel}{capAfter.repeatMult > 1 ? ` ×${capAfter.repeatMult}` : ''} · 사치세 {capAfter.tax}억
+                          </span>
                         )}
                       </div>
                       {needsComp && (
@@ -1124,6 +1164,38 @@ export const MarketTab: React.FC<Props> = ({
               ))
             )}
           </section>
+
+          {state.foreignPool.length > 0 && (() => {
+            const { candidates, rep } = getCuratedMarketHighlights(state, userTeam, 'foreign');
+            if (candidates.length === 0) return null;
+            return (
+              <div className="bg-slate-900 border border-cyan-500/30 rounded-xl p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-cyan-300">
+                    우리 구단 평판 맞춤 외인 추천 (평판 {rep.grade} · {candidates.length}명)
+                  </span>
+                  <span className="text-[9px] text-slate-400">평판 {rep.score}점 기준</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {candidates.map((cp) => (
+                    <button
+                      key={cp.id}
+                      type="button"
+                      onClick={() => setInspectPlayer(cp)}
+                      className="text-left bg-slate-950/80 border border-slate-800 hover:border-cyan-400/50 rounded-lg px-2 py-1.5 transition"
+                    >
+                      <div className="text-[10px] font-bold text-slate-100 truncate">
+                        [{cp.position}] {cp.name}
+                      </div>
+                      <div className="text-[9px] text-slate-400 truncate">
+                        {cp.nationality} · OVR {displayScoutOverall(cp, scoutRating, scoutStyle)} · {cp.salary}억
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           <section className="space-y-2">
             <div className="flex items-center justify-between px-1">

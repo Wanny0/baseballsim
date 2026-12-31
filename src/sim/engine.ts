@@ -89,7 +89,7 @@ export function formatCash(eok: number, decimals = 1, compact = false): string {
   return `${sign}${jo}조 ${decimals === 0 ? Math.round(rem).toLocaleString() : rem.toFixed(decimals)}억`;
 }
 export const CORP_LEVEL_COSTS = [250, 320, 420] as const;
-export const CORP_ANNUAL_SUPPORT = [0, 45, 70, 100] as const;
+export const CORP_ANNUAL_SUPPORT = [0, 32, 50, 72] as const;
 export const CORP_LEVEL_NAMES = ['미창단', 'Lv.1 자체 기업', 'Lv.2 대기업 그룹', 'Lv.3 글로벌 홀딩스'] as const;
 export const CORP_RENAME_COST = 10;
 export const CORP_INDUSTRIES = ['IT·AI', '금융·투자', '유통·엔터', '반도체·제조', '바이오·헬스', '글로벌 홀딩스'] as const;
@@ -197,7 +197,7 @@ export const MUSEUM_COSTS = [60, 120] as const;
 export const STATUE_COST = 50;
 export const MAX_STATUES = 5;
 export const LANDMARK_COSTS = [120, 160, 200] as const;
-export const LANDMARK_ANNUAL_INCOME = [0, 15, 35, 65] as const;
+export const LANDMARK_ANNUAL_INCOME = [0, 12, 26, 46] as const;
 export const LANDMARK_STAGE_NAMES = ['미건립', '1단계: 호텔·쇼핑몰', '2단계: 복합 문화센터', '3단계: 야구 테마파크'] as const;
 export const INTL_AMATEUR_SCOUT_COST = 45;
 export const COACH_MLB_TRAINING_COST = 35;
@@ -308,32 +308,237 @@ export function getFanLoyaltyFloor(team: Team): number {
   const mus = team.facilities.museumLevel ?? 0;
   const st = team.facilities.statuesCount ?? 0;
   if (mus === 0 && st === 0) return 10;
-  return Math.min(75, 35 + mus * 10 + st * 3);
+  return Math.min(52, 22 + mus * 7 + st * 2);
 }
 
 export function calcFacilityUpkeep(f: Facilities, biz?: Team['businessUpgrades']): number {
   const stLv = clamp(f.stadiumLevel, 1, 10);
-  const stadiumUpkeep = stLv <= 5 ? stLv * 7.5 : 37.5 + (stLv - 5) * 5.5;
+  const stadiumUpkeep = stLv <= 5 ? stLv * 8.5 : 42.5 + (stLv - 5) * 11.5;
   const academyLv = getYouthAcademyLevel(f);
   const travelLv = f.travelLevel ?? 0;
-  const travelUpkeep = travelLv >= 2 ? 9 : travelLv === 1 ? 2 : 0;
-  const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 1.4 : 0;
+  const travelUpkeep = travelLv >= 2 ? 11 : travelLv === 1 ? 2.5 : 0;
+  const bizUpkeep = biz ? (biz.goodsShop + biz.foodCourt + biz.vipLounge + biz.ottChannel) * 2.2 : 0;
   return (
     stadiumUpkeep +
-    (f.dome ? 12 : 0) +
-    (f.superDome ? 10 : 0) +
-    academyLv * 5 +
-    (f.sportsScienceLevel ?? 0) * 3 +
-    (f.futuresComplexLevel ?? 0) * 4 +
-    (f.museumLevel ?? 0) * 2 +
-    (f.statuesCount ?? 0) * 0.5 +
-    (f.landmarkStage ?? 0) * 3 +
+    (f.dome ? 15 : 0) +
+    (f.superDome ? 18 : 0) +
+    academyLv * 6 +
+    (f.sportsScienceLevel ?? 0) * 3.5 +
+    (f.futuresComplexLevel ?? 0) * 5 +
+    (f.museumLevel ?? 0) * 2.5 +
+    (f.statuesCount ?? 0) * 0.8 +
+    (f.landmarkStage ?? 0) * 6 +
     travelUpkeep +
-    f.amenitiesLevel * 3.5 +
-    f.trainingLevel * 3.5 +
-    f.farmLevel * 2.5 +
+    f.amenitiesLevel * 4.2 +
+    f.trainingLevel * 4.0 +
+    f.farmLevel * 3.0 +
     bizUpkeep
   );
+}
+
+export interface LuxuryTaxBreakdown {
+  overAmount: number;
+  overPct: number;
+  bracketLabel: string;
+  baseTax: number;
+  repeatMult: number;
+  totalTax: number;
+}
+
+export function calcProgressiveLuxuryTax(
+  payroll: number,
+  salaryCap: number,
+  consecutiveOverYears = 0,
+  corpTaxMult = 1.0,
+): LuxuryTaxBreakdown {
+  if (payroll <= salaryCap || salaryCap <= 0) {
+    return {
+      overAmount: 0,
+      overPct: 0,
+      bracketLabel: '캡 이내',
+      baseTax: 0,
+      repeatMult: 1,
+      totalTax: 0,
+    };
+  }
+  const overAmount = Math.round((payroll - salaryCap) * 10) / 10;
+  const overPct = Math.round(((payroll - salaryCap) / salaryCap) * 1000) / 10;
+  const b1 = salaryCap * 0.1; // 0% ~ +10%
+  const b2 = salaryCap * 0.15; // +10% ~ +25%
+  const b3 = salaryCap * 0.2; // +25% ~ +45%
+
+  let rem = overAmount;
+  let baseTax = 0;
+  const t1 = Math.min(rem, b1);
+  baseTax += t1 * 0.6;
+  rem -= t1;
+  if (rem > 0) {
+    const t2 = Math.min(rem, b2);
+    baseTax += t2 * 1.3;
+    rem -= t2;
+  }
+  if (rem > 0) {
+    const t3 = Math.min(rem, b3);
+    baseTax += t3 * 2.4;
+    rem -= t3;
+  }
+  if (rem > 0) {
+    baseTax += rem * 4.0;
+  }
+
+  const bracketLabel =
+    overPct > 45
+      ? '4구간 (400% 징벌)'
+      : overPct > 25
+      ? '3구간 (240%)'
+      : overPct > 10
+      ? '2구간 (130%)'
+      : '1구간 (60%)';
+
+  const repeatMult =
+    consecutiveOverYears >= 3 ? 1.9 : consecutiveOverYears === 2 ? 1.55 : consecutiveOverYears === 1 ? 1.25 : 1.0;
+  const effCorpCut = Math.max(0.72, corpTaxMult);
+  const totalTax = Math.round(baseTax * repeatMult * effCorpCut * 10) / 10;
+  return {
+    overAmount,
+    overPct,
+    bracketLabel,
+    baseTax: Math.round(baseTax * 10) / 10,
+    repeatMult,
+    totalTax,
+  };
+}
+
+export function calcCorporateProfitTax(
+  operatingNet: number,
+  currentCash: number,
+): { profitTax: number; reserveLevy: number; total: number } {
+  let profitTax = 0;
+  if (operatingNet > 0) {
+    let rem = operatingNet;
+    const t1 = Math.min(rem, 30);
+    profitTax += t1 * 0.15;
+    rem -= t1;
+    if (rem > 0) {
+      const t2 = Math.min(rem, 50);
+      profitTax += t2 * 0.28;
+      rem -= t2;
+    }
+    if (rem > 0) {
+      const t3 = Math.min(rem, 80);
+      profitTax += t3 * 0.42;
+      rem -= t3;
+    }
+    if (rem > 0) {
+      profitTax += rem * 0.55;
+    }
+  }
+  const reserveLevy = currentCash > 300 ? (currentCash - 300) * 0.045 : 0;
+  const pt = Math.round(profitTax * 10) / 10;
+  const rl = Math.round(reserveLevy * 10) / 10;
+  return { profitTax: pt, reserveLevy: rl, total: Math.round((pt + rl) * 10) / 10 };
+}
+
+export function adjustFanLoyalty(team: Team, region: { fanBaseLoyalty: number; fanVolatility: number }, rawDelta: number): void {
+  const floor = getFanLoyaltyFloor(team);
+  if (rawDelta >= 0) {
+    const dim = team.fanLoyalty >= 82 ? 0.35 : team.fanLoyalty >= 68 ? 0.62 : team.fanLoyalty >= 55 ? 0.82 : 1.0;
+    const baseBonus = team.fanLoyalty < region.fanBaseLoyalty ? 1.15 : 0.92;
+    team.fanLoyalty = clamp(team.fanLoyalty + rawDelta * dim * baseBonus, floor, 100);
+  } else {
+    team.fanLoyalty = clamp(team.fanLoyalty + rawDelta * region.fanVolatility, floor, 100);
+  }
+}
+
+export interface ClubReputation {
+  score: number;
+  grade: 'D' | 'C' | 'B' | 'A' | 'S';
+  tier: 1 | 2 | 3 | 4 | 5;
+  label: string;
+  factors: { performance: number; fandom: number; starFame: number; heritage: number; market: number };
+}
+
+export function getClubReputation(state: GameState, team: Team): ClubReputation {
+  const region = REGIONS.find((r) => r.id === team.regionId) ?? REGIONS[0];
+  const gamesPlayed = team.record.wins + team.record.losses;
+  const winPct = gamesPlayed > 10 ? team.record.wins / gamesPlayed : team.lastRank <= 2 ? 0.6 : team.lastRank <= 5 ? 0.52 : 0.44;
+  const perf = clamp(
+    Math.round((winPct - 0.3) * 45 + Math.min(12, team.championships * 4) + (team.lastRank <= 3 ? 4 : team.lastRank <= 5 ? 2 : 0)),
+    2,
+    30,
+  );
+  const fanInt = team.fanInterest ?? Math.round(clamp(region.baseballInterest * 50, 25, 85));
+  const fandom = clamp(Math.round((team.fanLoyalty * 0.6 + fanInt * 0.4) * 0.25), 2, 25);
+  const starFame = clamp(Math.round(getTeamFame(team, state.players) * 0.2), 2, 20);
+  const heritage = clamp(
+    Math.round(
+      team.facilities.stadiumLevel * 0.9 +
+        (team.facilities.dome ? 2 : 0) +
+        (team.facilities.superDome ? 2 : 0) +
+        (team.retiredNumbers?.length ?? 0) * 1.1 +
+        (team.facilities.museumLevel ?? 0) * 1.2 +
+        (team.facilities.statuesCount ?? 0) * 0.6 +
+        Math.min(3, state.archives.length * 0.3),
+    ),
+    1,
+    15,
+  );
+  const market = clamp(
+    Math.round((region.marketScore - 0.85) * 9.5 + (region.baseballInterest - 0.8) * 5),
+    1,
+    10,
+  );
+  const score = clamp(perf + fandom + starFame + heritage + market, 10, 100);
+  const grade: ClubReputation['grade'] =
+    score >= 82 ? 'S' : score >= 68 ? 'A' : score >= 52 ? 'B' : score >= 36 ? 'C' : 'D';
+  const tier: ClubReputation['tier'] =
+    grade === 'S' ? 5 : grade === 'A' ? 4 : grade === 'B' ? 3 : grade === 'C' ? 2 : 1;
+  const label =
+    grade === 'S'
+      ? '대한민국 최고 명문'
+      : grade === 'A'
+      ? '인기 우승후보'
+      : grade === 'B'
+      ? '중견 인기구단'
+      : grade === 'C'
+      ? '성장 도약구단'
+      : '신생/재건 구단';
+  return { score, grade, tier, label, factors: { performance: perf, fandom, starFame, heritage, market } };
+}
+
+export function getCuratedCoachOffers(
+  state: GameState,
+  team: Team,
+  roleFilter: CoachRole | 'all' = 'all',
+): { offered: Coach[]; hiddenEliteCount: number; maxRating: number; rep: ClubReputation } {
+  const rep = getClubReputation(state, team);
+  const maxRating =
+    rep.tier === 5 ? 99 : rep.tier === 4 ? 86 : rep.tier === 3 ? 76 : rep.tier === 2 ? 68 : 61;
+  const pool = state.coachPool.filter((c) => roleFilter === 'all' || c.role === roleFilter);
+  const willing = pool.filter((c) => c.rating <= maxRating || Boolean(c.formerPlayerId));
+  const hiddenEliteCount = pool.length - willing.length;
+  const sorted = [...willing].sort((a, b) => (b.formerPlayerId ? 1 : 0) - (a.formerPlayerId ? 1 : 0) || b.rating - a.rating);
+  return { offered: sorted.slice(0, 3), hiddenEliteCount, maxRating, rep };
+}
+
+export function getCuratedMarketHighlights(
+  state: GameState,
+  team: Team,
+  kind: 'fa' | 'foreign',
+): { candidates: Player[]; rep: ClubReputation } {
+  const rep = getClubReputation(state, team);
+  const pool = kind === 'fa' ? state.faPool : state.foreignPool;
+  const maxOvr = rep.tier === 5 ? 99 : rep.tier === 4 ? 80 : rep.tier === 3 ? 72 : rep.tier === 2 ? 66 : 62;
+  const fit = pool.filter(
+    (p) => p.overall <= maxOvr || p.loyaltyTeamId === team.id || (Boolean(p.hometownRegionId) && isSameProvince(p, team.regionId)),
+  );
+  const base = fit.length >= 2 ? fit : pool;
+  const sorted = [...base].sort((a, b) => {
+    const aBonus = (a.loyaltyTeamId === team.id ? 6 : 0) + (isSameProvince(a, team.regionId) ? 3 : 0);
+    const bBonus = (b.loyaltyTeamId === team.id ? 6 : 0) + (isSameProvince(b, team.regionId) ? 3 : 0);
+    return b.overall + bBonus - (a.overall + aBonus);
+  });
+  return { candidates: sorted.slice(0, 3), rep };
 }
 
 export function calcCapDietTerms(
@@ -448,11 +653,26 @@ export function sanitizeGameState(state: GameState): GameState {
   }
 
   // 4. Refresh unmigrated sponsor offers without touching active contracts
+  for (const tm of state.teams) {
+    if (tm.fanInterest === undefined) {
+      const reg = REGIONS.find((r) => r.id === tm.regionId) ?? REGIONS[0];
+      tm.fanInterest = Math.round(clamp(reg.baseballInterest * 50 + (tm.fanLoyalty - 50) * 0.35, 22, 92));
+    }
+  }
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (userTeam) {
     const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
-    if (state.offers?.namingOffers?.some((o) => o.unlocked === undefined)) {
-      state.offers = generateSponsorOffers(userTeam, userRegion, seasonsPlayed);
+    if (
+      state.offers?.namingOffers?.some((o) => o.unlocked === undefined) ||
+      (state.offers?.namingOffers?.length ?? 0) > 3
+    ) {
+      state.offers = generateSponsorOffers(
+        userTeam,
+        userRegion,
+        seasonsPlayed,
+        hasUnlock(state, 'legend_sponsor_slot'),
+        getClubReputation(state, userTeam).score,
+      );
     }
 
     // 5. Re-run lineup/rotation if missing or duplicate IDs exist
@@ -1786,6 +2006,11 @@ export function simulateMatch(
     away.record.runsScored += aScore;
     away.record.runsAllowed += hScore;
 
+    const homeRegFan = REGIONS.find((r) => r.id === home.regionId) ?? REGIONS[0];
+    const awayRegFan = REGIONS.find((r) => r.id === away.regionId) ?? REGIONS[0];
+    if (home.fanInterest === undefined) home.fanInterest = Math.round(clamp(homeRegFan.baseballInterest * 52, 28, 82));
+    if (away.fanInterest === undefined) away.fanInterest = Math.round(clamp(awayRegFan.baseballInterest * 52, 28, 82));
+
     if (hScore > aScore) {
       home.record.wins += 1; away.record.losses += 1;
       home.record.streak = home.record.streak >= 0 ? home.record.streak + 1 : 1;
@@ -1794,8 +2019,11 @@ export function simulateMatch(
       away.record.last10 = [...away.record.last10, 'L' as const].slice(-10);
       const loser = loseCandidate ?? aCurrentP;
       if (loser) { loser.stats.losses += 1; loser.careerStats.losses += 1; }
-      home.fanLoyalty = clamp(home.fanLoyalty + (opts.isDerby ? 0.5 : 0.25), 10, 100);
-      away.fanLoyalty = clamp(away.fanLoyalty - (opts.isDerby ? 0.35 : 0.18), 10, 100);
+      adjustFanLoyalty(home, homeRegFan, (opts.isDerby ? 0.34 : 0.16) + (home.record.streak >= 4 ? 0.12 : 0));
+      home.fanInterest = clamp(home.fanInterest + (opts.isDerby ? 2.6 : 1.2) * homeRegFan.fanVolatility, 15, 100);
+      const loseMult = away.record.streak <= -5 ? 1.85 : away.record.streak <= -3 ? 1.4 : 1.0;
+      adjustFanLoyalty(away, awayRegFan, -(opts.isDerby ? 0.42 : 0.22) * loseMult);
+      away.fanInterest = clamp(away.fanInterest - (opts.isDerby ? 2.9 : 1.45) * awayRegFan.fanVolatility * (away.record.streak <= -3 ? 1.25 : 1.0), 15, 100);
     } else if (aScore > hScore) {
       away.record.wins += 1; home.record.losses += 1;
       away.record.streak = away.record.streak >= 0 ? away.record.streak + 1 : 1;
@@ -1804,13 +2032,21 @@ export function simulateMatch(
       home.record.last10 = [...home.record.last10, 'L' as const].slice(-10);
       const loser = loseCandidate ?? hCurrentP;
       if (loser) { loser.stats.losses += 1; loser.careerStats.losses += 1; }
-      away.fanLoyalty = clamp(away.fanLoyalty + (opts.isDerby ? 0.5 : 0.25), 10, 100);
-      home.fanLoyalty = clamp(home.fanLoyalty - (opts.isDerby ? 0.35 : 0.18), 10, 100);
+      adjustFanLoyalty(away, awayRegFan, (opts.isDerby ? 0.34 : 0.16) + (away.record.streak >= 4 ? 0.12 : 0));
+      away.fanInterest = clamp(away.fanInterest + (opts.isDerby ? 2.6 : 1.2) * awayRegFan.fanVolatility, 15, 100);
+      const loseMult = home.record.streak <= -5 ? 1.85 : home.record.streak <= -3 ? 1.4 : 1.0;
+      adjustFanLoyalty(home, homeRegFan, -(opts.isDerby ? 0.42 : 0.22) * loseMult);
+      home.fanInterest = clamp(home.fanInterest - (opts.isDerby ? 2.9 : 1.45) * homeRegFan.fanVolatility * (home.record.streak <= -3 ? 1.25 : 1.0), 15, 100);
     } else {
       home.record.draws += 1; away.record.draws += 1;
       home.record.last10 = [...home.record.last10, 'D' as const].slice(-10);
       away.record.last10 = [...away.record.last10, 'D' as const].slice(-10);
     }
+    // Gentle mean reversion on short-term regional interest
+    const homeTargetInt = clamp(homeRegFan.baseballInterest * 50 + (home.fanLoyalty - 50) * 0.45, 25, 92);
+    const awayTargetInt = clamp(awayRegFan.baseballInterest * 50 + (away.fanLoyalty - 50) * 0.45, 25, 92);
+    home.fanInterest = clamp(home.fanInterest + (homeTargetInt - home.fanInterest) * 0.03, 15, 100);
+    away.fanInterest = clamp(away.fanInterest + (awayTargetInt - away.fanInterest) * 0.03, 15, 100);
 
     // Apply fatigue & injury risk (including bullpen appearance fatigue!)
     const BATTER_INJURIES = ['햄스트링 염좌', '발목 염좌', '허리 근육통', '손목 타박상', '내복사근 통증', '어깨 결림'];
@@ -1878,11 +2114,16 @@ export function simulateMatch(
   const localBoost = 1 + Math.min(0.14, localCount * 0.02);
   const retiredBoost = 1 + Math.min(0.12, (home.retiredNumbers?.length ?? 0) * 0.015);
   const heritageBoost = 1 + (home.facilities.museumLevel ?? 0) * 0.03 + (home.facilities.statuesCount ?? 0) * 0.015;
-  const landmarkBoost = 1 + (home.facilities.landmarkStage ?? 0) * 0.05;
+  const landmarkBoost = 1 + (home.facilities.landmarkStage ?? 0) * 0.04;
+  const sizeDrag = capacity > 22000 ? 1 / (1 + Math.pow((capacity - 22000) / 48000, 1.15) * 0.55) : 1.0;
+  const homeFanInt = home.fanInterest ?? Math.round(clamp(homeRegion.baseballInterest * 50, 25, 85));
+  const fanDrive = (home.fanLoyalty * 0.55 + homeFanInt * 0.45) / 100;
   const fillRate = clamp(
-    (0.30 + (home.fanLoyalty / 100) * 0.40 + (home.facilities.amenitiesLevel - 1) * 0.05) *
+    (0.24 + fanDrive * 0.44 + (home.facilities.amenitiesLevel - 1) * 0.04) *
       homeRegion.marketScore *
-      0.72 *
+      (0.75 + homeRegion.baseballInterest * 0.25) *
+      0.68 *
+      sizeDrag *
       derbyBoost *
       winBoost *
       fameBoost *
@@ -1890,26 +2131,26 @@ export function simulateMatch(
       retiredBoost *
       heritageBoost *
       landmarkBoost,
-    0.22,
-    1.0,
+    0.18,
+    0.98,
   );
   const attendance = Math.round(capacity * fillRate);
   if (!opts.isPostseason) {
     const corpMod = getOwnCorpModifiers(home);
     const revMult = home.isUser ? diffMod.revMult : 1.0;
-    const ticketPrice = 0.000095 + (home.facilities.amenitiesLevel - 1) * 0.000018 + (home.facilities.superDome ? 0.000025 : 0);
+    const ticketPrice = 0.000074 + (home.facilities.amenitiesLevel - 1) * 0.000012 + (home.facilities.superDome ? 0.000015 : 0);
     home.finances.totalAttendance += attendance;
     home.finances.ticketIncome += attendance * ticketPrice * revMult;
     home.finances.goodsIncome +=
-      attendance * (0.000025 + (home.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost * corpMod.goodsBizMult * revMult;
+      attendance * (0.000018 + (home.fanLoyalty / 100) * 0.000018 + (fameAvg / 100) * 0.000012) * heritageBoost * corpMod.goodsBizMult * revMult;
     // Business upgrades revenue (scales with attendance, fan loyalty, winBoost, fame, own corp)
     const biz = home.businessUpgrades;
     if (biz) {
       const bizRev =
-        (attendance * (biz.goodsShop * 0.000011 * (home.fanLoyalty / 100)) +
-          attendance * (biz.foodCourt * 0.000014) +
-          attendance * (biz.vipLounge * 0.000016 * winBoost) +
-          biz.ottChannel * 0.035 * (home.fanLoyalty / 70) * (fameAvg / 50)) *
+        (attendance * (biz.goodsShop * 0.0000085 * (home.fanLoyalty / 100)) +
+          attendance * (biz.foodCourt * 0.0000105) +
+          attendance * (biz.vipLounge * 0.000012 * winBoost) +
+          biz.ottChannel * 0.026 * (fanDrive / 0.65) * (fameAvg / 50)) *
         corpMod.goodsBizMult *
         revMult;
       home.finances.businessIncome = (home.finances.businessIncome ?? 0) + bizRev;
@@ -2444,7 +2685,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   const runnerUpId = ks.higherSeedId === champion.id ? ks.lowerSeedId : ks.higherSeedId;
   const runnerUp = state.teams.find((t) => t.id === runnerUpId)!;
   champion.championships += 1;
-  champion.fanLoyalty = clamp(champion.fanLoyalty + 8, 10, 100);
+  const champReg = REGIONS.find((r) => r.id === champion.regionId) ?? REGIONS[0];
+  adjustFanLoyalty(champion, champReg, 5.5);
+  champion.fanInterest = clamp((champion.fanInterest ?? 60) + 12, 15, 100);
   if (champion.isUser && (state.options?.difficulty === 'veteran' || state.options?.difficulty === 'legend')) {
     state.hardcoreTitles = (state.hardcoreTitles ?? 0) + 1;
   }
@@ -2466,8 +2709,9 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   standings.forEach((t, idx) => {
     const rank = idx + 1;
     t.lastRank = rank;
+    const tReg = REGIONS.find((r) => r.id === t.regionId) ?? REGIONS[0];
     const corpMod = getOwnCorpModifiers(t);
-    const tvIncome = Math.round(34 * corpMod.adRevMult * 10) / 10; // common TV revenue share (+ own corp ad boost)
+    const tvIncome = Math.round(28 * corpMod.adRevMult * 10) / 10; // common TV revenue share (+ own corp ad boost)
     const subBonus = t.subSponsors.reduce((acc, s) => {
       if (s.bonusGoalType && s.bonusGoalType !== 'none') {
         return acc + (getSponsorGoalProgress(state, t, s.bonusGoalType).achieved ? s.bonusAmount : 0);
@@ -2501,13 +2745,14 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
         subBonus) *
       corpMod.adRevMult;
     const sponsorIncome = t.namingSponsor.annualSupport + namingBonus + externalAdIncome;
-    const postseasonIncome = t.id === champion.id ? 30 : t.id === runnerUp.id ? 18 : rank <= 5 ? 10 : 0;
+    const postseasonIncome = t.id === champion.id ? 26 : t.id === runnerUp.id ? 15 : rank <= 5 ? 8 : 0;
 
     const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
     const coachExp = Math.round(t.coaches.reduce((acc, c) => acc + c.salary, 0) * corpMod.costCutMult * 10) / 10;
     const upkeep = Math.round(calcFacilityUpkeep(t.facilities, t.businessUpgrades) * corpMod.costCutMult * 10) / 10;
-    const luxuryTax =
-      payroll > state.salaryCap ? (payroll - state.salaryCap) * LUXURY_TAX_RATE * corpMod.luxuryTaxMult : 0;
+    const lux = calcProgressiveLuxuryTax(payroll, state.salaryCap, t.luxuryTaxStreak ?? 0, corpMod.luxuryTaxMult);
+    const luxuryTax = lux.totalTax;
+    t.luxuryTaxStreak = lux.overAmount > 0 ? (t.luxuryTaxStreak ?? 0) + 1 : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
     const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(t.facilities.landmarkStage ?? 0, 0, 3)] * corpMod.goodsBizMult;
     const bizIncome = Math.round(((t.finances.businessIncome ?? 0) + landmarkIncome) * 10) / 10;
@@ -2522,7 +2767,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     t.finances.luxuryTaxExpense = Math.round(luxuryTax * 10) / 10;
     t.finances.avgAttendance = Math.round(t.finances.totalAttendance / 72);
 
-    const net =
+    const grossNet =
       t.finances.ticketIncome +
       tvIncome +
       sponsorIncome +
@@ -2530,11 +2775,26 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       bizIncome +
       postseasonIncome -
       (payroll + coachExp + upkeep + luxuryTax + deadCap);
+    const corpTaxInfo = calcCorporateProfitTax(grossNet, t.finances.cash);
+    t.finances.profitTaxExpense = corpTaxInfo.total;
+    const net = grossNet - corpTaxInfo.total;
     // deadCap was already deducted from cash immediately upon release/cancellation
     const cashDelta = net + deadCap;
     t.finances.cash = Math.round(clamp(t.finances.cash + cashDelta, -60, MAX_TEAM_CASH) * 10) / 10;
 
-    // Enforce Museum/Statue permanent fan loyalty floor
+    // Offseason regional fan loyalty & interest adjustment (harder to hold near 100)
+    if (rank >= 8) {
+      adjustFanLoyalty(t, tReg, -6.5);
+      t.fanInterest = clamp((t.fanInterest ?? 55) - 12 * tReg.fanVolatility, 15, 100);
+    } else if (rank >= 6) {
+      adjustFanLoyalty(t, tReg, -3.0);
+      t.fanInterest = clamp((t.fanInterest ?? 55) - 6 * tReg.fanVolatility, 15, 100);
+    } else if (t.id !== champion.id && t.fanLoyalty > tReg.fanBaseLoyalty + 15) {
+      adjustFanLoyalty(t, tReg, -1.5);
+    }
+    if (t.fanLoyalty > tReg.fanBaseLoyalty + 22) {
+      adjustFanLoyalty(t, tReg, -1.5);
+    }
     t.fanLoyalty = clamp(t.fanLoyalty, getFanLoyaltyFloor(t), 100);
 
     // Board annual goal evaluation & trust for user team
@@ -3332,6 +3592,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     userRegion,
     state.archives.length,
     hasUnlock(state, 'legend_sponsor_slot'),
+    getClubReputation(state, userTeam).score,
   );
 
   for (const t of state.teams) {
@@ -3648,6 +3909,7 @@ export interface IncomeForecastRow {
   coaches: number;
   upkeep: number;
   luxuryTax: number;
+  profitTax: number;
   deadCap: number;
   net: number;
   projectedCash: number;
@@ -3671,38 +3933,43 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
   const localBoost = 1 + Math.min(0.14, localCount * 0.02);
   const retiredBoost = 1 + Math.min(0.12, (team.retiredNumbers?.length ?? 0) * 0.015);
   const heritageBoost = 1 + (team.facilities.museumLevel ?? 0) * 0.03 + (team.facilities.statuesCount ?? 0) * 0.015;
-  const landmarkBoost = 1 + (team.facilities.landmarkStage ?? 0) * 0.05;
+  const landmarkBoost = 1 + (team.facilities.landmarkStage ?? 0) * 0.04;
+  const sizeDrag = capacity > 22000 ? 1 / (1 + Math.pow((capacity - 22000) / 48000, 1.15) * 0.55) : 1.0;
+  const homeFanInt = team.fanInterest ?? Math.round(clamp(homeRegion.baseballInterest * 50, 25, 85));
+  const fanDrive = (team.fanLoyalty * 0.55 + homeFanInt * 0.45) / 100;
   const fillRate = clamp(
-    (0.30 + (team.fanLoyalty / 100) * 0.40 + (team.facilities.amenitiesLevel - 1) * 0.05) *
+    (0.24 + fanDrive * 0.44 + (team.facilities.amenitiesLevel - 1) * 0.04) *
       homeRegion.marketScore *
-      0.72 *
+      (0.75 + homeRegion.baseballInterest * 0.25) *
+      0.68 *
+      sizeDrag *
       winBoost *
       fameBoost *
       localBoost *
       retiredBoost *
       heritageBoost *
       landmarkBoost,
-    0.22,
-    1.0,
+    0.18,
+    0.98,
   );
   const estAttPerGame = Math.round(capacity * fillRate);
   const ticketPrice =
-    0.000095 +
-    (team.facilities.amenitiesLevel - 1) * 0.000018 +
-    (team.facilities.superDome ? 0.000025 : 0);
+    0.000074 +
+    (team.facilities.amenitiesLevel - 1) * 0.000012 +
+    (team.facilities.superDome ? 0.000015 : 0);
   const corpMod = getOwnCorpModifiers(team);
   const fallbackTicketGoods =
     estAttPerGame *
     (ticketPrice +
-      (0.000025 + (team.fanLoyalty / 100) * 0.000025 + (fameAvg / 100) * 0.000018) * heritageBoost * corpMod.goodsBizMult) *
+      (0.000018 + (team.fanLoyalty / 100) * 0.000018 + (fameAvg / 100) * 0.000012) * heritageBoost * corpMod.goodsBizMult) *
     72;
   const landmarkIncome = LANDMARK_ANNUAL_INCOME[clamp(team.facilities.landmarkStage ?? 0, 0, 3)] * corpMod.goodsBizMult;
   const fallbackBusiness =
     (biz
-      ? (estAttPerGame * (biz.goodsShop * 0.000011 * (team.fanLoyalty / 100)) +
-          estAttPerGame * (biz.foodCourt * 0.000014) +
-          estAttPerGame * (biz.vipLounge * 0.000016 * winBoost) +
-          biz.ottChannel * 0.035 * (team.fanLoyalty / 70) * (fameAvg / 50)) *
+      ? (estAttPerGame * (biz.goodsShop * 0.0000085 * (team.fanLoyalty / 100)) +
+          estAttPerGame * (biz.foodCourt * 0.0000105) +
+          estAttPerGame * (biz.vipLounge * 0.000012 * winBoost) +
+          biz.ottChannel * 0.026 * (fanDrive / 0.65) * (fameAvg / 50)) *
         72 *
         corpMod.goodsBizMult
       : 0) + landmarkIncome;
@@ -3755,12 +4022,13 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     currentSponsorBonus = Math.round((namingBonus + (subBonus + stadiumBonus) * corpMod.adRevMult) * 10) / 10;
   }
 
-  const tv = Math.round(34 * corpMod.adRevMult * 10) / 10;
+  const tv = Math.round(28 * corpMod.adRevMult * 10) / 10;
   const coachExp = Math.round(team.coaches.reduce((a, c) => a + c.salary, 0) * corpMod.costCutMult * 10) / 10;
   const upkeep = Math.round(calcFacilityUpkeep(team.facilities, biz) * corpMod.costCutMult * 10) / 10;
 
   const rows: IncomeForecastRow[] = [];
   let runningCash = team.finances.cash;
+  let taxStreak = team.luxuryTaxStreak ?? 0;
   const baseYear = isOffseason ? state.year + 1 : state.year;
 
   for (let offset = 0; offset < 3; offset++) {
@@ -3779,15 +4047,17 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     const sponsorBonus = !isOffseason && offset === 0 ? currentSponsorBonus : 0;
     const deadCap = !isOffseason && offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
     const capForYear = state.salaryCap + offset * 5;
-    const luxuryTax =
-      payroll > capForYear
-        ? Math.round((payroll - capForYear) * LUXURY_TAX_RATE * corpMod.luxuryTaxMult * 10) / 10
-        : 0;
+    const lux = calcProgressiveLuxuryTax(payroll, capForYear, taxStreak, corpMod.luxuryTaxMult);
+    const luxuryTax = lux.totalTax;
+    taxStreak = lux.overAmount > 0 ? taxStreak + 1 : 0;
     const ticketGoods = Math.round(estTicketGoods * 10) / 10;
     const business = Math.round(estBusiness * 10) / 10;
     const revenue = Math.round((ticketGoods + business + tv + sponsors + sponsorBonus) * 10) / 10;
-    const expense = Math.round((payroll + coachExp + upkeep + luxuryTax + deadCap) * 10) / 10;
-    const net = Math.round((revenue - expense) * 10) / 10;
+    const baseExpense = Math.round((payroll + coachExp + upkeep + luxuryTax + deadCap) * 10) / 10;
+    const grossNet = Math.round((revenue - baseExpense) * 10) / 10;
+    const corpTaxInfo = calcCorporateProfitTax(grossNet, runningCash);
+    const profitTax = corpTaxInfo.total;
+    const net = Math.round((grossNet - profitTax) * 10) / 10;
     // deadCap is already deducted from cash immediately on release/cancellation
     runningCash = Math.round(clamp(runningCash + (net + deadCap), -30, MAX_TEAM_CASH) * 10) / 10;
     const targetYear = baseYear + offset;
@@ -3810,6 +4080,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
       coaches: Math.round(coachExp * 10) / 10,
       upkeep: Math.round(upkeep * 10) / 10,
       luxuryTax,
+      profitTax,
       deadCap: Math.round(deadCap * 10) / 10,
       net,
       projectedCash: runningCash,
@@ -4541,7 +4812,10 @@ export function getPlayerTeamPreference(
   const cashBonus = team.finances.cash >= 60 ? 6 : team.finances.cash < 20 ? -8 : 0;
   const mgr = team.coaches.find((c) => c.role === 'manager');
   const mgrBonus = mgr?.style === 'playersManager' ? 6 : 0;
-  const score = Math.round(52 + rankBonus + marketBonus + loyaltyBonus + cashBonus + mgrBonus);
+  const rep = getClubReputation(state, team);
+  const repBonus = p.overall >= 72 ? Math.round((rep.score - 55) * 0.28) : Math.round((rep.score - 55) * 0.14);
+  const interestBonus = reg ? Math.round((reg.baseballInterest - 1.0) * 14) : 0;
+  const score = Math.round(50 + rankBonus + marketBonus + loyaltyBonus + cashBonus + mgrBonus + repBonus + interestBonus);
   if (score >= 66) return { level: '높음', score, askMultiplier: 0.94 };
   if (score >= 48) return { level: '보통', score, askMultiplier: 1.0 };
   return { level: '낮음', score, askMultiplier: 1.1 };
@@ -5406,11 +5680,22 @@ export function simulateFarmDay(state: GameState): void {
 }
 
 export function calcPayrollAndTax(state: GameState, teamId: string, extraSalary = 0) {
+  const team = state.teams.find((t) => t.id === teamId);
   const currentPayroll = Math.round(state.players.filter((p) => p.teamId === teamId).reduce((a, p) => a + p.salary, 0) * 10) / 10;
   const projectedPayroll = Math.round((currentPayroll + extraSalary) * 10) / 10;
-  const overCap = projectedPayroll > state.salaryCap;
-  const tax = overCap ? Math.round((projectedPayroll - state.salaryCap) * LUXURY_TAX_RATE * 10) / 10 : 0;
-  return { currentPayroll, projectedPayroll, cap: state.salaryCap, overCap, tax };
+  const corpMod = team ? getOwnCorpModifiers(team) : { luxuryTaxMult: 1 };
+  const lux = calcProgressiveLuxuryTax(projectedPayroll, state.salaryCap, team?.luxuryTaxStreak ?? 0, corpMod.luxuryTaxMult);
+  return {
+    currentPayroll,
+    projectedPayroll,
+    cap: state.salaryCap,
+    overCap: lux.overAmount > 0,
+    overAmount: lux.overAmount,
+    overPct: lux.overPct,
+    bracketLabel: lux.bracketLabel,
+    repeatMult: lux.repeatMult,
+    tax: lux.totalTax,
+  };
 }
 
 export interface PositionDepthInfo {
@@ -7237,7 +7522,13 @@ function applyRegionRelocation(
   if (loyaltyDelta !== 0) {
     t.fanLoyalty = clamp(t.fanLoyalty + loyaltyDelta, getFanLoyaltyFloor(t), 100);
   }
-  state.offers = generateSponsorOffers(t, newRegion, state.archives.length);
+  state.offers = generateSponsorOffers(
+    t,
+    newRegion,
+    state.archives.length,
+    hasUnlock(state, 'legend_sponsor_slot'),
+    getClubReputation(state, t).score,
+  );
   return {
     changed: true,
     oldRegionName: oldRegion?.shortName ?? '',

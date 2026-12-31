@@ -31,6 +31,10 @@ export interface RegionInfo {
   rivals: string[]; // region ids
   defaultStadium: string;
   description: string;
+  baseballInterest: number; // 0.76 ~ 1.28 지역 야구 관심도/인기
+  fanBaseLoyalty: number; // 38 ~ 72 지역 기본 코어 팬 충성도
+  fanVolatility: number; // 0.75 ~ 1.45 팬심 변동성 (연승/연패 민감도)
+  fanCultureLabel: string; // 지역 팬 문화 유형
 }
 
 export interface Personality {
@@ -446,6 +450,7 @@ export interface TeamFinances {
   coachExpense: number;
   upkeepExpense: number;
   luxuryTaxExpense: number;
+  profitTaxExpense?: number; // 법인세·이익환원/구단기금 분담금
   deadCapExpense?: number; // 방출 선수 올해 잔여 연봉 지급액
   totalAttendance: number;
   avgAttendance: number;
@@ -513,7 +518,9 @@ export interface Team {
   branding: TeamBranding;
   stadiumBaseName: string;
   aiMode: 'winNow' | 'balanced' | 'rebuild';
-  fanLoyalty: number; // 0..100
+  fanLoyalty: number; // 0..100 (장기 코어 충성도)
+  fanInterest?: number; // 15..100 (단기 지역 열기/관심도)
+  luxuryTaxStreak?: number; // 연속 사치세 초과 시즌 수
   chemistry: number; // 0..100
   facilities: Facilities;
   namingSponsor: NamingSponsor;

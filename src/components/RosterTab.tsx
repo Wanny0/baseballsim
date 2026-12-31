@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { BatterPosition, Coach, GameState, Player, Strategy, Team } from '../types/game';
+import { BatterPosition, Coach, CoachRole, GameState, Player, Strategy, Team } from '../types/game';
 import {
   CAP_DIET_PRESETS,
   COACH_MLB_TRAINING_COST,
@@ -11,6 +11,7 @@ import {
   formatIP,
   formatPersonalityGrade,
   getAiRosterRecommendations,
+  getCuratedCoachOffers,
   getEffectiveDefense,
   getEffectiveScoutRating,
   getEffectiveStrategy,
@@ -190,6 +191,7 @@ export const RosterTab: React.FC<Props> = ({
   const [searchText, setSearchText] = useState('');
   const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2>('all');
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
+  const [coachRoleFilter, setCoachRoleFilter] = useState<CoachRole | 'all'>('all');
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age' | 'contract'>('default');
   const [contractMode, setContractMode] = useState(false);
   const [compactView, setCompactView] = useState(false);
@@ -375,9 +377,13 @@ export const RosterTab: React.FC<Props> = ({
           {(() => {
             const capInfo = calcPayrollAndTax(state, userTeam.id);
             return (
-              <div className={`text-[11px] px-3 py-2 rounded-xl border flex items-center justify-between ${capInfo.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-slate-300'}`}>
+              <div className={`text-[11px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 flex-wrap ${capInfo.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-slate-300'}`}>
                 <span>팀 연봉: <b>{capInfo.currentPayroll}억</b> / 캡 {capInfo.cap}억</span>
-                <span>{capInfo.overCap ? `예상 사치세 ${capInfo.tax}억` : '사치세 없음'}</span>
+                <span>
+                  {capInfo.overCap
+                    ? `${capInfo.bracketLabel} (+${capInfo.overPct}%${capInfo.repeatMult > 1 ? ` · 연속 ×${capInfo.repeatMult}` : ''}) · 예상 사치세 ${capInfo.tax}억`
+                    : '사치세 없음'}
+                </span>
               </div>
             );
           })()}
@@ -1158,11 +1164,12 @@ export const RosterTab: React.FC<Props> = ({
             ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
             : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
         const sortedTeamCoaches = sortCoachesByRole(userTeam.coaches);
-        const sortedPoolCoaches = sortCoachesByRole(state.coachPool);
+        const curatedCoaches = getCuratedCoachOffers(state, userTeam, coachRoleFilter);
+        const rep = curatedCoaches.rep;
         const retiredOffers = state.retiredCoachOffers ?? [];
         const targetYear = state.phase === 'offseason' ? state.year + 1 : state.year;
         const mlbTrainedThisYear = userTeam.coachTrainingUsedYear === targetYear;
-        const aiEliteCoaches = state.teams
+        const allAiElite = state.teams
           .filter((t) => !t.isUser)
           .flatMap((t) =>
             t.coaches
@@ -1170,6 +1177,19 @@ export const RosterTab: React.FC<Props> = ({
               .map((c) => ({ team: t, coach: c, fee: calcCoachBuyoutFee(c) })),
           )
           .sort((a, b) => b.coach.rating - a.coach.rating);
+        const aiEliteCoaches = allAiElite
+          .filter((x) => x.coach.rating <= curatedCoaches.maxRating)
+          .slice(0, 3);
+        const hiddenBuyoutCount = allAiElite.filter((x) => x.coach.rating > curatedCoaches.maxRating).length;
+        const roleFilterItems: { id: CoachRole | 'all'; label: string }[] = [
+          { id: 'all', label: '전체' },
+          { id: 'manager', label: '감독' },
+          { id: 'hitting', label: '타격' },
+          { id: 'pitching', label: '투수' },
+          { id: 'development', label: '육성' },
+          { id: 'scout', label: '스카우트' },
+          { id: 'medical', label: '의료' },
+        ];
         return (
         <div className="space-y-3">
           {retiredOffers.length > 0 && (
@@ -1261,56 +1281,70 @@ export const RosterTab: React.FC<Props> = ({
 
           <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-amber-300">타구단 S급 코치 · 명장 바이아웃 (75+)</h3>
-              <span className="text-[10px] text-slate-400">{aiEliteCoaches.length}명</span>
+              <h3 className="text-xs font-bold text-amber-300">타구단 S급 코치 · 명장 바이아웃 (상위 3명)</h3>
+              <span className="text-[10px] text-slate-400">평판 {rep.grade} · 최대 {curatedCoaches.maxRating}</span>
             </div>
             {aiEliteCoaches.length === 0 ? (
-              <div className="text-[11px] text-slate-500">현재 타구단에 능력 75 이상 S급 코치가 없습니다.</div>
+              <div className="text-[11px] text-slate-500">
+                현재 구단 평판({rep.grade} · 최대 능력 {curatedCoaches.maxRating}까지 협상 가능)으로 접촉할 수 있는 S급 코치가 없습니다.
+                {hiddenBuyoutCount > 0 ? ` (상위 ${hiddenBuyoutCount}명 협상 거절)` : ''}
+              </div>
             ) : (
-              aiEliteCoaches.map(({ team, coach, fee }) => {
-                const canBuy = userTeam.finances.cash >= fee;
-                return (
-                  <div key={`${team.id}_${coach.id}`} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="font-bold flex items-center gap-1 flex-wrap">
-                        <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(coach.role)}`}>
-                          {roleLabels[coach.role]}
-                        </span>
-                        <span>{coach.name}</span>
-                        <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-300">{team.branding.shortName}</span>
-                        <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating}</span>
+              <>
+                {aiEliteCoaches.map(({ team, coach, fee }) => {
+                  const canBuy = userTeam.finances.cash >= fee;
+                  return (
+                    <div key={`${team.id}_${coach.id}`} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="font-bold flex items-center gap-1 flex-wrap">
+                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(coach.role)}`}>
+                            {roleLabels[coach.role]}
+                          </span>
+                          <span>{coach.name}</span>
+                          <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-300">{team.branding.shortName}</span>
+                          <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          {coach.styleLabel ?? '기본'} · {coach.styleEffect ?? '팀 전력 강화'} · 연 {coach.salary}억
+                        </div>
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {coach.styleLabel ?? '기본'} · {coach.styleEffect ?? '팀 전력 강화'} · 연 {coach.salary}억
-                      </div>
+                      <button
+                        type="button"
+                        disabled={!canBuy}
+                        onClick={() => {
+                          if (window.confirm(`${team.branding.fullName}의 ${coach.name}(${roleLabels[coach.role]} · ${coach.rating})를 이적료 ${fee}억에 바이아웃 영입할까요?`)) {
+                            onBuyoutAiCoach(team.id, coach.id);
+                          }
+                        }}
+                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                          canBuy ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {fee}억 영입
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={!canBuy}
-                      onClick={() => {
-                        if (window.confirm(`${team.branding.fullName}의 ${coach.name}(${roleLabels[coach.role]} · ${coach.rating})를 이적료 ${fee}억에 바이아웃 영입할까요?`)) {
-                          onBuyoutAiCoach(team.id, coach.id);
-                        }
-                      }}
-                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
-                        canBuy ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
-                      }`}
-                    >
-                      {fee}억 영입
-                    </button>
+                  );
+                })}
+                {hiddenBuyoutCount > 0 && (
+                  <div className="text-[10px] text-amber-300/80">
+                    ※ 구단 평판({rep.grade}) 제한으로 상위 명장 {hiddenBuyoutCount}명은 협상 명단에서 제외되었습니다.
                   </div>
-                );
-              })
+                )}
+              </>
             )}
           </section>
 
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
-                  <Users className="w-3.5 h-3.5 text-sky-400" /> 코치 영입 시장 ({sortedPoolCoaches.length}명)
+                <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1 flex-wrap">
+                  <Users className="w-3.5 h-3.5 text-sky-400" />
+                  <span>코치 영입 시장</span>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">
+                    평판 {rep.grade} ({rep.score}) · 추천 {curatedCoaches.offered.length}명
+                  </span>
                 </h3>
-                <div className="text-[10px] text-slate-500">매 오프시즌 자동 갱신</div>
+                <div className="text-[10px] text-slate-500">구단 평판에 맞춰 엄선된 최대 3명 노출 · 매 오프시즌 자동 갱신</div>
               </div>
               <button
                 type="button"
@@ -1325,7 +1359,32 @@ export const RosterTab: React.FC<Props> = ({
                 시장 갱신 (5억)
               </button>
             </div>
-            {sortedPoolCoaches.map((c) => (
+            <div className="flex gap-1 overflow-x-auto no-scrollbar">
+              {roleFilterItems.map((rf) => (
+                <button
+                  key={rf.id}
+                  type="button"
+                  onClick={() => setCoachRoleFilter(rf.id)}
+                  className={`shrink-0 px-2 py-1 rounded-lg text-[10px] font-bold border ${
+                    coachRoleFilter === rf.id
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                      : 'bg-slate-950/70 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  {rf.label}
+                </button>
+              ))}
+            </div>
+            {curatedCoaches.hiddenEliteCount > 0 && (
+              <div className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                {curatedCoaches.hiddenEliteCount}명의 최상위 코치가 구단 평판 부족({rep.grade} · 최대 {curatedCoaches.maxRating})으로 면접을 거절했습니다.
+              </div>
+            )}
+            {curatedCoaches.offered.length === 0 ? (
+              <div className="text-[11px] text-slate-500 text-center py-3">
+                조건에 맞는 영입 가능 코치가 없습니다.
+              </div>
+            ) : curatedCoaches.offered.map((c) => (
               <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="font-bold flex items-center gap-1 flex-wrap">

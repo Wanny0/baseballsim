@@ -23,8 +23,10 @@ import {
   TRAVEL_UPGRADE_COSTS,
   YOUTH_ACADEMY_COSTS,
   businessUpgradeCost,
+  calcPayrollAndTax,
   formatCash,
   formatPersonalityGrade,
+  getClubReputation,
   getClubTransferEligibility,
   getEmergencyRehabCost,
   getFanLoyaltyFloor,
@@ -539,6 +541,67 @@ export const ManageTab: React.FC<Props> = ({
             </section>
           ) : null}
 
+          {/* Club Brand Reputation & Curated Offer Grade */}
+          {(() => {
+            const rep = getClubReputation(state, userTeam);
+            const gradeClass =
+              rep.grade === 'S'
+                ? 'bg-amber-400 text-slate-950'
+                : rep.grade === 'A'
+                ? 'bg-emerald-400 text-slate-950'
+                : rep.grade === 'B'
+                ? 'bg-sky-400 text-slate-950'
+                : rep.grade === 'C'
+                ? 'bg-indigo-400/90 text-slate-950'
+                : 'bg-slate-600 text-slate-100';
+            const factorBars = [
+              { label: '성적', value: rep.factors.performance, max: 30, color: 'bg-emerald-400' },
+              { label: '팬덤', value: rep.factors.fandom, max: 25, color: 'bg-sky-400' },
+              { label: '스타성', value: rep.factors.starFame, max: 20, color: 'bg-amber-400' },
+              { label: '전통', value: rep.factors.heritage, max: 15, color: 'bg-violet-400' },
+              { label: '시장', value: rep.factors.market, max: 10, color: 'bg-rose-400' },
+            ];
+            return (
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`w-10 h-10 rounded-xl font-black text-lg flex items-center justify-center shrink-0 ${gradeClass}`}>
+                      {rep.grade}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5 flex-wrap">
+                        <span>구단 브랜드 평판</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">
+                          {rep.score} / 100 · T{rep.tier}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">{rep.label}</div>
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 pt-0.5">
+                  {factorBars.map((f) => (
+                    <div key={f.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-[9px] text-slate-400">
+                        <span>{f.label}</span>
+                        <span className="text-slate-200 font-semibold">{f.value}/{f.max}</span>
+                      </div>
+                      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${f.color}`}
+                          style={{ width: `${Math.min(100, (f.value / f.max) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  현재 구단 평판·유명도·시장 규모에 맞춰 엄선된 <b>2~3개</b>의 스폰서 및 계약 제안만 매년 도착합니다.
+                </p>
+              </section>
+            );
+          })()}
+
           {/* Goal-Based Naming Sponsor Offers */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <h3 className="text-xs font-bold text-slate-300">목적별 메인 스폰서 계약 (구단명 변경)</h3>
@@ -659,6 +722,36 @@ export const ManageTab: React.FC<Props> = ({
           {/* Sub Sponsors */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2">
             <h3 className="text-xs font-bold text-slate-300">목적별 서브 스폰서</h3>
+            {(() => {
+              const offeredSlots = new Set(state.offers.subOffers.map((x) => x.slot));
+              const otherActive = userTeam.subSponsors.filter((x) => !offeredSlots.has(x.slot));
+              if (otherActive.length === 0) return null;
+              return (
+                <div className="space-y-1.5 pb-1.5 border-b border-slate-800/80">
+                  <div className="text-[10px] font-bold text-emerald-300">계약 중인 서브 스폰서</div>
+                  {otherActive.map((active) => {
+                    const goalObj = getSponsorGoalProgress(state, userTeam, active.bonusGoalType);
+                    return (
+                      <div key={active.id} className="bg-slate-950/70 border border-emerald-500/25 rounded-xl p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] text-slate-400">{slotLabels[active.slot]} · 계약중 ({active.yearsLeft}년)</div>
+                            <div className="font-bold text-xs text-slate-100">{active.sponsorName}</div>
+                            <div className="text-[11px] text-slate-400">
+                              보장 <b className="text-emerald-300">{active.annualFee}억</b> · {goalObj.label} <b className="text-amber-300">+{active.bonusAmount}억</b>
+                            </div>
+                          </div>
+                          <span className="shrink-0 px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-[10px] font-bold">
+                            유지중
+                          </span>
+                        </div>
+                        {goalBar(goalObj.label, goalObj.current, goalObj.target, goalObj.ratio, goalObj.achieved)}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <div className="space-y-2">
               {state.offers.subOffers.map((s) => {
                 const lockedOffer = s.unlocked === false;
@@ -1776,7 +1869,16 @@ export const ManageTab: React.FC<Props> = ({
         const rows = getIncomeForecast(state, userTeam);
         const hasBonus = rows.some((r) => r.sponsorBonus > 0);
         const hasTax = rows.some((r) => r.luxuryTax > 0);
+        const hasProfitTax = rows.some((r) => r.profitTax > 0);
+        const capInfo = calcPayrollAndTax(state, userTeam.id);
         const capSpace = Math.round((state.salaryCap - payroll) * 10) / 10;
+        const streak = userTeam.luxuryTaxStreak ?? 0;
+        const brackets = [
+          { label: '1구간 (+0~10%)', rate: '60%', active: capInfo.overPct > 0 && capInfo.overPct <= 10 },
+          { label: '2구간 (+10~25%)', rate: '130%', active: capInfo.overPct > 10 && capInfo.overPct <= 25 },
+          { label: '3구간 (+25~45%)', rate: '240%', active: capInfo.overPct > 25 && capInfo.overPct <= 45 },
+          { label: '4구간 (+45%~)', rate: '400%', active: capInfo.overPct > 45 },
+        ];
         return (
         <div className="space-y-3">
           {/* 3-Year Income Statement Forecast */}
@@ -1806,8 +1908,12 @@ export const ManageTab: React.FC<Props> = ({
                   <tr className="text-rose-300/90"><td className="text-left py-1">선수 연봉</td>{rows.map((r) => <td key={r.year}>-{r.payroll.toFixed(1)}</td>)}</tr>
                   <tr className="text-rose-300/90"><td className="text-left py-1">코치·유지비</td>{rows.map((r) => <td key={r.year}>-{(r.coaches + r.upkeep).toFixed(1)}</td>)}</tr>
                   {hasTax && (
-                    <tr className="text-rose-300/90"><td className="text-left py-1">사치세</td>{rows.map((r) => <td key={r.year}>-{r.luxuryTax.toFixed(1)}</td>)}</tr>
+                    <tr className="text-rose-300/90"><td className="text-left py-1">누진 사치세</td>{rows.map((r) => <td key={r.year}>-{r.luxuryTax.toFixed(1)}</td>)}</tr>
                   )}
+                  <tr className={hasProfitTax ? 'text-rose-300/90' : 'text-slate-500'}>
+                    <td className="text-left py-1">법인세·보유기금</td>
+                    {rows.map((r) => <td key={r.year}>{r.profitTax > 0 ? `-${r.profitTax.toFixed(1)}` : '0.0'}</td>)}
+                  </tr>
                   <tr className="text-rose-300/90"><td className="text-left py-1">방출·위약금(기지급)</td>{rows.map((r) => <td key={r.year}>-{r.deadCap.toFixed(1)}</td>)}</tr>
                   <tr className="font-bold border-t border-slate-700">
                     <td className="text-left py-1.5">당기순손익</td>
@@ -1821,7 +1927,7 @@ export const ManageTab: React.FC<Props> = ({
               </table>
             </div>
             <p className="text-[10px] text-slate-500">
-              ※ 포스트시즌 배당금(6~22억) 및 이사회 목표 달성 보너스(+12억)는 시즌 종료 시 별도 정산됩니다. 방출·위약금은 발생 즉시 현금에서 차감되어 예상 현금에서 이중 차감하지 않습니다.
+              ※ 영업흑자 법인세(15~55%) 및 현금 보유액 300억 초과분 4.5% 연말 기금이 자동 부과됩니다. 포스트시즌 배당금(8~26억) 및 이사회 목표 달성 보너스(+12억)는 시즌 종료 시 별도 정산됩니다.
             </p>
           </section>
 
@@ -1838,7 +1944,7 @@ export const ManageTab: React.FC<Props> = ({
                   {payroll.toFixed(1)} / {state.salaryCap}억
                 </div>
                 <div className={`text-[10px] font-semibold ${capSpace >= 0 ? 'text-emerald-400' : 'text-rose-300'}`}>
-                  {capSpace >= 0 ? `잔여 +${capSpace.toFixed(1)}억` : `초과 ${Math.abs(capSpace).toFixed(1)}억`}
+                  {capSpace >= 0 ? `잔여 +${capSpace.toFixed(1)}억` : `초과 ${Math.abs(capSpace).toFixed(1)}억 (+${capInfo.overPct}%)`}
                 </div>
               </div>
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
@@ -1864,6 +1970,57 @@ export const ManageTab: React.FC<Props> = ({
                   ).toFixed(1)}억
                 </div>
               </div>
+            </div>
+          </section>
+
+          {/* Progressive Luxury Tax Brackets & Status */}
+          <section className={`rounded-2xl p-3.5 space-y-2.5 text-xs border ${capInfo.overCap ? 'bg-rose-500/10 border-rose-500/35' : 'bg-slate-900 border-slate-800'}`}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className={`font-bold ${capInfo.overCap ? 'text-rose-300' : 'text-slate-200'}`}>
+                누진 사치세 구간표 & 현황
+              </h3>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${capInfo.overCap ? 'bg-rose-500/20 text-rose-200' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                {capInfo.overCap ? `${capInfo.bracketLabel} · +${capInfo.overPct}%` : '캡 이내 (과세 없음)'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2">
+                <div className="text-[10px] text-slate-400">초과 비율</div>
+                <div className={`font-bold ${capInfo.overCap ? 'text-rose-300' : 'text-emerald-300'}`}>
+                  {capInfo.overCap ? `+${capInfo.overPct}% (${capInfo.overAmount}억)` : '0%'}
+                </div>
+              </div>
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2">
+                <div className="text-[10px] text-slate-400">연속 초과 가중</div>
+                <div className="font-bold text-amber-300">
+                  {streak}년 · ×{capInfo.repeatMult}
+                </div>
+              </div>
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2">
+                <div className="text-[10px] text-slate-400">예상 사치세</div>
+                <div className={`font-bold ${capInfo.tax > 0 ? 'text-rose-400' : 'text-slate-200'}`}>
+                  {capInfo.tax.toFixed(1)}억
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              {brackets.map((b) => (
+                <div
+                  key={b.label}
+                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border ${
+                    b.active
+                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-200 font-bold'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  <span>{b.label}</span>
+                  <span>{b.rate}</span>
+                </div>
+              ))}
+            </div>
+            <div className="text-[10px] text-slate-400">
+              ※ 구간별 초과분에 한계세율을 누적 적용하며, 연속 캡 초과 시 <b>1년 ×1.25 / 2년 ×1.55 / 3년+ ×1.90</b> 배수가 가중됩니다.
+              (영업이익 법인세 15~55% · 보유금 300억 초과분 연 4.5% 기금 별도)
             </div>
           </section>
 

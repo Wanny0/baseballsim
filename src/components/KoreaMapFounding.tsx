@@ -234,10 +234,14 @@ export const KoreaMapFounding: React.FC<Props> = ({
           {/* Selected Region Card */}
           <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
             <div className="flex items-center justify-between">
-              <div className="font-bold text-base">
-                {region.name} <span className="text-xs text-slate-400">({region.province})</span>
+              <div className="font-bold text-base flex items-center gap-1.5 flex-wrap">
+                <span>{region.name}</span>
+                <span className="text-xs text-slate-400">({region.province})</span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/35 text-rose-200">
+                  {region.fanCultureLabel}
+                </span>
               </div>
-              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${marketLabel[region.market].cls}`}>
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${marketLabel[region.market].cls}`}>
                 {marketLabel[region.market].text}
               </span>
             </div>
@@ -249,6 +253,14 @@ export const KoreaMapFounding: React.FC<Props> = ({
                   <div className="text-slate-400">시장지수</div>
                   <div className="font-semibold">{region.marketScore.toFixed(2)}x</div>
                 </div>
+              </div>
+              <div className="bg-slate-900 rounded-lg p-2">
+                <div className="text-slate-400">야구 관심도</div>
+                <div className="font-semibold text-amber-300">{region.baseballInterest.toFixed(2)}x</div>
+              </div>
+              <div className="bg-slate-900 rounded-lg p-2">
+                <div className="text-slate-400">충성 · 변동성</div>
+                <div className="font-semibold text-sky-300">{region.fanBaseLoyalty} · {region.fanVolatility.toFixed(2)}x</div>
               </div>
               <div className="bg-slate-900 rounded-lg p-2 flex items-center gap-1.5">
                 <CloudRain className="w-3.5 h-3.5 text-sky-400" />

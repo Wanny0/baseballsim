@@ -776,25 +776,40 @@ export function generateSponsorOffers(
   region: RegionInfo,
   seasonsPlayed = 0,
   hasLegendSponsorUnlock = false,
+  reputationScore?: number,
 ): OfferPool {
-  const rankFactor = team.lastRank <= 2 ? 1.3 : team.lastRank <= 5 ? 1.1 : 0.92;
-  const loyaltyFactor = 0.78 + team.fanLoyalty / 200;
-  const marketFactor = region.marketScore;
-  const power = rankFactor * loyaltyFactor * marketFactor;
-  const bonusMarket = 0.85 + marketFactor * 0.15;
+  const estRep =
+    reputationScore ??
+    clamp(
+      Math.round(
+        (team.lastRank <= 2 ? 22 : team.lastRank <= 5 ? 15 : 8) +
+          Math.min(12, team.championships * 4) +
+          (team.fanLoyalty * 0.6 + (team.fanInterest ?? Math.round(region.baseballInterest * 50)) * 0.4) * 0.25 +
+          Math.min(14, team.facilities.stadiumLevel * 2 + (team.facilities.dome ? 3 : 0) + Math.min(4, seasonsPlayed)) +
+          (region.marketScore - 0.85) * 10 +
+          (region.baseballInterest - 0.8) * 5,
+      ),
+      10,
+      100,
+    );
+  const repTier: 1 | 2 | 3 | 4 | 5 =
+    estRep >= 82 ? 5 : estRep >= 68 ? 4 : estRep >= 52 ? 3 : estRep >= 36 ? 2 : 1;
 
-  const tier3Unlocked = seasonsPlayed >= 1 || team.lastRank <= 5 || team.fanLoyalty >= 65;
-  const tier4Unlocked = (seasonsPlayed >= 2 && team.lastRank <= 3) || team.championships >= 1 || team.fanLoyalty >= 78;
-  const tier5Unlocked = team.championships >= 2 && team.fanLoyalty >= 85 && team.facilities.stadiumLevel >= 4;
+  const rankFactor = team.lastRank <= 2 ? 1.22 : team.lastRank <= 5 ? 1.06 : 0.9;
+  const loyaltyFactor = 0.72 + team.fanLoyalty / 240;
+  const marketFactor = 0.85 + (region.marketScore - 0.9) * 0.75;
+  const interestFactor = 0.85 + region.baseballInterest * 0.16;
+  const power = rankFactor * loyaltyFactor * marketFactor * interestFactor;
+  const bonusMarket = 0.82 + marketFactor * 0.18;
 
-  // Goal-based naming sponsors: progressive tier unlocks calibrated for 1.0x payout
-  const namingOffers: NamingSponsor[] = [
+  // Rich catalog of naming sponsors across tiers 1..5 — curated down to 3 offers matching repTier
+  const namingCatalog: NamingSponsor[] = [
     {
       id: uid('ns'),
       name: `${region.shortName}시민`,
       tier: 1,
       industry: '공공/안정형',
-      annualSupport: Math.round(18 * (0.9 + marketFactor * 0.08) * 10) / 10,
+      annualSupport: Math.round(14 * (0.9 + region.marketScore * 0.08) * 10) / 10,
       bonusTarget: 'none',
       bonusGoalType: 'none',
       bonusAmount: 0,
@@ -805,13 +820,41 @@ export function generateSponsorOffers(
     },
     {
       id: uid('ns'),
+      name: '로컬푸드',
+      tier: 1,
+      industry: '식품/지역형',
+      annualSupport: Math.round(13.5 * power * 10) / 10,
+      bonusTarget: 'fiveHundred',
+      bonusGoalType: 'loyalty70',
+      bonusAmount: Math.round(10 * bonusMarket * 10) / 10,
+      yearsLeft: 2,
+      pressure: 25,
+      description: '지역 밀착 중견 브랜드 · 팬심 상승 시 보너스',
+      unlocked: true,
+    },
+    {
+      id: uid('ns'),
+      name: '한빛제약',
+      tier: 2,
+      industry: '제약/안정형',
+      annualSupport: Math.round(16 * power * 10) / 10,
+      bonusTarget: 'fiveHundred',
+      bonusGoalType: 'none',
+      bonusAmount: Math.round(10 * bonusMarket * 10) / 10,
+      yearsLeft: 2,
+      pressure: 35,
+      description: '꾸준한 기본금 + 5할 승률 달성 인센티브',
+      unlocked: true,
+    },
+    {
+      id: uid('ns'),
       name: '새벽바이오',
       tier: 2,
       industry: '바이오/균형형',
-      annualSupport: Math.round(19 * power * 10) / 10,
+      annualSupport: Math.round(15.5 * power * 10) / 10,
       bonusTarget: 'fiveHundred',
       bonusGoalType: 'none',
-      bonusAmount: Math.round(12 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(11 * bonusMarket * 10) / 10,
       yearsLeft: 2,
       pressure: 35,
       description: '5할 승률(72승) 달성 시 안정적인 추가 지원',
@@ -822,12 +865,12 @@ export function generateSponsorOffers(
       name: '오빗모바일',
       tier: 2,
       industry: 'IT/팬덤형',
-      annualSupport: Math.round(17 * power * 10) / 10,
+      annualSupport: Math.round(14.5 * power * 10) / 10,
       bonusTarget: 'fiveHundred',
       bonusGoalType: 'loyalty70',
-      bonusAmount: Math.round(20 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(16 * bonusMarket * 10) / 10,
       yearsLeft: 2,
-      pressure: 45,
+      pressure: 42,
       description: '낮은 기본금 · 팬 충성도 70↑ 달성 시 고액 보너스',
       unlocked: true,
     },
@@ -836,184 +879,305 @@ export function generateSponsorOffers(
       name: '넥스트뱅크',
       tier: 3,
       industry: '금융/성적형',
-      annualSupport: Math.round(26 * power * 10) / 10,
+      annualSupport: Math.round(21 * power * 10) / 10,
       bonusTarget: 'postseason',
       bonusGoalType: 'rank5',
-      bonusAmount: Math.round(24 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(19 * bonusMarket * 10) / 10,
       yearsLeft: 2,
-      pressure: 60,
+      pressure: 58,
       description: '가을야구(5위 이상) 진출 시 대폭 추가 지원',
-      unlocked: tier3Unlocked,
-      unlockConditionText: '1시즌 완주 · 5위 이내 · 팬심 65+ 중 1개 달성',
+      unlocked: true,
     },
     {
       id: uid('ns'),
       name: '태양에너지',
       tier: 3,
       industry: '에너지/타격형',
-      annualSupport: Math.round(23 * power * 10) / 10,
+      annualSupport: Math.round(19.5 * power * 10) / 10,
       bonusTarget: 'fiveHundred',
       bonusGoalType: 'teamHr120',
-      bonusAmount: Math.round(22 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(18 * bonusMarket * 10) / 10,
       yearsLeft: 2,
-      pressure: 55,
+      pressure: 52,
       description: '팀 홈런 120개↑ 달성 시 빅볼 인센티브',
-      unlocked: tier3Unlocked,
-      unlockConditionText: '1시즌 완주 · 5위 이내 · 팬심 65+ 중 1개 달성',
+      unlocked: true,
+    },
+    {
+      id: uid('ns'),
+      name: '퍼스트카드',
+      tier: 3,
+      industry: '금융/흥행형',
+      annualSupport: Math.round(19 * power * 10) / 10,
+      bonusTarget: 'none',
+      bonusGoalType: 'starSigning',
+      bonusAmount: Math.round(17 * bonusMarket * 10) / 10,
+      yearsLeft: 2,
+      pressure: 50,
+      description: '유명 선수 영입 및 흥행 달성 시 추가 지원',
+      unlocked: true,
     },
     {
       id: uid('ns'),
       name: '글로벌스타',
       tier: 3,
       industry: '엔터/흥행형',
-      annualSupport: Math.round(22 * power * 10) / 10,
+      annualSupport: Math.round(18.5 * power * 10) / 10,
       bonusTarget: 'none',
       bonusGoalType: 'starSigning',
-      bonusAmount: Math.round(20 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(16 * bonusMarket * 10) / 10,
       yearsLeft: 2,
-      pressure: 50,
-      description: '유명 선수(OVR 68+ / 외인·FA 스타) 영입 시 보너스',
-      unlocked: tier3Unlocked,
-      unlockConditionText: '1시즌 완주 · 5위 이내 · 팬심 65+ 중 1개 달성',
+      pressure: 48,
+      description: '스타 플레이어 영입 시 홍보 보너스',
+      unlocked: true,
     },
     {
       id: uid('ns'),
       name: '대한모빌리티',
       tier: 4,
       industry: '자동차/강팀형',
-      annualSupport: Math.round(34 * power * 10) / 10,
+      annualSupport: Math.round(28 * power * 10) / 10,
       bonusTarget: 'postseason',
       bonusGoalType: 'rank3',
-      bonusAmount: Math.round(32 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(26 * bonusMarket * 10) / 10,
       yearsLeft: 3,
-      pressure: 75,
+      pressure: 72,
       description: '정규시즌 3위 이내 진입 시 대형 성과 보너스',
-      unlocked: tier4Unlocked,
-      unlockConditionText: '3위 이내(2시즌+) · 우승 1회 · 팬심 78+ 중 1개 달성',
+      unlocked: true,
+    },
+    {
+      id: uid('ns'),
+      name: '하이테크전자',
+      tier: 4,
+      industry: '전자/명문형',
+      annualSupport: Math.round(27 * power * 10) / 10,
+      bonusTarget: 'postseason',
+      bonusGoalType: 'loyalty80',
+      bonusAmount: Math.round(24 * bonusMarket * 10) / 10,
+      yearsLeft: 3,
+      pressure: 68,
+      description: '팬 충성도 80+ 유지 시 프리미엄 마케팅 보너스',
+      unlocked: true,
     },
     {
       id: uid('ns'),
       name: '코리아그룹',
       tier: 4,
       industry: '대기업/우승도전형',
-      annualSupport: Math.round(38 * power * 10) / 10,
+      annualSupport: Math.round(31 * power * 10) / 10,
       bonusTarget: 'champion',
       bonusGoalType: 'champion',
-      bonusAmount: Math.round(50 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(38 * bonusMarket * 10) / 10,
       yearsLeft: 3,
-      pressure: 85,
-      description: '기본금 준수 + 우승 시 초대형 프리미엄 보너스',
-      unlocked: tier4Unlocked,
-      unlockConditionText: '3위 이내(2시즌+) · 우승 1회 · 팬심 78+ 중 1개 달성',
+      pressure: 82,
+      description: '기본금 우수 + 우승 시 초대형 프리미엄 보너스',
+      unlocked: true,
     },
     {
       id: uid('ns'),
       name: '넥서스 글로벌',
       tier: 5,
       industry: '글로벌 테크/왕조형',
-      annualSupport: Math.round(48 * power * 10) / 10,
+      annualSupport: Math.round(36 * power * 10) / 10,
       bonusTarget: 'champion',
       bonusGoalType: 'champion',
-      bonusAmount: Math.round(70 * bonusMarket * 10) / 10,
+      bonusAmount: Math.round(48 * bonusMarket * 10) / 10,
       yearsLeft: 3,
-      pressure: 92,
+      pressure: 90,
       description: '명문 왕조 전용 최상위 타이틀 스폰서',
-      unlocked: tier5Unlocked,
-      unlockConditionText: '통산 우승 2회 + 팬심 85+ + 구장 Lv.4 이상',
+      unlocked: true,
     },
-  ];
-
-  if (hasLegendSponsorUnlock) {
-    namingOffers.push({
+    {
       id: uid('ns'),
-      name: '글로벌 아펙스',
+      name: '태평양물산',
       tier: 5,
-      industry: '초특급/전설해금',
-      annualSupport: Math.round(46 * power * 10) / 10,
-      bonusTarget: 'champion',
-      bonusGoalType: 'champion',
-      bonusAmount: Math.round(45 * bonusMarket * 10) / 10,
-      yearsLeft: 3,
-      pressure: 65,
-      description: '전설 해금 전용 초특급 스폰서 · 우승 시 초대형 보너스',
-      unlocked: true,
-    });
-  }
-
-  const megaUnlocked = team.facilities.stadiumLevel >= 2 || seasonsPlayed >= 1;
-  const solarUnlocked = team.facilities.stadiumLevel >= 3 || team.facilities.dome || team.lastRank <= 4;
-  const fixedStadiumBrand = pick(STADIUM_BRAND_POOL).name;
-
-  const stadiumOffers: StadiumNamingDeal[] = [
-    {
-      id: uid('std'),
-      sponsorName: fixedStadiumBrand,
-      stadiumFullName: `${fixedStadiumBrand} ${team.facilities.dome ? '돔' : '파크'}`,
-      annualFee: Math.round((10 + team.facilities.stadiumLevel * 4 + (team.facilities.dome ? 14 : 0)) * bonusMarket * 10) / 10,
-      yearsLeft: 4,
-      contractType: 'fixed',
-      bonusGoalType: 'none',
-      bonusAmount: 0,
-      unlocked: true,
-    },
-    {
-      id: uid('std'),
-      sponsorName: '메가쇼핑',
-      stadiumFullName: team.facilities.dome ? '메가쇼핑 돔' : '메가쇼핑 아레나',
-      annualFee: Math.round((6 + team.facilities.stadiumLevel * 2.5 + (team.facilities.dome ? 10 : 0)) * bonusMarket * 10) / 10,
-      yearsLeft: 2,
-      contractType: 'performance',
-      bonusGoalType: 'attendance600k',
-      bonusAmount: Math.round((14 + team.facilities.stadiumLevel * 4) * 10) / 10,
-      unlocked: megaUnlocked,
-      unlockConditionText: '구장 Lv.2 이상 또는 1시즌 완주',
-    },
-    {
-      id: uid('std'),
-      sponsorName: '솔라에너지',
-      stadiumFullName: team.facilities.dome ? '솔라 돔' : '솔라 볼파크',
-      annualFee: Math.round((5 + team.facilities.stadiumLevel * 2.5 + (team.facilities.dome ? 8 : 0)) * bonusMarket * 10) / 10,
-      yearsLeft: 2,
-      contractType: 'performance',
+      industry: '글로벌 상사/왕조형',
+      annualSupport: Math.round(35 * power * 10) / 10,
+      bonusTarget: 'postseason',
       bonusGoalType: 'rank3',
-      bonusAmount: Math.round((18 + team.facilities.stadiumLevel * 3.5) * 10) / 10,
-      unlocked: solarUnlocked,
-      unlockConditionText: '구장 Lv.3+ · 돔구장 · 4위 이내 중 1개 달성',
+      bonusAmount: Math.round(34 * bonusMarket * 10) / 10,
+      yearsLeft: 3,
+      pressure: 84,
+      description: '상위권 유지 시 안정적 대형 글로벌 지원',
+      unlocked: true,
     },
   ];
 
-  const slots: {
+  const legendOffer: NamingSponsor | null = hasLegendSponsorUnlock
+    ? {
+        id: uid('ns'),
+        name: '글로벌 아펙스',
+        tier: 5,
+        industry: '초특급/전설해금',
+        annualSupport: Math.round(38 * power * 10) / 10,
+        bonusTarget: 'champion',
+        bonusGoalType: 'champion',
+        bonusAmount: Math.round(36 * bonusMarket * 10) / 10,
+        yearsLeft: 3,
+        pressure: 62,
+        description: '전설 해금 전용 초특급 스폰서 · 우승 시 초대형 보너스',
+        unlocked: true,
+      }
+    : null;
+
+  // Pick exactly 3 naming offers matching club reputation tier (repTier - 1 .. repTier + 1)
+  const pickFromTier = (tier: number, exclude: Set<string>): NamingSponsor | undefined => {
+    const cands = namingCatalog.filter((n) => n.tier === tier && !exclude.has(n.name));
+    if (cands.length === 0) return undefined;
+    return pick(cands);
+  };
+  const namingOffers: NamingSponsor[] = [];
+  const usedNames = new Set<string>();
+  const addOffer = (o?: NamingSponsor | null) => {
+    if (!o || usedNames.has(o.name) || namingOffers.length >= 3) return;
+    usedNames.add(o.name);
+    namingOffers.push(o);
+  };
+  if (repTier === 1) {
+    addOffer(namingCatalog[0]); // 지역 시민 구단 항상 포함
+    addOffer(pickFromTier(1, usedNames));
+    addOffer(pickFromTier(2, usedNames));
+  } else {
+    if (legendOffer && repTier >= 3) addOffer(legendOffer);
+    addOffer(pickFromTier(Math.min(5, repTier + (repTier <= 3 ? 0 : 1)), usedNames));
+    addOffer(pickFromTier(repTier, usedNames));
+    addOffer(pickFromTier(Math.max(1, repTier - 1), usedNames));
+    addOffer(pickFromTier(Math.min(5, repTier + 1), usedNames));
+    addOffer(pickFromTier(Math.max(1, repTier - 1), usedNames));
+  }
+  while (namingOffers.length < 3) {
+    const fb = namingCatalog.find((n) => !usedNames.has(n.name) && Math.abs(n.tier - repTier) <= 1);
+    if (!fb) break;
+    addOffer(fb);
+  }
+  namingOffers.sort((a, b) => a.tier - b.tier || a.annualSupport - b.annualSupport);
+
+  // Rich stadium deal catalog -> curate 2~3 offers matched to repTier & stadium level
+  const fixedStadiumBrand = pick(STADIUM_BRAND_POOL).name;
+  const stLv = team.facilities.stadiumLevel;
+  const domeAdd = team.facilities.dome ? 9 : 0;
+  const stadiumCatalog: { minTier: number; deal: StadiumNamingDeal }[] = [
+    {
+      minTier: 1,
+      deal: {
+        id: uid('std'),
+        sponsorName: fixedStadiumBrand,
+        stadiumFullName: `${fixedStadiumBrand} ${team.facilities.dome ? '돔' : '파크'}`,
+        annualFee: Math.round((7 + stLv * 2.6 + domeAdd) * bonusMarket * 10) / 10,
+        yearsLeft: 4,
+        contractType: 'fixed',
+        bonusGoalType: 'none',
+        bonusAmount: 0,
+        unlocked: true,
+      },
+    },
+    {
+      minTier: 1,
+      deal: {
+        id: uid('std'),
+        sponsorName: `${region.shortName}뱅크`,
+        stadiumFullName: `${region.shortName}뱅크 ${team.facilities.dome ? '돔' : '필드'}`,
+        annualFee: Math.round((5.5 + stLv * 2.2 + domeAdd * 0.8) * bonusMarket * 10) / 10,
+        yearsLeft: 3,
+        contractType: 'performance',
+        bonusGoalType: 'loyalty70',
+        bonusAmount: Math.round((9 + stLv * 2.2) * 10) / 10,
+        unlocked: true,
+      },
+    },
+    {
+      minTier: 2,
+      deal: {
+        id: uid('std'),
+        sponsorName: '메가쇼핑',
+        stadiumFullName: team.facilities.dome ? '메가쇼핑 돔' : '메가쇼핑 아레나',
+        annualFee: Math.round((5 + stLv * 2.1 + domeAdd * 0.8) * bonusMarket * 10) / 10,
+        yearsLeft: 2,
+        contractType: 'performance',
+        bonusGoalType: 'attendance600k',
+        bonusAmount: Math.round((12 + stLv * 3.0) * 10) / 10,
+        unlocked: true,
+      },
+    },
+    {
+      minTier: 3,
+      deal: {
+        id: uid('std'),
+        sponsorName: '솔라에너지',
+        stadiumFullName: team.facilities.dome ? '솔라 돔' : '솔라 볼파크',
+        annualFee: Math.round((5.5 + stLv * 2.4 + domeAdd * 0.9) * bonusMarket * 10) / 10,
+        yearsLeft: 2,
+        contractType: 'performance',
+        bonusGoalType: 'rank3',
+        bonusAmount: Math.round((16 + stLv * 3.2) * 10) / 10,
+        unlocked: true,
+      },
+    },
+    {
+      minTier: 3,
+      deal: {
+        id: uid('std'),
+        sponsorName: '넥스트클라우드',
+        stadiumFullName: team.facilities.dome ? '넥스트클라우드 돔' : '넥스트클라우드 파크',
+        annualFee: Math.round((8.5 + stLv * 2.8 + domeAdd) * bonusMarket * 10) / 10,
+        yearsLeft: 3,
+        contractType: 'fixed',
+        bonusGoalType: 'none',
+        bonusAmount: 0,
+        unlocked: true,
+      },
+    },
+    {
+      minTier: 4,
+      deal: {
+        id: uid('std'),
+        sponsorName: '하이퍼모터스',
+        stadiumFullName: team.facilities.dome ? '하이퍼 돔' : '하이퍼 스타디움',
+        annualFee: Math.round((10 + stLv * 3.2 + domeAdd * 1.1) * bonusMarket * 10) / 10,
+        yearsLeft: 3,
+        contractType: 'performance',
+        bonusGoalType: 'champion',
+        bonusAmount: Math.round((22 + stLv * 3.5) * 10) / 10,
+        unlocked: true,
+      },
+    },
+  ];
+  const eligibleStadiums = stadiumCatalog.filter((x) => x.minTier <= Math.max(1, repTier));
+  const stadiumOffers = shuffleArray(eligibleStadiums)
+    .slice(0, repTier >= 3 ? 3 : 2)
+    .map((x) => x.deal);
+
+  // Rich sub-sponsor catalog -> curate 2~3 offers matching repTier across varied slots
+  const subCatalog: {
     slot: SubSponsorDeal['slot'];
+    minTier: number;
     goal: SubSponsorDeal['bonusGoalType'];
     cond: SubSponsorDeal['bonusCondition'];
     risk: SubSponsorDeal['riskProfile'];
-    unlocked: boolean;
-    unlockConditionText?: string;
   }[] = [
-    { slot: 'uniform', goal: 'rank5', cond: 'postseason', risk: 'balanced', unlocked: true },
-    {
-      slot: 'scoreboard',
-      goal: 'teamHr150',
-      cond: 'hrTop3',
-      risk: 'highBonus',
-      unlocked: team.facilities.stadiumLevel >= 2 || seasonsPlayed >= 1,
-      unlockConditionText: '구장 Lv.2 이상 또는 1시즌 완주',
-    },
-    { slot: 'fence', goal: 'loyalty80', cond: 'attendance', risk: 'highBonus', unlocked: true },
-    {
-      slot: 'digital',
-      goal: 'starSigning',
-      cond: 'none',
-      risk: 'safe',
-      unlocked: team.fanLoyalty >= 65 || seasonsPlayed >= 2,
-      unlockConditionText: '팬심 65+ 또는 2시즌 완주',
-    },
+    { slot: 'uniform', minTier: 1, goal: 'rank5', cond: 'postseason', risk: 'balanced' },
+    { slot: 'fence', minTier: 1, goal: 'loyalty70', cond: 'attendance', risk: 'safe' },
+    { slot: 'scoreboard', minTier: 2, goal: 'teamHr120', cond: 'hrTop3', risk: 'balanced' },
+    { slot: 'digital', minTier: 2, goal: 'starSigning', cond: 'none', risk: 'safe' },
+    { slot: 'uniform', minTier: 3, goal: 'rank3', cond: 'postseason', risk: 'highBonus' },
+    { slot: 'scoreboard', minTier: 3, goal: 'teamHr150', cond: 'hrTop3', risk: 'highBonus' },
+    { slot: 'fence', minTier: 4, goal: 'loyalty80', cond: 'attendance', risk: 'highBonus' },
+    { slot: 'digital', minTier: 4, goal: 'champion', cond: 'postseason', risk: 'highBonus' },
   ];
-  const subOffers: SubSponsorDeal[] = slots.map(({ slot, goal, cond, risk, unlocked, unlockConditionText }) => {
+  const eligibleSubs = shuffleArray(subCatalog.filter((s) => s.minTier <= repTier));
+  const chosenSlots = new Set<SubSponsorDeal['slot']>();
+  const pickedSubs: typeof subCatalog = [];
+  for (const s of eligibleSubs) {
+    if (pickedSubs.length >= (repTier >= 2 ? 3 : 2)) break;
+    if (chosenSlots.has(s.slot)) continue;
+    chosenSlots.add(s.slot);
+    pickedSubs.push(s);
+  }
+  const subOffers: SubSponsorDeal[] = pickedSubs.map(({ slot, minTier, goal, cond, risk }) => {
     const brand = pick(SUB_SPONSOR_BRANDS);
-    const base = (slot === 'uniform' ? 10 : slot === 'scoreboard' ? 7 : 6) * (0.78 + power * 0.25);
-    const annualFee = Math.round(base * (risk === 'highBonus' ? 0.55 : risk === 'balanced' ? 0.78 : 0.9) * 10) / 10;
-    const bonusAmount = Math.round(base * (risk === 'highBonus' ? 1.5 : risk === 'balanced' ? 0.95 : 0.7) * 10) / 10;
+    const tierBoost = 0.85 + minTier * 0.14;
+    const base = (slot === 'uniform' ? 8 : slot === 'scoreboard' ? 6 : 5) * (0.72 + power * 0.22) * tierBoost;
+    const annualFee = Math.round(base * (risk === 'highBonus' ? 0.52 : risk === 'balanced' ? 0.74 : 0.88) * 10) / 10;
+    const bonusAmount = Math.round(base * (risk === 'highBonus' ? 1.4 : risk === 'balanced' ? 0.9 : 0.65) * 10) / 10;
     return {
       id: uid('sub'),
       slot,
@@ -1024,8 +1188,7 @@ export function generateSponsorOffers(
       bonusAmount,
       yearsLeft: randInt(1, 2),
       riskProfile: risk,
-      unlocked,
-      unlockConditionText,
+      unlocked: true,
     };
   });
 
@@ -1356,7 +1519,9 @@ export function createNewGame(config: {
     },
     stadiumBaseName: userRegion.defaultStadium,
     aiMode: 'balanced',
-    fanLoyalty: userRegion.market === 'large' ? 56 : userRegion.market === 'medium' ? 60 : 64,
+    fanLoyalty: clamp(userRegion.fanBaseLoyalty + randInt(-4, 4), 28, 78),
+    fanInterest: clamp(Math.round(userRegion.baseballInterest * 50) + randInt(-5, 5), 25, 82),
+    luxuryTaxStreak: 0,
     chemistry: 72,
     facilities: {
       stadiumLevel: config.startTier === 1 ? 1 : 2,
@@ -1424,7 +1589,9 @@ export function createNewGame(config: {
       },
       stadiumBaseName: region.defaultStadium,
       aiMode: idx < 3 ? 'winNow' : idx < 7 ? 'balanced' : 'rebuild',
-      fanLoyalty: randInt(52, 74),
+      fanLoyalty: clamp(region.fanBaseLoyalty + randInt(-6, 6), 30, 78),
+      fanInterest: clamp(Math.round(region.baseballInterest * 52) + randInt(-6, 6), 28, 86),
+      luxuryTaxStreak: 0,
       chemistry: randInt(60, 82),
       facilities: {
         stadiumLevel: preset.tier === 4 ? 3 : 2,
@@ -1438,7 +1605,7 @@ export function createNewGame(config: {
         name: preset.sponsor,
         tier: preset.tier,
         industry: '기업',
-        annualSupport: preset.tier === 4 ? 55 : preset.tier === 3 ? 39 : 25,
+        annualSupport: preset.tier === 4 ? 36 : preset.tier === 3 ? 26 : 18,
         bonusTarget: 'postseason',
         bonusAmount: 18,
         yearsLeft: randInt(2, 4),

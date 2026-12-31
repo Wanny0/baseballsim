@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BatterPosition, GameState } from '../types/game';
-import { PlayerRatingPatch, getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamPowerRatings, getTeamStatsSummary } from '../sim/engine';
+import { PlayerRatingPatch, getClubReputation, getPlayerBattingMetrics, getPlayerPitchingMetrics, getStandings, getTeamPowerRatings, getTeamStatsSummary } from '../sim/engine';
+import { REGIONS } from '../data/world';
 import { Trophy, Award } from 'lucide-react';
 import { PlayerModal } from './PlayerModal';
 import { EmblemVector } from './TeamVisuals';
@@ -161,18 +162,25 @@ export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTra
             const pct = g > 0 ? (t.record.wins / g).toFixed(3) : '.000';
             const gbVal = ((leader.record.wins - t.record.wins) + (t.record.losses - leader.record.losses)) / 2;
             const gb = gbVal <= 0 ? '-' : gbVal.toFixed(1);
+            const rep = getClubReputation(state, t);
+            const regInfo = REGIONS.find((r) => r.id === t.regionId);
             return (
               <div
                 key={t.id}
-                className={`grid grid-cols-[22px_1fr_32px_32px_28px_42px_34px] items-center px-3 py-2.5 text-xs border-t border-slate-800/80 ${
+                className={`grid grid-cols-[22px_1fr_32px_32px_28px_42px_34px] items-center px-3 py-2 text-xs border-t border-slate-800/80 ${
                   t.isUser ? 'bg-emerald-500/10 font-bold' : ''
                 }`}
               >
                 <span className={i < 5 ? 'text-amber-300 font-bold' : 'text-slate-500'}>{i + 1}</span>
-                <span className="truncate flex items-center gap-1.5">
-                  <EmblemVector emblem={t.branding.emblem} accentColor={t.branding.secondaryColor} size={15} />
-                  <span className="truncate">{t.branding.fullName}</span>
-                </span>
+                <div className="min-w-0">
+                  <span className="truncate flex items-center gap-1.5">
+                    <EmblemVector emblem={t.branding.emblem} accentColor={t.branding.secondaryColor} size={15} />
+                    <span className="truncate">{t.branding.fullName}</span>
+                  </span>
+                  <div className="text-[9px] text-slate-400 font-normal truncate pl-5">
+                    평판 {rep.grade} · {regInfo?.fanCultureLabel ?? '일반형'} · 충성 {Math.round(t.fanLoyalty)} / 열기 {Math.round(t.fanInterest ?? 55)}
+                  </div>
+                </div>
                 <span className="text-right">{t.record.wins}</span>
                 <span className="text-right text-slate-400">{t.record.losses}</span>
                 <span className="text-right text-slate-500">{t.record.draws}</span>

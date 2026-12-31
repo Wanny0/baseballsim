@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BatterPosition, GameLogSummary, GameState, LiveMatchTactic, Player, Team } from '../types/game';
-import { PlayerRatingPatch, formatCash, getEffectiveScoutRating, getOwnerMissionProgress, getSeasonQuestProgress, getStandings, getTeamStarter } from '../sim/engine';
+import { PlayerRatingPatch, formatCash, getClubReputation, getEffectiveScoutRating, getOwnerMissionProgress, getSeasonQuestProgress, getStandings, getTeamStarter } from '../sim/engine';
+import { REGIONS } from '../data/world';
 import {
   Play,
   FastForward,
@@ -249,11 +250,25 @@ export const HomeTab: React.FC<Props> = ({
                 <Building2 className="w-3 h-3 shrink-0" /> {stadiumName}
                 {userTeam.facilities.dome && <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 shrink-0">돔</span>}
               </div>
-              {moodBadge && (
-                <div className={`inline-flex items-center mt-1 px-2 py-0.5 rounded-full border text-[9px] font-bold ${moodBadge.cls}`}>
-                  {moodBadge.text}
-                </div>
-              )}
+              {(() => {
+                const rep = getClubReputation(state, userTeam);
+                const regInfo = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
+                return (
+                  <div className="flex items-center gap-1 flex-wrap mt-1">
+                    {moodBadge && (
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[9px] font-bold ${moodBadge.cls}`}>
+                        {moodBadge.text}
+                      </span>
+                    )}
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full border text-[9px] font-bold bg-amber-500/15 border-amber-400/40 text-amber-200">
+                      평판 {rep.grade} ({rep.score})
+                    </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full border text-[9px] font-bold bg-rose-500/15 border-rose-400/35 text-rose-200">
+                      {regInfo.fanCultureLabel}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -299,7 +314,9 @@ export const HomeTab: React.FC<Props> = ({
               <Heart className="w-3 h-3 text-rose-400" /> 팬심
             </div>
             <div className="text-xs font-bold mt-0.5">{Math.round(userTeam.fanLoyalty)}</div>
-            <div className="text-[10px] text-slate-400">/ 100</div>
+            <div className="text-[10px] text-rose-300/90">
+              열기 {Math.round(userTeam.fanInterest ?? 55)}
+            </div>
           </div>
           <div className="bg-slate-950/60 rounded-xl p-2 text-center border border-slate-800/80">
             <div className="text-[10px] text-slate-400 flex items-center justify-center gap-0.5">

@@ -115,7 +115,7 @@ export const RecordsTab: React.FC<Props> = ({ state, onClaimAchievement, onGoTra
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-6 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="sticky-subbar grid grid-cols-6 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'standings', label: '순위표' },
           { id: 'team', label: '팀기록' },

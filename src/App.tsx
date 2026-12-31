@@ -51,7 +51,9 @@ import {
   refreshCoachMarket,
   relocateUserTeam,
   resolveFaCompOffer,
+  respondCoachDemand,
   respondCoachPoachOffer,
+  respondContractDemand,
   respondPlayerDemand,
   respondPostingRequest,
   respondRetiredCoachOffer,
@@ -93,7 +95,7 @@ import { ManageTab } from './components/ManageTab';
 import { RosterTab } from './components/RosterTab';
 import { MarketTab } from './components/MarketTab';
 import { RecordsTab } from './components/RecordsTab';
-import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen, Trophy } from 'lucide-react';
+import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, VolumeX, Save, RotateCcw, FolderOpen, Trophy, ArrowUp } from 'lucide-react';
 import { OptionsModal } from './components/OptionsModal';
 import { PremiumStoreModal } from './components/PremiumStoreModal';
 import { QuestUnlockModal } from './components/QuestUnlockModal';
@@ -176,6 +178,14 @@ export default function App() {
     setSlots(list);
   }, []);
 
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 380);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const navigateTab = useCallback((nextTab: Tab) => {
     setTab((cur) => {
       if (cur !== nextTab) {
@@ -183,6 +193,7 @@ export default function App() {
       }
       return nextTab;
     });
+    window.scrollTo({ top: 0, behavior: 'auto' });
     if (nextTab === 'roster' || nextTab === 'manage') {
       const curState = stateRef.current;
       if (curState && curState.archives.length === 0 && !curState.quickstartDismissed) {
@@ -828,6 +839,18 @@ export default function App() {
                 const next = structuredClone(state);
                 const msg = respondCoachPoachOffer(next, offerId, retain);
                 commit(next, msg);
+              }}
+              onRespondCoachDemand={(demandId, accept) => {
+                const next = structuredClone(state);
+                const res = respondCoachDemand(next, demandId, accept);
+                playSound(res.ok ? (accept ? 'deal' : 'click') : 'alert');
+                commit(next, res.message);
+              }}
+              onRespondContractDemand={(demandId, action) => {
+                const next = structuredClone(state);
+                const res = respondContractDemand(next, demandId, action);
+                playSound(res.ok ? (action === 'reject' ? 'alert' : 'deal') : 'alert');
+                commit(next, res.message);
               }}
               onRespondRetiredCoach={(offerId, hire) => {
                 const next = structuredClone(state);
@@ -1546,6 +1569,18 @@ export default function App() {
                 playSound(hire ? 'deal' : 'click');
                 commit(next, msg);
               }}
+              onRespondCoachDemand={(demandId, accept) => {
+                const next = structuredClone(state);
+                const res = respondCoachDemand(next, demandId, accept);
+                playSound(res.ok ? (accept ? 'deal' : 'click') : 'alert');
+                commit(next, res.message);
+              }}
+              onRespondContractDemand={(demandId, action) => {
+                const next = structuredClone(state);
+                const res = respondContractDemand(next, demandId, action);
+                playSound(res.ok ? (action === 'reject' ? 'alert' : 'deal') : 'alert');
+                commit(next, res.message);
+              }}
               onTrainCoachOverseas={(coachId) => {
                 const next = structuredClone(state);
                 const res = trainCoachOverseas(next, coachId);
@@ -2111,6 +2146,19 @@ export default function App() {
           />
         )}
 
+        {/* Floating Scroll-to-Top Button */}
+        {showScrollTop && (
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="맨 위로"
+            className="fixed bottom-[76px] right-4 z-30 flex items-center gap-1 px-2.5 py-2 rounded-full bg-slate-800/95 hover:bg-emerald-500 hover:text-slate-950 border border-slate-600/80 text-slate-100 text-[10px] font-bold shadow-xl backdrop-blur-md transition active:scale-95"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+            <span>맨 위</span>
+          </button>
+        )}
+
         {/* Bottom 5-Tab Navigation */}
         <nav
           className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/85 backdrop-blur-md border-t px-2 pt-1 safe-pb transition-colors duration-500"
@@ -2124,6 +2172,8 @@ export default function App() {
                 icon: Home,
                 badge:
                   (state.coachPoachOffers?.length ?? 0) +
+                  (state.coachDemands?.length ?? 0) +
+                  (state.contractDemands?.length ?? 0) +
                   (state.retiredCoachOffers?.length ?? 0) +
                   (state.playerDemands?.length ?? 0) +
                   (state.postingRequests?.length ?? 0) +
@@ -2131,7 +2181,12 @@ export default function App() {
                   (state.faCompOffers?.length ?? 0),
               },
               { id: 'manage', label: '경영·스폰', icon: Briefcase, badge: 0 },
-              { id: 'roster', label: '선수·전략', icon: Users, badge: 0 },
+              {
+                id: 'roster',
+                label: '선수·전략',
+                icon: Users,
+                badge: (state.coachDemands?.length ?? 0) + (state.contractDemands?.length ?? 0),
+              },
               {
                 id: 'market',
                 label: '이적·드래',

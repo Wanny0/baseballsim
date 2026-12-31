@@ -57,6 +57,8 @@ interface Props {
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
   onRefreshCoachPool: () => void;
   onRespondRetiredCoach: (offerId: string, hire: boolean) => void;
+  onRespondCoachDemand: (demandId: string, accept: boolean) => void;
+  onRespondContractDemand: (demandId: string, action: 'accept' | 'negotiate' | 'reject') => void;
   onTrainCoachOverseas: (coachId: string) => void;
   onBuyoutAiCoach: (fromTeamId: string, coachId: string) => void;
   onSpecialTraining?: (playerId: string, mode: 'stat' | 'position' | 'promotePrimary' | 'pitcherRole' | 'potential', target: string) => void;
@@ -171,6 +173,8 @@ export const RosterTab: React.FC<Props> = ({
   onChangePrimaryPosition,
   onRefreshCoachPool,
   onRespondRetiredCoach,
+  onRespondCoachDemand,
+  onRespondContractDemand,
   onTrainCoachOverseas,
   onBuyoutAiCoach,
   onSpecialTraining,
@@ -192,6 +196,9 @@ export const RosterTab: React.FC<Props> = ({
   const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2>('all');
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [coachRoleFilter, setCoachRoleFilter] = useState<CoachRole | 'all'>('all');
+  const [showAiBuyout, setShowAiBuyout] = useState(false);
+  const [showAiRecs, setShowAiRecs] = useState(false);
+  const [rosterShowCount, setRosterShowCount] = useState(20);
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age' | 'contract'>('default');
   const [contractMode, setContractMode] = useState(false);
   const [compactView, setCompactView] = useState(false);
@@ -251,22 +258,27 @@ export const RosterTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="sticky-subbar grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
-          { id: 'all', label: `전체` },
-          { id: 'batters', label: '타순' },
-          { id: 'pitchers', label: '투수' },
-          { id: 'strategy', label: '전략' },
-          { id: 'coaches', label: '코치' },
+          { id: 'all', label: `전체`, badge: (state.contractDemands?.length ?? 0) },
+          { id: 'batters', label: '타순', badge: 0 },
+          { id: 'pitchers', label: '투수', badge: 0 },
+          { id: 'strategy', label: '전략', badge: 0 },
+          { id: 'coaches', label: '코치', badge: (state.coachDemands?.length ?? 0) },
         ].map((item) => (
           <button
             key={item.id}
             onClick={() => setSub(item.id as typeof sub)}
-            className={`py-2 rounded-lg text-[10px] font-semibold transition ${
+            className={`relative py-2 rounded-lg text-[10px] font-semibold transition ${
               sub === item.id ? 'bg-emerald-500 text-slate-950' : 'text-slate-400'
             }`}
           >
             {item.label}
+            {item.badge > 0 && (
+              <span className="ml-1 inline-flex items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full bg-amber-400 text-slate-950 text-[8px] font-black">
+                {item.badge}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -311,24 +323,81 @@ export const RosterTab: React.FC<Props> = ({
 
       {sub === 'all' && (
         <section className="space-y-2">
-          {/* AI Callup / Demotion Recommendations */}
+          {/* Multi-year Player Contract Renegotiation Demands */}
+          {(state.contractDemands?.length ?? 0) > 0 && (
+            <div className="bg-amber-500/12 border border-amber-400/45 rounded-2xl p-3 space-y-2">
+              <div className="text-xs font-bold text-amber-300">
+                다년계약 재협상 요청 ({state.contractDemands!.length}명)
+              </div>
+              {state.contractDemands!.map((cd) => (
+                <div key={cd.id} className="bg-slate-950/75 border border-amber-400/30 rounded-xl p-2.5 space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPlayerId(cd.playerId)}
+                      className="font-bold text-amber-200 underline decoration-amber-400/50 text-left"
+                    >
+                      [{cd.position}] {cd.playerName} (OVR {cd.overall})
+                    </button>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-100 font-bold shrink-0">
+                      잔여 {cd.remainingYears}년
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-300">
+                    <b>{cd.reasonSummary}</b> · 연 {cd.currentSalary}억 → <b className="text-emerald-300">{cd.requestedSalary}억</b> ({cd.newContractYears}년 · 계약금 {cd.signingBonus}억)
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      onClick={() => onRespondContractDemand(cd.id, 'accept')}
+                      className="py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                    >
+                      수락(-{cd.signingBonus}억)
+                    </button>
+                    <button
+                      onClick={() => onRespondContractDemand(cd.id, 'negotiate')}
+                      className="py-1 rounded-lg bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-[10px]"
+                    >
+                      절충 협상
+                    </button>
+                    <button
+                      onClick={() => onRespondContractDemand(cd.id, 'reject')}
+                      className="py-1 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                    >
+                      거절(유지)
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* AI Callup / Demotion Recommendations (Collapsible) */}
           {(() => {
             const rec = getAiRosterRecommendations(state, userTeam.id);
             if (rec.demotions.length === 0 && rec.callups.length === 0 && rec.firstCount <= 28) return null;
+            const expanded = showAiRecs || rec.firstCount > 28;
             return (
-              <div className={`rounded-2xl p-3 border space-y-2 ${rec.firstCount > 28 ? 'bg-rose-500/10 border-rose-500/40' : 'bg-slate-900 border-slate-800'}`}>
+              <div className={`rounded-2xl p-2.5 border space-y-2 ${rec.firstCount > 28 ? 'bg-rose-500/10 border-rose-500/40' : 'bg-slate-900 border-slate-800'}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-amber-300 flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" /> AI 1·2군 콜업/말소 추천
-                    {rec.firstCount > 28 && <span className="text-rose-300">({rec.firstCount}/28 초과!)</span>}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAiRecs((v) => !v)}
+                    className="flex items-center gap-1 text-xs font-bold text-amber-300 text-left flex-1 min-w-0"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">AI 콜업/말소 추천 ({rec.demotions.length + rec.callups.length}명)</span>
+                    {rec.firstCount > 28 && <span className="text-rose-300 shrink-0">({rec.firstCount}/28 초과!)</span>}
+                    {expanded ? <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                  </button>
                   <button
                     onClick={onAutoFixRoster}
-                    className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                    className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
                   >
-                    AI 28명 자동 정리
+                    AI 정리
                   </button>
                 </div>
+                {expanded && (
+                <>
                 {rec.demotions.length > 0 && (
                   <div className="space-y-1">
                     <div className="text-[10px] text-rose-300 font-semibold">말소 추천 (1군 → 2군)</div>
@@ -360,6 +429,8 @@ export const RosterTab: React.FC<Props> = ({
                       ))}
                     </div>
                   </div>
+                )}
+                </>
                 )}
               </div>
             );
@@ -576,7 +647,13 @@ export const RosterTab: React.FC<Props> = ({
             </div>
           )}
 
-          {filteredAll.map((p) => {
+          {(() => {
+            const isFiltered = Boolean(searchText.trim()) || favOnly || expiringOnly || levelFilter !== 'all' || posFilter !== 'all';
+            const visibleList = isFiltered ? filteredAll : filteredAll.slice(0, rosterShowCount);
+            const hasMore = !isFiltered && filteredAll.length > rosterShowCount;
+            return (
+              <>
+          {visibleList.map((p) => {
             const checked = selectedIds.includes(p.id);
             const isExpiring = p.contractYears <= 1;
             const cond = p.condition ?? 70;
@@ -742,6 +819,18 @@ export const RosterTab: React.FC<Props> = ({
             </div>
             );
           })}
+          {hasMore && (
+            <button
+              type="button"
+              onClick={() => setRosterShowCount((c) => c + 25)}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-sky-300"
+            >
+              더 보기 ({visibleList.length} / {filteredAll.length}명)
+            </button>
+          )}
+              </>
+            );
+          })()}
         </section>
       )}
 
@@ -1192,6 +1281,40 @@ export const RosterTab: React.FC<Props> = ({
         ];
         return (
         <div className="space-y-3">
+          {(state.coachDemands?.length ?? 0) > 0 && (
+            <section className="bg-violet-500/12 border border-violet-400/45 rounded-2xl p-3 space-y-2">
+              <h3 className="text-xs font-bold text-violet-200">코치 재계약 · 연봉 인상 요구 ({state.coachDemands!.length}명)</h3>
+              {state.coachDemands!.map((cd) => (
+                <div key={cd.id} className="bg-slate-950/75 border border-violet-400/35 rounded-xl p-2.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-100">
+                      {cd.coachName} ({roleLabels[cd.coachRole]} · 능력 {cd.coachRating})
+                    </span>
+                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-100 shrink-0">
+                      {cd.reason === 'champion' ? '우승보상' : cd.reason === 'tenure' ? '장기근속' : '계약만료'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-300">
+                    {cd.message} (연 {cd.currentSalary}억 → <b className="text-amber-300">{cd.requestedSalary}억</b> · 계약금 {cd.signingBonus}억)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() => onRespondCoachDemand(cd.id, true)}
+                      className="py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-[10px]"
+                    >
+                      수락 (계약금 -{cd.signingBonus}억)
+                    </button>
+                    <button
+                      onClick={() => onRespondCoachDemand(cd.id, false)}
+                      className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                    >
+                      거절 (결별·교체)
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
           {retiredOffers.length > 0 && (
             <section className="bg-amber-500/10 border border-amber-400/40 rounded-2xl p-3 space-y-2">
               <h3 className="text-xs font-bold text-amber-300">은퇴 선수 코치 제의 ({retiredOffers.length}명)</h3>
@@ -1244,6 +1367,7 @@ export const RosterTab: React.FC<Props> = ({
                     </span>
                     {c.styleLabel && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 font-bold">{c.styleLabel}</span>}
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">레전드</span>}
+                    {(c.championships ?? 0) > 0 && <span className="text-[9px] px-1 rounded bg-yellow-500/20 text-yellow-200 font-bold">🏆{c.championships}</span>}
                   </div>
                   <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> · {c.salary}억</span>
                 </div>
@@ -1268,7 +1392,10 @@ export const RosterTab: React.FC<Props> = ({
                     {c.rating >= 95 ? 'MAX' : `MLB연수(${COACH_MLB_TRAINING_COST}억)`}
                   </button>
                 </div>
-                {c.styleEffect && <div className="text-[10px] text-emerald-300/90">효과: {c.styleEffect}</div>}
+                <div className="flex items-center justify-between text-[10px] text-slate-400 gap-2">
+                  <span>{c.age ?? 48}세 · 근속 {c.tenureYears ?? 0}년 · 잔여 {c.contractYears ?? 2}년</span>
+                  {c.styleEffect && <span className="text-emerald-300/90 truncate">{c.styleEffect}</span>}
+                </div>
                 {c.role === 'manager' && (
                   <div className="text-[10px] text-slate-400">
                     만족도 {Math.round(c.satisfaction)}% · 전술 {c.tendency.offense}/{c.tendency.starterHook}
@@ -1279,58 +1406,73 @@ export const RosterTab: React.FC<Props> = ({
             })}
           </section>
 
+          {/* AI Team Coaches Buyout — Collapsed by default to reduce scroll */}
           <section className="bg-slate-900 border border-amber-500/35 rounded-2xl p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-amber-300">타구단 S급 코치 · 명장 바이아웃 (상위 3명)</h3>
-              <span className="text-[10px] text-slate-400">평판 {rep.grade} · 최대 {curatedCoaches.maxRating}</span>
-            </div>
-            {aiEliteCoaches.length === 0 ? (
-              <div className="text-[11px] text-slate-500">
-                현재 구단 평판({rep.grade} · 최대 능력 {curatedCoaches.maxRating}까지 협상 가능)으로 접촉할 수 있는 S급 코치가 없습니다.
-                {hiddenBuyoutCount > 0 ? ` (상위 ${hiddenBuyoutCount}명 협상 거절)` : ''}
-              </div>
-            ) : (
-              <>
-                {aiEliteCoaches.map(({ team, coach, fee }) => {
-                  const canBuy = userTeam.finances.cash >= fee;
-                  return (
-                    <div key={`${team.id}_${coach.id}`} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="font-bold flex items-center gap-1 flex-wrap">
-                          <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(coach.role)}`}>
-                            {roleLabels[coach.role]}
-                          </span>
-                          <span>{coach.name}</span>
-                          <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-300">{team.branding.shortName}</span>
-                          <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating}</span>
+            <button
+              type="button"
+              onClick={() => setShowAiBuyout((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <h3 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                <span>타구단 S급 코치 · 명장 바이아웃</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+                  평판 {rep.grade} · 협상 {aiEliteCoaches.length}명
+                </span>
+              </h3>
+              <span className="flex items-center gap-0.5 text-[10px] text-amber-200 shrink-0">
+                <span>{showAiBuyout ? '접기' : '펼쳐보기'}</span>
+                {showAiBuyout ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </span>
+            </button>
+            {showAiBuyout && (
+              aiEliteCoaches.length === 0 ? (
+                <div className="text-[11px] text-slate-500">
+                  현재 구단 평판({rep.grade} · 최대 능력 {curatedCoaches.maxRating}까지 협상 가능)으로 접촉할 수 있는 S급 코치가 없습니다.
+                  {hiddenBuyoutCount > 0 ? ` (상위 ${hiddenBuyoutCount}명 협상 거절)` : ''}
+                </div>
+              ) : (
+                <>
+                  {aiEliteCoaches.map(({ team, coach, fee }) => {
+                    const canBuy = userTeam.finances.cash >= fee;
+                    return (
+                      <div key={`${team.id}_${coach.id}`} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="font-bold flex items-center gap-1 flex-wrap">
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${roleBadgeClass(coach.role)}`}>
+                              {roleLabels[coach.role]}
+                            </span>
+                            <span>{coach.name}</span>
+                            <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-300">{team.branding.shortName}</span>
+                            <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {coach.styleLabel ?? '기본'} · {coach.styleEffect ?? '팀 전력 강화'} · 연 {coach.salary}억
+                          </div>
                         </div>
-                        <div className="text-[10px] text-slate-400">
-                          {coach.styleLabel ?? '기본'} · {coach.styleEffect ?? '팀 전력 강화'} · 연 {coach.salary}억
-                        </div>
+                        <button
+                          type="button"
+                          disabled={!canBuy}
+                          onClick={() => {
+                            if (window.confirm(`${team.branding.fullName}의 ${coach.name}(${roleLabels[coach.role]} · ${coach.rating})를 이적료 ${fee}억에 바이아웃 영입할까요?`)) {
+                              onBuyoutAiCoach(team.id, coach.id);
+                            }
+                          }}
+                          className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
+                            canBuy ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
+                          }`}
+                        >
+                          {fee}억 영입
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        disabled={!canBuy}
-                        onClick={() => {
-                          if (window.confirm(`${team.branding.fullName}의 ${coach.name}(${roleLabels[coach.role]} · ${coach.rating})를 이적료 ${fee}억에 바이아웃 영입할까요?`)) {
-                            onBuyoutAiCoach(team.id, coach.id);
-                          }
-                        }}
-                        className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[10px] font-bold ${
-                          canBuy ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
-                        }`}
-                      >
-                        {fee}억 영입
-                      </button>
+                    );
+                  })}
+                  {hiddenBuyoutCount > 0 && (
+                    <div className="text-[10px] text-amber-300/80">
+                      ※ 구단 평판({rep.grade}) 제한으로 상위 명장 {hiddenBuyoutCount}명은 협상 명단에서 제외되었습니다.
                     </div>
-                  );
-                })}
-                {hiddenBuyoutCount > 0 && (
-                  <div className="text-[10px] text-amber-300/80">
-                    ※ 구단 평판({rep.grade}) 제한으로 상위 명장 {hiddenBuyoutCount}명은 협상 명단에서 제외되었습니다.
-                  </div>
-                )}
-              </>
+                  )}
+                </>
+              )
             )}
           </section>
 

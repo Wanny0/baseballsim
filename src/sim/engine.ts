@@ -2,7 +2,9 @@ import {
   BatterPosition,
   Coach,
   CoachPoachOffer,
+  CoachRenewalDemand,
   CoachRole,
+  ContractRenegotiationDemand,
   CorpSpecialty,
   DraftPickAsset,
   Facilities,
@@ -653,7 +655,17 @@ export function sanitizeGameState(state: GameState): GameState {
   }
 
   // 4. Refresh unmigrated sponsor offers without touching active contracts
+  state.coachDemands = state.coachDemands ?? [];
+  state.contractDemands = state.contractDemands ?? [];
+  const backfillCoach = (c: Coach, idx: number) => {
+    if (c.age === undefined) c.age = 44 + ((idx * 3) % 18);
+    if (c.tenureYears === undefined) c.tenureYears = 0;
+    if (c.championships === undefined) c.championships = 0;
+    if (c.contractYears === undefined) c.contractYears = 2;
+  };
+  (state.coachPool ?? []).forEach(backfillCoach);
   for (const tm of state.teams) {
+    tm.coaches.forEach(backfillCoach);
     if (tm.fanInterest === undefined) {
       const reg = REGIONS.find((r) => r.id === tm.regionId) ?? REGIONS[0];
       tm.fanInterest = Math.round(clamp(reg.baseballInterest * 50 + (tm.fanLoyalty - 50) * 0.35, 22, 92));
@@ -3002,6 +3014,88 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       .map((s) => ({ ...s, yearsLeft: s.yearsLeft - 1 }))
       .filter((s) => s.yearsLeft > 0);
 
+    // Coach aging, retirement, championship count & raise demands
+    if (t.isUser) {
+      state.coachDemands = [];
+    }
+    const nextCoaches: Coach[] = [];
+    for (const c of t.coaches) {
+      c.age = (c.age ?? 48) + 1;
+      c.tenureYears = (c.tenureYears ?? 0) + 1;
+      c.contractYears = Math.max(0, (c.contractYears ?? 2) - 1);
+      if (t.id === champion.id) {
+        c.championships = (c.championships ?? 0) + 1;
+      }
+
+      const shouldRetire =
+        c.age >= 71 ||
+        (c.age >= 68 && Math.random() < 0.55) ||
+        (c.age >= 65 && Math.random() < 0.28) ||
+        (c.tenureYears >= 10 && c.age >= 61 && Math.random() < 0.32);
+
+      if (shouldRetire) {
+        const replacement = generateCoach(c.role, t.isUser ? 61 : 60);
+        nextCoaches.push(replacement);
+        if (t.isUser) {
+          const champTxt = (c.championships ?? 0) > 0 ? ` · 우승 ${c.championships}회` : '';
+          const msg = `[코치 은퇴] ${c.name} ${ROLE_LABELS_KO[c.role]}(${c.age}세 · 근속 ${c.tenureYears}년${champTxt}) 현역 은퇴 → 후임 ${replacement.name}(능력 ${replacement.rating})`;
+          state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
+          pushMediaArticle(state, state.day, 'board', msg, 'neutral');
+        }
+        continue;
+      }
+
+      if (t.isUser && (state.coachDemands?.length ?? 0) < 2) {
+        let reason: CoachRenewalDemand['reason'] | null = null;
+        if (t.id === champion.id && c.rating >= 60 && Math.random() < 0.7) {
+          reason = 'champion';
+        } else if (c.contractYears <= 0 && c.tenureYears >= 2) {
+          reason = 'contractEnd';
+        } else if (c.tenureYears >= 4 && c.rating >= 66 && Math.random() < 0.45) {
+          reason = 'tenure';
+        }
+        if (reason) {
+          const raiseRate =
+            reason === 'champion' ? rand(0.25, 0.38) : reason === 'tenure' ? rand(0.18, 0.30) : rand(0.12, 0.22);
+          const requestedSalary = Math.round(clamp(c.salary * (1 + raiseRate), c.salary + 0.5, 16) * 10) / 10;
+          const signingBonus = Math.round(clamp(requestedSalary * (reason === 'champion' ? 0.85 : 0.5), 1.5, 14) * 10) / 10;
+          const roleLabel = ROLE_LABELS_KO[c.role];
+          const reasonMsg =
+            reason === 'champion'
+              ? `한국시리즈 우승 주역! 우승 인센티브·재계약금 ${signingBonus}억 및 연봉 ${requestedSalary}억을 요구합니다.`
+              : reason === 'tenure'
+              ? `${c.tenureYears}년 장기 근속 보상으로 계약금 ${signingBonus}억 및 연봉 ${requestedSalary}억 인상을 요청합니다.`
+              : `계약 만료로 재계약금 ${signingBonus}억 및 연봉 ${requestedSalary}억(2년)을 요구합니다.`;
+          const demand: CoachRenewalDemand = {
+            id: uid('cd'),
+            year: state.year,
+            coachId: c.id,
+            coachName: c.name,
+            coachRole: c.role,
+            coachRating: c.rating,
+            currentSalary: c.salary,
+            requestedSalary,
+            signingBonus,
+            addYears: 2,
+            reason,
+            message: reasonMsg,
+          };
+          state.coachDemands = [...(state.coachDemands ?? []), demand];
+          state.notifications.unshift({
+            id: uid('n'),
+            day: state.day,
+            text: `[코치 재계약 요구] ${c.name} ${roleLabel}: 연 ${c.salary}억 → ${requestedSalary}억 (계약금 ${signingBonus}억)`,
+            type: 'warn',
+          });
+        }
+      } else if (!t.isUser && c.contractYears <= 0) {
+        c.contractYears = 2;
+        c.salary = Math.round(clamp(c.salary * 1.12, 1.5, 13) * 10) / 10;
+      }
+      nextCoaches.push(c);
+    }
+    t.coaches = sortCoachesByRole(nextCoaches);
+
     // AI teams replace poor coaches when finishing in bottom half
     if (!t.isUser && (rank >= 7 || t.coaches.some((c) => c.rating < 52))) {
       const weakest = [...t.coaches].sort((a, b) => a.rating - b.rating)[0];
@@ -3446,7 +3540,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           text: `[외인 계약 만료] ${p.name} 선수의 계약이 끝나 FA 시장에 나왔습니다. 재계약하려면 FA 시장에서 다시 영입하세요.`,
           type: 'warn',
         });
-        p.salary = calcSuggestedSalary(p.overall, p.age, true);
+        p.salary = calcExtensionSalary(p);
         p.faPrevTeamId = p.teamId;
         p.faGrade = 'C';
         p.teamId = null;
@@ -3458,6 +3552,84 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       }
     }
     survivors.push(p);
+  }
+
+  // Multi-year contract renegotiation demands (breakout growth / elite stats / award winners)
+  state.contractDemands = [];
+  const renegotiationCands = survivors
+    .filter((p) => p.teamId === state.userTeamId && p.contractYears >= 2 && !p.retiringAfterSeason && p.serviceYears >= 2)
+    .map((p) => {
+      const marketSal = calcExtensionSalary(p);
+      const lastHist = p.seasonHistory?.[p.seasonHistory.length - 1];
+      const ovrGrowth = lastHist ? lastHist.ovrEnd - lastHist.ovrStart : 0;
+      const gap = Math.round((marketSal - p.salary) * 10) / 10;
+      const hasAward = (p.awards ?? []).some((a) => a.year === state.year);
+      const st = lastHist?.stats;
+      let isElite = false;
+      let statLine = '';
+      if (st) {
+        if (!p.isPitcher && st.ab >= 240) {
+          const m = getPlayerBattingMetrics(st);
+          if (m.avg >= 0.315 || st.hr >= 24 || m.ops >= 0.9) {
+            isElite = true;
+            statLine = `${m.avg.toFixed(3)} ${st.hr}HR`;
+          }
+        } else if (p.isPitcher) {
+          const m = getPlayerPitchingMetrics(st);
+          if ((st.ipOuts >= 180 && (m.era <= 3.1 || st.wins >= 12)) || st.saves >= 25) {
+            isElite = true;
+            statLine = st.saves >= 25 ? `${st.saves}세 ERA ${m.era.toFixed(2)}` : `${st.wins}승 ERA ${m.era.toFixed(2)}`;
+          }
+        }
+      }
+      const isBreakout = ovrGrowth >= 4 && p.overall >= 63;
+      const underpaid = marketSal >= p.salary * 1.35 && gap >= 1.5;
+      if (!underpaid || (!hasAward && !isBreakout && !isElite)) return null;
+      const reason: ContractRenegotiationDemand['reason'] = hasAward ? 'award' : isBreakout ? 'breakout' : 'eliteStats';
+      return { p, marketSal, gap, ovrGrowth, reason, statLine };
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => b.gap - a.gap)
+    .slice(0, 2);
+
+  for (const cand of renegotiationCands) {
+    const { p, marketSal, ovrGrowth, reason, statLine } = cand;
+    let rawReq = Math.round((p.salary + (marketSal - p.salary) * 0.82) * 10) / 10;
+    if (p.isForeign) {
+      const foreignMax = p.isAsianQuota ? ASIAN_QUOTA_MAX_SALARY : FOREIGN_MAX_SALARY;
+      rawReq = Math.min(rawReq, Math.round(p.salary * (1 + FOREIGN_RENEWAL_MAX_RAISE_RATE) * 10) / 10, foreignMax);
+    }
+    const requestedSalary = Math.max(Math.round((p.salary + 0.8) * 10) / 10, rawReq);
+    const newContractYears = p.isForeign ? Math.max(p.contractYears, 2) : clamp(p.contractYears + 1, 3, 5);
+    const signingBonus = Math.round(clamp((requestedSalary - p.salary) * 1.1, 1.0, 12.0) * 10) / 10;
+    const parts: string[] = [];
+    if (reason === 'award') parts.push('시즌 수상');
+    if (ovrGrowth >= 4) parts.push(`OVR +${ovrGrowth} 급성장`);
+    if (statLine) parts.push(statLine);
+    const reasonSummary = parts.join(' · ') || `OVR ${p.overall} 활약`;
+    state.contractDemands.push({
+      id: uid('crd'),
+      year: state.year,
+      playerId: p.id,
+      playerName: p.name,
+      position: p.position,
+      age: p.age,
+      overall: p.overall,
+      ovrGrowth,
+      currentSalary: p.salary,
+      remainingYears: p.contractYears,
+      requestedSalary,
+      signingBonus,
+      newContractYears,
+      reason,
+      reasonSummary,
+    });
+    state.notifications.unshift({
+      id: uid('n'),
+      day: state.day,
+      text: `[계약 재협상 요구] ${p.name}(${reasonSummary}): 연 ${p.salary}억 → ${requestedSalary}억 (${newContractYears}년 · 계약금 ${signingBonus}억)`,
+      type: 'warn',
+    });
   }
 
   // Posting requests (user team) & AI auto-posting (max 1 per offseason)
@@ -4848,9 +5020,20 @@ export const SPRING_CAMP_COSTS = {
   arizona: 25,
 } as const;
 
+export const FOREIGN_RENEWAL_MAX_RAISE_RATE = 0.25; // 외인 재계약 시 최대 +25% 인상 상한
+export const FOREIGN_MAX_SALARY = 16.0; // 일반 외인 최고 연봉 상한 (억)
+export const ASIAN_QUOTA_MAX_SALARY = 9.0; // 아시아쿼터 최고 연봉 상한 (억)
+
 export function calcExtensionSalary(p: Player): number {
-  const baseSal = calcSuggestedSalary(p.overall, p.age, p.isForeign);
   const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
+  if (p.isForeign) {
+    const raw = calcSuggestedSalary(p.overall, p.age, true) * loyalDisc * (p.isAsianQuota ? 0.62 : 1.0);
+    const maxRaise = Math.round(p.salary * (1 + FOREIGN_RENEWAL_MAX_RAISE_RATE) * 10) / 10;
+    const minFloor = Math.max(1.2, Math.round(p.salary * 0.75 * 10) / 10);
+    const ceiling = p.isAsianQuota ? ASIAN_QUOTA_MAX_SALARY : FOREIGN_MAX_SALARY;
+    return Math.round(clamp(raw, minFloor, Math.min(maxRaise, ceiling)) * 10) / 10;
+  }
+  const baseSal = calcSuggestedSalary(p.overall, p.age, false);
   return Math.round(baseSal * loyalDisc * 10) / 10;
 }
 
@@ -5972,6 +6155,170 @@ export function respondCoachPoachOffer(state: GameState, offerId: string, retain
     'neutral',
   );
   return `${coach.name} ${roleLabel} 이적 허용 (보상금 +${offer.buyoutCompensation}억 · 후임 ${replacement.name})`;
+}
+
+export function respondCoachDemand(
+  state: GameState,
+  demandId: string,
+  accept: boolean,
+): { ok: boolean; message: string } {
+  const demand = (state.coachDemands ?? []).find((d) => d.id === demandId);
+  if (!demand) return { ok: false, message: '해당 코치 재계약 요청을 찾을 수 없습니다.' };
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  if (!userTeam) return { ok: false, message: '구단 정보를 찾을 수 없습니다.' };
+  const coach = userTeam.coaches.find((c) => c.id === demand.coachId);
+  const roleLabel = ROLE_LABELS_KO[demand.coachRole];
+
+  if (!coach) {
+    state.coachDemands = (state.coachDemands ?? []).filter((d) => d.id !== demandId);
+    return { ok: false, message: `${demand.coachName} ${roleLabel}가 이미 구단에 없습니다.` };
+  }
+
+  if (accept) {
+    if (userTeam.finances.cash < demand.signingBonus) {
+      return {
+        ok: false,
+        message: `계약금 자금이 부족합니다. (필요 ${demand.signingBonus}억, 보유 ${userTeam.finances.cash.toFixed(1)}억)`,
+      };
+    }
+    state.coachDemands = (state.coachDemands ?? []).filter((d) => d.id !== demandId);
+    userTeam.finances.cash = Math.round((userTeam.finances.cash - demand.signingBonus) * 10) / 10;
+    userTeam.finances.deadCapExpense = Math.round(((userTeam.finances.deadCapExpense ?? 0) + demand.signingBonus) * 10) / 10;
+    coach.salary = demand.requestedSalary;
+    coach.contractYears = demand.addYears;
+    coach.satisfaction = clamp(coach.satisfaction + 15, 0, 100);
+    if (demand.reason === 'champion') {
+      coach.rating = clamp(coach.rating + 1, 40, 95);
+    }
+    pushMediaArticle(
+      state,
+      state.day,
+      'board',
+      `[코치 재계약] ${userTeam.branding.shortName}, ${coach.name} ${roleLabel} ${demand.addYears}년 재계약 체결 (연 ${demand.requestedSalary}억)`,
+      'pos',
+    );
+    return {
+      ok: true,
+      message: `${coach.name} ${roleLabel} 재계약 완료! (연 ${demand.requestedSalary}억 · ${demand.addYears}년 · 계약금 -${demand.signingBonus}억)`,
+    };
+  }
+
+  state.coachDemands = (state.coachDemands ?? []).filter((d) => d.id !== demandId);
+  const departing = { ...coach, salary: demand.requestedSalary, tenureYears: 0 };
+  if (!(state.coachPool ?? []).some((c) => c.id === departing.id)) {
+    state.coachPool.unshift(departing);
+  }
+  const replacement = generateCoach(coach.role, 58);
+  userTeam.coaches = sortCoachesByRole([...userTeam.coaches.filter((c) => c.id !== coach.id), replacement]);
+  pushMediaArticle(
+    state,
+    state.day,
+    'board',
+    `[코치 결별] ${userTeam.branding.shortName}, ${coach.name} ${roleLabel}와 재계약 결렬 → 신임 ${replacement.name}`,
+    'neutral',
+  );
+  return {
+    ok: true,
+    message: `${coach.name} ${roleLabel}와 결별했습니다. 신임 ${replacement.name}(능력 ${replacement.rating}) 선임`,
+  };
+}
+
+export function respondContractDemand(
+  state: GameState,
+  demandId: string,
+  action: 'accept' | 'negotiate' | 'reject',
+): { ok: boolean; message: string } {
+  const demand = (state.contractDemands ?? []).find((d) => d.id === demandId);
+  if (!demand) return { ok: false, message: '해당 재협상 요청을 찾을 수 없습니다.' };
+  const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+  const p = state.players.find((x) => x.id === demand.playerId && x.teamId === state.userTeamId);
+  if (!userTeam || !p) {
+    state.contractDemands = (state.contractDemands ?? []).filter((d) => d.id !== demandId);
+    return { ok: false, message: '해당 선수가 이미 팀에 없습니다.' };
+  }
+
+  if (action === 'accept') {
+    if (userTeam.finances.cash < demand.signingBonus) {
+      return {
+        ok: false,
+        message: `계약금 자금이 부족합니다. (필요 ${demand.signingBonus}억, 보유 ${userTeam.finances.cash.toFixed(1)}억)`,
+      };
+    }
+    state.contractDemands = (state.contractDemands ?? []).filter((d) => d.id !== demandId);
+    userTeam.finances.cash = Math.round((userTeam.finances.cash - demand.signingBonus) * 10) / 10;
+    userTeam.finances.deadCapExpense = Math.round(((userTeam.finances.deadCapExpense ?? 0) + demand.signingBonus) * 10) / 10;
+    p.signingBonusPaid = Math.round(((p.signingBonusPaid ?? 0) + demand.signingBonus) * 10) / 10;
+    p.signedYear = state.year;
+    p.salary = demand.requestedSalary;
+    p.contractYears = demand.newContractYears;
+    p.morale = clamp(p.morale + 14, 0, 100);
+    p.personality.loyalty = clamp(p.personality.loyalty + 3, 1, 100);
+    p.tradeRequested = false;
+    pushMediaArticle(
+      state,
+      state.day,
+      'transfer',
+      `[계약 갱신] ${p.name}, 활약 인정받아 연봉 ${demand.requestedSalary}억(${demand.newContractYears}년) 갱신`,
+      'pos',
+    );
+    return {
+      ok: true,
+      message: `${p.name} 계약 갱신 완료! (연 ${demand.requestedSalary}억 · ${demand.newContractYears}년 · 계약금 -${demand.signingBonus}억)`,
+    };
+  }
+
+  if (action === 'negotiate') {
+    const midBonus = Math.round(demand.signingBonus * 0.5 * 10) / 10;
+    if (userTeam.finances.cash < midBonus) {
+      return {
+        ok: false,
+        message: `절충 계약금 자금이 부족합니다. (필요 ${midBonus}억, 보유 ${userTeam.finances.cash.toFixed(1)}억)`,
+      };
+    }
+    state.contractDemands = (state.contractDemands ?? []).filter((d) => d.id !== demandId);
+    const midSal = Math.round((p.salary + (demand.requestedSalary - p.salary) * 0.55) * 10) / 10;
+    const mgrRating = userTeam.coaches.find((c) => c.role === 'manager')?.rating ?? 60;
+    const prob = clamp(0.45 + (p.personality.loyalty - 50) * 0.006 + (mgrRating - 60) * 0.008, 0.35, 0.85);
+    if (Math.random() < prob) {
+      userTeam.finances.cash = Math.round((userTeam.finances.cash - midBonus) * 10) / 10;
+      userTeam.finances.deadCapExpense = Math.round(((userTeam.finances.deadCapExpense ?? 0) + midBonus) * 10) / 10;
+      p.signingBonusPaid = Math.round(((p.signingBonusPaid ?? 0) + midBonus) * 10) / 10;
+      p.signedYear = state.year;
+      p.salary = midSal;
+      p.contractYears = demand.newContractYears;
+      p.morale = clamp(p.morale + 8, 0, 100);
+      p.tradeRequested = false;
+      return {
+        ok: true,
+        message: `${p.name} 절충 협상 타결! (연 ${midSal}억 · ${demand.newContractYears}년 · 계약금 -${midBonus}억)`,
+      };
+    }
+    p.morale = clamp(p.morale - 10, 10, 100);
+    p.tradeRequested = true;
+    return {
+      ok: true,
+      message: `${p.name} 절충안 결렬… 기존 계약 유지 (사기 -10, 불만 발생)`,
+    };
+  }
+
+  state.contractDemands = (state.contractDemands ?? []).filter((d) => d.id !== demandId);
+  p.morale = clamp(p.morale - 18, 10, 100);
+  p.personality.loyalty = clamp(p.personality.loyalty - 6, 1, 100);
+  if (p.morale < 52) {
+    p.tradeRequested = true;
+    p.onTradeBlock = true;
+  }
+  pushMediaArticle(
+    state,
+    state.day,
+    'transfer',
+    `[협상 결렬] ${userTeam.branding.shortName}, ${p.name}의 연봉 재협상 요구 거절`,
+    'neg',
+  );
+  return {
+    ok: true,
+    message: `${p.name} 재협상 거절: 기존 계약 유지 (사기 -18${p.tradeRequested ? ' · 트레이드 요청' : ''})`,
+  };
 }
 
 export function maybeGeneratePlayerDemand(state: GameState, day: number): void {

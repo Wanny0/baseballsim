@@ -386,62 +386,96 @@ export const LiveMatchModal: React.FC<Props> = ({
           </section>
 
           {/* Animated Night-Game SVG Baseball Diamond */}
-          <section className="relative rounded-2xl overflow-hidden border border-emerald-500/30 bg-[#071a14] shadow-lg">
+          <section className="relative rounded-2xl overflow-hidden border border-emerald-500/35 bg-[#071a14] shadow-xl">
             <svg viewBox="0 0 360 198" className="w-full h-[182px] block">
               <defs>
                 <radialGradient id="live-turf" cx="50%" cy="88%" r="92%">
-                  <stop offset="0%" stopColor="#1f6f47" />
-                  <stop offset="55%" stopColor="#11452d" />
-                  <stop offset="100%" stopColor="#071a14" />
+                  <stop offset="0%" stopColor="#207a4d" />
+                  <stop offset="55%" stopColor="#11492f" />
+                  <stop offset="100%" stopColor="#061912" />
                 </radialGradient>
                 <radialGradient id="live-flood" cx="50%" cy="0%" r="80%">
-                  <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.22" />
+                  <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.28" />
                   <stop offset="100%" stopColor="#fef9c3" stopOpacity="0" />
                 </radialGradient>
                 <radialGradient id="live-dirt" cx="50%" cy="85%" r="70%">
-                  <stop offset="0%" stopColor="#925e36" />
+                  <stop offset="0%" stopColor="#9b6539" />
                   <stop offset="100%" stopColor="#6e4223" />
                 </radialGradient>
+                <linearGradient id="live-cone-l" x1="0" y1="0" x2="0.8" y2="1">
+                  <stop offset="0%" stopColor="#fef08a" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="#fef08a" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="live-cone-r" x1="1" y1="0" x2="0.2" y2="1">
+                  <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#e0f2fe" stopOpacity="0" />
+                </linearGradient>
               </defs>
 
               {/* Night Outfield */}
               <rect x="0" y="0" width="360" height="198" fill="url(#live-turf)" />
-              {/* Subtle mowed grass stripes */}
-              <g opacity="0.12">
-                <polygon points="180,174 30,20 75,8 180,174" fill="#d1fae5" />
-                <polygon points="180,174 128,0 175,0 180,174" fill="#d1fae5" />
-                <polygon points="180,174 228,0 278,10 180,174" fill="#d1fae5" />
-                <polygon points="180,174 328,28 360,65 180,174" fill="#d1fae5" />
+              {/* Curved Upper-Deck Stands Backdrop + Crowd Illumination */}
+              <path d="M 0 0 H 360 V 104 Q 180 -28 0 104 Z" fill="#0b1526" />
+              <path d="M 0 88 Q 180 -44 360 88" fill="none" stroke={home?.branding.primaryColor ?? '#10b981'} strokeOpacity="0.4" strokeWidth="8" />
+              <path d="M 8 78 Q 180 -46 352 78" fill="none" stroke="#fef08a" strokeOpacity="0.28" strokeWidth="1.2" strokeDasharray="2 5" />
+              <path d="M 12 96 Q 180 -36 348 96" fill="none" stroke="#f8fafc" strokeOpacity="0.22" strokeWidth="1" strokeDasharray="1.8 4.2" />
+
+              {/* Volumetric Floodlight Cones */}
+              <polygon points="10,0 165,155 58,155" fill="url(#live-cone-l)" className="floodlight-shimmer" />
+              <polygon points="350,0 195,155 302,155" fill="url(#live-cone-r)" className="floodlight-shimmer" />
+
+              {/* Mowed grass stripes */}
+              <g opacity="0.14">
+                <polygon points="180,174 30,26 75,14 180,174" fill="#d1fae5" />
+                <polygon points="180,174 128,12 175,12 180,174" fill="#d1fae5" />
+                <polygon points="180,174 228,12 278,16 180,174" fill="#d1fae5" />
+                <polygon points="180,174 328,30 360,65 180,174" fill="#d1fae5" />
               </g>
               <rect x="0" y="0" width="360" height="198" fill="url(#live-flood)" />
 
-              {/* Outfield Warning Track & Fence */}
+              {/* Outfield Warning Track & Team-Color Wall Fascia */}
               <path
                 d="M 18 112 Q 180 -34 342 112"
                 fill="none"
                 stroke="#854d0e"
-                strokeOpacity="0.45"
-                strokeWidth="12"
+                strokeOpacity="0.48"
+                strokeWidth="13"
               />
               <path
                 d="M 18 112 Q 180 -34 342 112"
                 fill="none"
-                stroke="#f59e0b"
-                strokeOpacity="0.65"
-                strokeWidth="2.5"
+                stroke={home?.branding.secondaryColor ?? '#f59e0b'}
+                strokeOpacity="0.72"
+                strokeWidth="3"
               />
+              {/* Center Wall Stadium Micro-Banner */}
+              <rect x="140" y="29" width="80" height="11" rx="2.5" fill="#020617" fillOpacity="0.88" stroke={home?.branding.secondaryColor ?? '#f59e0b'} strokeOpacity="0.7" strokeWidth="0.9" />
+              <text x="180" y="37" textAnchor="middle" fontSize="6.5" fontWeight="800" fill="#f8fafc" opacity="0.92">
+                {stadiumName.slice(0, 10)}
+              </text>
 
               {/* Foul Lines */}
-              <line x1="180" y1="168" x2="18" y2="112" stroke="#ffffff" strokeOpacity="0.32" strokeWidth="1.2" />
-              <line x1="180" y1="168" x2="342" y2="112" stroke="#ffffff" strokeOpacity="0.32" strokeWidth="1.2" />
+              <line x1="180" y1="168" x2="18" y2="112" stroke="#ffffff" strokeOpacity="0.38" strokeWidth="1.2" />
+              <line x1="180" y1="168" x2="342" y2="112" stroke="#ffffff" strokeOpacity="0.38" strokeWidth="1.2" />
 
               {/* Dirt Infield Arc */}
-              <path d="M 102 126 Q 180 62 258 126 L 180 178 Z" fill="url(#live-dirt)" opacity="0.92" />
+              <path d="M 102 126 Q 180 62 258 126 L 180 178 Z" fill="url(#live-dirt)" opacity="0.94" />
               {/* Inner Grass Diamond */}
               <polygon points="180,162 224,126 180,94 136,126" fill="#166534" />
 
+              {/* Subtle Defensive Fielder Dots */}
+              <g fill={liveHalf === 'top' ? (home?.branding.secondaryColor ?? '#34d399') : (away?.branding.secondaryColor ?? '#fbbf24')} opacity="0.68" stroke="#020617" strokeWidth="0.6">
+                <circle cx="88" cy="78" r="2.6" />
+                <circle cx="180" cy="54" r="2.6" />
+                <circle cx="272" cy="78" r="2.6" />
+                <circle cx="142" cy="100" r="2.4" />
+                <circle cx="218" cy="100" r="2.4" />
+                <circle cx="122" cy="127" r="2.4" />
+                <circle cx="238" cy="127" r="2.4" />
+              </g>
+
               {/* Base Paths */}
-              <polygon points="180,165 228,126 180,90 132,126" fill="none" stroke="#f8fafc" strokeOpacity="0.4" strokeWidth="1.2" />
+              <polygon points="180,165 228,126 180,90 132,126" fill="none" stroke="#f8fafc" strokeOpacity="0.46" strokeWidth="1.3" />
 
               {/* Pitcher's Mound */}
               <circle cx="180" cy="127" r="9.5" fill="#9a643b" stroke="#6b4020" strokeWidth="1" />

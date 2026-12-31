@@ -57,7 +57,7 @@ const FIELD_COORDS: Partial<Record<Position, { x: number; y: number }>> = {
 };
 
 export const DepthChartCard: React.FC<Props> = ({ state, userTeam, onSelectPosition, onInspectPlayer }) => {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [view, setView] = useState<'field' | 'grid'>('field');
   const [selectedPos, setSelectedPos] = useState<Position | null>(null);
 

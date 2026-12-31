@@ -343,6 +343,10 @@ export interface Coach {
   style?: CoachStyle;
   styleLabel?: string;
   styleEffect?: string;
+  age?: number;
+  tenureYears?: number;
+  championships?: number;
+  contractYears?: number;
 }
 
 export type SponsorGoalType =
@@ -719,6 +723,39 @@ export interface PlayerDemand {
   message: string;
 }
 
+export interface CoachRenewalDemand {
+  id: string;
+  year: number;
+  coachId: string;
+  coachName: string;
+  coachRole: CoachRole;
+  coachRating: number;
+  currentSalary: number;
+  requestedSalary: number;
+  signingBonus: number;
+  addYears: number;
+  reason: 'champion' | 'tenure' | 'contractEnd';
+  message: string;
+}
+
+export interface ContractRenegotiationDemand {
+  id: string;
+  year: number;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  age: number;
+  overall: number;
+  ovrGrowth: number;
+  currentSalary: number;
+  remainingYears: number;
+  requestedSalary: number;
+  signingBonus: number;
+  newContractYears: number;
+  reason: 'breakout' | 'eliteStats' | 'award';
+  reasonSummary: string;
+}
+
 export interface RetiredCoachOffer {
   id: string;
   playerId: string;
@@ -776,6 +813,8 @@ export interface GameState {
   incomingOffers?: TradeOffer[];
   managerRequest?: ManagerRequest | null;
   coachPoachOffers?: CoachPoachOffer[];
+  coachDemands?: CoachRenewalDemand[];
+  contractDemands?: ContractRenegotiationDemand[];
   retiredCoachOffers?: RetiredCoachOffer[];
   playerDemands?: PlayerDemand[];
   starSigningsThisYear?: number;

@@ -234,8 +234,8 @@ export function calcOverall(
 export function calcSuggestedSalary(overall: number, age: number, isForeign: boolean): number {
   const base = Math.max(0.3, Math.pow(Math.max(1, overall - 35) / 15, 2.2) * 1.4);
   const ageFactor = age <= 23 ? 0.55 : age <= 26 ? 0.85 : 1.0;
-  const foreignFactor = isForeign ? 1.8 : 1.0;
-  return Math.round(clamp(base * ageFactor * foreignFactor, 0.3, isForeign ? 22 : 25) * 10) / 10;
+  const foreignFactor = isForeign ? 1.35 : 1.0;
+  return Math.round(clamp(base * ageFactor * foreignFactor, 0.3, isForeign ? 16.0 : 25) * 10) / 10;
 }
 
 export function randomKoreanName(): string {
@@ -481,6 +481,10 @@ export function generateCoach(role: CoachRole, meanRating = 60, formerPlayer?: P
     style: pickedStyle.style,
     styleLabel: pickedStyle.label,
     styleEffect: pickedStyle.effect,
+    age: formerPlayer ? clamp(formerPlayer.age + 1, 36, 52) : randInt(41, 61),
+    tenureYears: 0,
+    championships: 0,
+    contractYears: randInt(2, 3),
   };
 }
 
@@ -669,10 +673,10 @@ export function generateForeignPool(): Player[] {
     const tier = regTiers[i];
     const cfg =
       tier === 'budget'
-        ? { age: randInt(23, 28), meanOvr: 59, stdOvr: 3.5, salary: Math.round(clamp(rand(2.5, 5.5), 2.5, 5.8) * 10) / 10 }
+        ? { age: randInt(23, 28), meanOvr: 59, stdOvr: 3.5, salary: Math.round(clamp(rand(2.0, 4.5), 2.0, 4.8) * 10) / 10 }
         : tier === 'elite'
-        ? { age: randInt(27, 33), meanOvr: 75, stdOvr: 3.5, salary: Math.round(clamp(rand(15.0, 23.0), 14.0, 24.0) * 10) / 10 }
-        : { age: randInt(26, 31), meanOvr: 67, stdOvr: 3.5, salary: Math.round(clamp(rand(7.0, 12.5), 6.5, 13.0) * 10) / 10 };
+        ? { age: randInt(27, 33), meanOvr: 75, stdOvr: 3.5, salary: Math.round(clamp(rand(10.5, 15.0), 10.0, 15.5) * 10) / 10 }
+        : { age: randInt(26, 31), meanOvr: 67, stdOvr: 3.5, salary: Math.round(clamp(rand(5.5, 9.5), 5.2, 10.0) * 10) / 10 };
     const p = generatePlayer({
       teamId: null,
       position: pos,
@@ -705,10 +709,10 @@ export function generateForeignPool(): Player[] {
     const tier = asiaTiers[i];
     const cfg =
       tier === 'budget'
-        ? { age: randInt(22, 26), meanOvr: 56, stdOvr: 3.0, salary: Math.round(clamp(rand(1.5, 3.2), 1.5, 3.5) * 10) / 10 }
+        ? { age: randInt(22, 26), meanOvr: 56, stdOvr: 3.0, salary: Math.round(clamp(rand(1.2, 2.5), 1.2, 2.8) * 10) / 10 }
         : tier === 'elite'
-        ? { age: randInt(26, 31), meanOvr: 69, stdOvr: 3.0, salary: Math.round(clamp(rand(7.0, 10.5), 6.8, 11.0) * 10) / 10 }
-        : { age: randInt(24, 29), meanOvr: 62, stdOvr: 3.0, salary: Math.round(clamp(rand(3.8, 6.2), 3.5, 6.5) * 10) / 10 };
+        ? { age: randInt(26, 31), meanOvr: 69, stdOvr: 3.0, salary: Math.round(clamp(rand(5.5, 8.0), 5.2, 8.5) * 10) / 10 }
+        : { age: randInt(24, 29), meanOvr: 62, stdOvr: 3.0, salary: Math.round(clamp(rand(3.0, 5.0), 2.8, 5.4) * 10) / 10 };
     const p = generatePlayer({
       teamId: null,
       position: pos,

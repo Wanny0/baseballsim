@@ -5,6 +5,7 @@ import { SaveSlotId, SaveSlotSummary } from '../storage/db';
 import { formatCash } from '../sim/engine';
 import { useBackHandler } from '../utils/backNav';
 import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
+import { ColorPalettePicker } from './ColorPalettePicker';
 import { MapPin, Trophy, CloudRain, Users, Sparkles, ArrowLeft, FolderOpen } from 'lucide-react';
 
 interface Props {
@@ -52,7 +53,8 @@ export const KoreaMapFounding: React.FC<Props> = ({
   const [provFilter, setProvFilter] = useState<'전체' | Province>('전체');
   const [mascotIdx, setMascotIdx] = useState(0);
   const [customName, setCustomName] = useState('드래곤즈');
-  const [colorIdx, setColorIdx] = useState(0);
+  const [primaryColor, setPrimaryColor] = useState(COLOR_PRESETS[0].primary);
+  const [secondaryColor, setSecondaryColor] = useState(COLOR_PRESETS[0].secondary);
   const [jerseyStyle, setJerseyStyle] = useState<'classic' | 'pinstripe' | 'vneck' | 'raglan'>('classic');
   const [startTier, setStartTier] = useState<1 | 2>(1);
 
@@ -61,7 +63,7 @@ export const KoreaMapFounding: React.FC<Props> = ({
   );
 
   const region = REGIONS.find((r) => r.id === regionId) ?? REGIONS[0];
-  const color = COLOR_PRESETS[colorIdx];
+  const color = { primary: primaryColor, secondary: secondaryColor };
   const mascot = MASCOT_OPTIONS[mascotIdx];
   const filteredRegions = provFilter === '전체' ? REGIONS : REGIONS.filter((r) => r.province === provFilter);
   const sponsorPreview = startTier === 1 ? '시민' : '새벽바이오';
@@ -282,15 +284,26 @@ export const KoreaMapFounding: React.FC<Props> = ({
 
         {/* Team Branding, HD Logo, Uniform & Start Tier */}
         <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${color.primary}33, #0f172a)` }}>
-            <div className="flex items-center gap-3 min-w-0">
-              <TeamLogo branding={{ primaryColor: color.primary, secondaryColor: color.secondary, emblem: mascot.emblem, shortName: region.shortName }} size={68} />
-              <div className="min-w-0">
-                <div className="text-[10px] text-slate-400">창단 예정 구단명 (지역 · 스폰서 · 이름)</div>
-                <div className="text-base font-bold truncate">{previewFullName}</div>
+          <div className="flex flex-col gap-2.5 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${color.primary}40, #0f172a)` }}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <TeamLogo branding={{ primaryColor: color.primary, secondaryColor: color.secondary, emblem: mascot.emblem, shortName: region.shortName }} size={68} />
+                <div className="min-w-0">
+                  <div className="text-[10px] text-slate-400">창단 예정 구단명 (지역 · 스폰서 · 이름)</div>
+                  <div className="text-base font-bold truncate">{previewFullName}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <div className="text-center">
+                  <TeamUniform branding={{ primaryColor: color.primary, secondaryColor: color.secondary, emblem: mascot.emblem, shortName: region.shortName, jerseyStyle }} size={52} variant="home" />
+                  <div className="text-[9px] text-slate-400 -mt-1">홈</div>
+                </div>
+                <div className="text-center">
+                  <TeamUniform branding={{ primaryColor: color.primary, secondaryColor: color.secondary, emblem: mascot.emblem, shortName: region.shortName, jerseyStyle }} size={52} variant="away" />
+                  <div className="text-[9px] text-slate-400 -mt-1">원정</div>
+                </div>
               </div>
             </div>
-            <TeamUniform branding={{ primaryColor: color.primary, secondaryColor: color.secondary, shortName: region.shortName, jerseyStyle }} size={62} />
           </div>
 
           <div className="space-y-1.5">
@@ -322,20 +335,16 @@ export const KoreaMapFounding: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">팀 컬러 & 유니폼 스타일</label>
-            <div className="grid grid-cols-4 gap-2">
-              {COLOR_PRESETS.map((c, i) => (
-                <button
-                  key={c.name}
-                  type="button"
-                  onClick={() => setColorIdx(i)}
-                  className={`h-8 rounded-lg border-2 transition ${colorIdx === i ? 'border-white scale-[1.03]' : 'border-transparent opacity-80'}`}
-                  style={{ background: `linear-gradient(135deg, ${c.primary}, ${c.secondary})` }}
-                  title={c.name}
-                />
-              ))}
-            </div>
+          <div className="space-y-2">
+            <label className="text-xs text-slate-400">팀 컬러 (프리셋 & 직접 팔레트) & 유니폼 스타일</label>
+            <ColorPalettePicker
+              primaryColor={primaryColor}
+              secondaryColor={secondaryColor}
+              onChange={(patch) => {
+                if (patch.primaryColor) setPrimaryColor(patch.primaryColor);
+                if (patch.secondaryColor) setSecondaryColor(patch.secondaryColor);
+              }}
+            />
             <div className="grid grid-cols-4 gap-1.5 pt-1">
               {JERSEY_STYLES.map((j) => (
                 <button

@@ -65,36 +65,68 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         </span>
       </div>
 
-      {/* Growing SVG Stadium */}
-      <svg viewBox="0 0 320 140" className="w-full h-auto rounded-xl border border-slate-800/80 overflow-hidden">
+      {/* Growing High-Detail SVG Stadium */}
+      <svg viewBox="0 0 320 154" className="w-full h-auto rounded-xl border border-slate-700/80 overflow-hidden shadow-inner">
         <defs>
           <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={superDome ? '#171128' : dome ? '#0f172a' : '#0b1530'} />
-            <stop offset="100%" stopColor={superDome ? '#1e293b' : dome ? '#1e293b' : '#172554'} />
+            <stop offset="0%" stopColor={superDome ? '#130d24' : dome ? '#091124' : '#060f26'} />
+            <stop offset="60%" stopColor={superDome ? '#241a3e' : dome ? '#142038' : '#10244a'} />
+            <stop offset="100%" stopColor="#1e293b" />
           </linearGradient>
           <linearGradient id="domeGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={superDome ? '#fbbf24' : '#38bdf8'} stopOpacity={superDome ? '0.28' : '0.26'} />
-            <stop offset="65%" stopColor={superDome ? '#38bdf8' : '#94a3b8'} stopOpacity="0.14" />
-            <stop offset="100%" stopColor="#0f172a" stopOpacity="0.05" />
+            <stop offset="0%" stopColor={superDome ? '#fbbf24' : '#38bdf8'} stopOpacity={superDome ? '0.32' : '0.28'} />
+            <stop offset="60%" stopColor={superDome ? '#38bdf8' : '#94a3b8'} stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#0f172a" stopOpacity="0.06" />
           </linearGradient>
           <linearGradient id="grassGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#065f46" />
-            <stop offset="100%" stopColor="#047857" />
+            <stop offset="0%" stopColor="#047857" />
+            <stop offset="100%" stopColor="#064e3b" />
+          </linearGradient>
+          <linearGradient id="beamLeft" x1="0" y1="0" x2="0.6" y2="1">
+            <stop offset="0%" stopColor="#fef9c3" stopOpacity="0.34" />
+            <stop offset="100%" stopColor="#fef9c3" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="beamRight" x1="1" y1="0" x2="0.4" y2="1">
+            <stop offset="0%" stopColor="#e0f2fe" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="#e0f2fe" stopOpacity="0" />
           </linearGradient>
         </defs>
 
         {/* Sky */}
-        <rect x="0" y="0" width="320" height="140" fill="url(#skyGrad)" />
+        <rect x="0" y="0" width="320" height="154" fill="url(#skyGrad)" />
+
+        {/* Distant City Skyline Silhouette */}
+        {!dome && !superDome && (
+          <g fill="#0f172a" opacity="0.62">
+            <rect x="0" y="64" width="18" height="44" />
+            <rect x="20" y="54" width="14" height="54" />
+            <rect x="37" y="68" width="22" height="40" />
+            <rect x="62" y="58" width="12" height="50" />
+            <rect x="242" y="60" width="16" height="48" />
+            <rect x="261" y="48" width="18" height="60" />
+            <rect x="282" y="62" width="16" height="46" />
+            <rect x="301" y="52" width="20" height="56" />
+          </g>
+        )}
 
         {/* Stars (outdoor) */}
         {!dome && !superDome && (
-          <g fill="#e2e8f0" opacity="0.55">
-            <circle cx="38" cy="18" r="1" />
-            <circle cx="82" cy="12" r="1.2" />
-            <circle cx="128" cy="22" r="0.8" />
+          <g fill="#f8fafc" opacity="0.68">
+            <circle cx="34" cy="18" r="0.9" />
+            <circle cx="78" cy="11" r="1.2" />
+            <circle cx="118" cy="24" r="0.8" />
+            <circle cx="156" cy="9" r="1" />
             <circle cx="204" cy="15" r="1.1" />
-            <circle cx="246" cy="26" r="0.9" />
+            <circle cx="246" cy="22" r="0.9" />
             <circle cx="288" cy="14" r="1.2" />
+          </g>
+        )}
+
+        {/* Landmark Complex Spire */}
+        {landmarkStage > 0 && (
+          <g opacity="0.85">
+            <rect x="18" y={76 - landmarkStage * 7} width={8 + landmarkStage * 3} height={28 + landmarkStage * 7} rx="1" fill="#334155" stroke={secondary} strokeOpacity="0.45" strokeWidth="0.7" />
+            <circle cx={22 + landmarkStage * 1.5} cy={74 - landmarkStage * 7} r="2" fill="#fbbf24" />
           </g>
         )}
 
@@ -102,109 +134,159 @@ export const StadiumVisualCard: React.FC<Props> = ({ team }) => {
         {(dome || superDome) && (
           <g>
             <path
-              d="M 16 102 Q 160 -20 304 102 Z"
+              d="M 14 108 Q 160 -20 306 108 Z"
               fill="url(#domeGrad)"
               stroke={superDome ? '#fbbf24' : '#7dd3fc'}
-              strokeOpacity={superDome ? '0.78' : '0.5'}
+              strokeOpacity={superDome ? '0.85' : '0.58'}
               strokeWidth={superDome ? '2.4' : '2'}
             />
             {superDome && (
               <path
-                d="M 6 102 Q 160 -34 314 102"
+                d="M 4 108 Q 160 -34 316 108"
                 fill="none"
                 stroke="#fde68a"
-                strokeOpacity="0.45"
+                strokeOpacity="0.52"
                 strokeWidth="1.4"
                 strokeDasharray="6 4"
               />
             )}
-            {[75, 118, 160, 202, 245].map((rx) => (
+            {[72, 116, 160, 204, 248].map((rx) => (
               <path
                 key={rx}
-                d={`M ${rx} 98 Q 160 ${Math.max(12, 58 - Math.abs(rx - 160) * 0.45)} ${320 - rx} 98`}
+                d={`M ${rx} 102 Q 160 ${Math.max(12, 62 - Math.abs(rx - 160) * 0.45)} ${320 - rx} 102`}
                 fill="none"
                 stroke={superDome ? '#fde68a' : '#bae6fd'}
-                strokeOpacity={superDome ? '0.32' : '0.22'}
+                strokeOpacity={superDome ? '0.35' : '0.24'}
                 strokeWidth="1"
               />
             ))}
           </g>
         )}
 
-        {/* Floodlight Towers (outdoor & scales with amenities) */}
+        {/* Floodlight Towers + Volumetric Beams */}
         {!dome && !superDome && (
           <g>
-            <line x1={sideMargin + 8} y1="92" x2={sideMargin + 8} y2={standTopY - 18} stroke="#64748b" strokeWidth="2.5" />
-            <rect x={sideMargin + 1} y={standTopY - 23} width="14" height="7" rx="1.5" fill="#fef08a" opacity={0.45 + amenitiesLevel * 0.11} />
-            <circle cx={sideMargin + 8} cy={standTopY - 20} r={8 + amenitiesLevel * 2} fill="#fef08a" opacity="0.12" />
+            <polygon points={`${sideMargin + 8},${Math.max(16, standTopY - 18)} ${sideMargin + 132},142 ${sideMargin + 22},142`} fill="url(#beamLeft)" className="floodlight-shimmer" />
+            <polygon points={`${320 - sideMargin - 8},${Math.max(16, standTopY - 18)} ${320 - sideMargin - 132},142 ${320 - sideMargin - 22},142`} fill="url(#beamRight)" className="floodlight-shimmer" />
+            <line x1={sideMargin + 8} y1="98" x2={sideMargin + 8} y2={Math.max(14, standTopY - 18)} stroke="#94a3b8" strokeWidth="2.4" />
+            <rect x={sideMargin} y={Math.max(10, standTopY - 23)} width="16" height="7" rx="1.5" fill="#fef08a" opacity={0.55 + amenitiesLevel * 0.09} />
+            <circle cx={sideMargin + 8} cy={Math.max(13, standTopY - 20)} r={10 + amenitiesLevel * 2} fill="#fef08a" opacity="0.16" />
 
-            <line x1={320 - sideMargin - 8} y1="92" x2={320 - sideMargin - 8} y2={standTopY - 18} stroke="#64748b" strokeWidth="2.5" />
-            <rect x={320 - sideMargin - 15} y={standTopY - 23} width="14" height="7" rx="1.5" fill="#fef08a" opacity={0.45 + amenitiesLevel * 0.11} />
-            <circle cx={320 - sideMargin - 8} cy={standTopY - 20} r={8 + amenitiesLevel * 2} fill="#fef08a" opacity="0.12" />
+            <line x1={320 - sideMargin - 8} y1="98" x2={320 - sideMargin - 8} y2={Math.max(14, standTopY - 18)} stroke="#94a3b8" strokeWidth="2.4" />
+            <rect x={320 - sideMargin - 16} y={Math.max(10, standTopY - 23)} width="16" height="7" rx="1.5" fill="#fef08a" opacity={0.55 + amenitiesLevel * 0.09} />
+            <circle cx={320 - sideMargin - 8} cy={Math.max(13, standTopY - 20)} r={10 + amenitiesLevel * 2} fill="#fef08a" opacity="0.16" />
           </g>
         )}
 
-        {/* Center-field Scoreboard (scales with amenitiesLevel) */}
+        {/* Center-field High-Detail Scoreboard */}
         <g>
           <rect
             x={scoreboardX}
-            y={Math.max(8, scoreboardY)}
+            y={Math.max(8, scoreboardY + 4)}
             width={scoreboardW}
             height={scoreboardH}
-            rx="2.5"
-            fill="#0f172a"
-            stroke={secondary}
-            strokeWidth="1.2"
+            rx="3"
+            fill="#020617"
+            stroke={superDome ? '#fbbf24' : secondary}
+            strokeWidth="1.4"
           />
           <rect
             x={scoreboardX + 3}
-            y={Math.max(8, scoreboardY) + 3}
+            y={Math.max(8, scoreboardY + 4) + 2.5}
             width={scoreboardW - 6}
-            height={Math.max(4, scoreboardH - 6)}
-            rx="1"
+            height={Math.max(5, scoreboardH - 5)}
+            rx="1.5"
             fill={superDome ? '#f59e0b' : amenitiesLevel >= 4 ? '#0ea5e9' : '#10b981'}
-            fillOpacity={0.3 + amenitiesLevel * 0.08}
+            fillOpacity={0.22 + amenitiesLevel * 0.06}
           />
+          <text
+            x="160"
+            y={Math.max(8, scoreboardY + 4) + scoreboardH / 2 + 2.5}
+            textAnchor="middle"
+            fontSize="7"
+            fontWeight="900"
+            fill="#f8fafc"
+            opacity="0.92"
+          >
+            {team.branding.shortName.slice(0, 3)}
+          </text>
         </g>
 
-        {/* Grandstand Tiers (grows with stadiumLevel 1..10) */}
+        {/* Grandstand Tiers + Illuminated Crowd Rows */}
         <path
-          d={`M ${sideMargin} 98 L ${sideMargin + 12} ${standTopY} L ${320 - sideMargin - 12} ${standTopY} L ${320 - sideMargin} 98 Z`}
+          d={`M ${sideMargin} 106 L ${sideMargin + 12} ${standTopY + 8} L ${320 - sideMargin - 12} ${standTopY + 8} L ${320 - sideMargin} 106 Z`}
           fill={primary}
-          fillOpacity="0.88"
+          fillOpacity="0.92"
           stroke={secondary}
-          strokeOpacity="0.6"
-          strokeWidth="1.2"
+          strokeOpacity="0.72"
+          strokeWidth="1.3"
         />
         {Array.from({ length: visualLv }).map((_, i) => {
-          const y = 94 - (i + 1) * (standHeight / (visualLv + 0.5));
+          const y = 102 - (i + 1) * (standHeight / (visualLv + 0.5));
           return (
-            <line
-              key={i}
-              x1={sideMargin + 10}
-              y1={y}
-              x2={320 - sideMargin - 10}
-              y2={y}
-              stroke="#0f172a"
-              strokeOpacity="0.45"
-              strokeWidth={visualLv >= 8 ? '1.4' : '2'}
-            />
+            <g key={i}>
+              <line
+                x1={sideMargin + 10}
+                y1={y}
+                x2={320 - sideMargin - 10}
+                y2={y}
+                stroke="#0f172a"
+                strokeOpacity="0.48"
+                strokeWidth={visualLv >= 8 ? '1.3' : '1.9'}
+              />
+              {occPct >= 30 + i * 7 && (
+                <line
+                  x1={sideMargin + 14}
+                  y1={y - 1}
+                  x2={320 - sideMargin - 14}
+                  y2={y - 1}
+                  stroke={i % 2 === 0 ? '#fef08a' : '#f8fafc'}
+                  strokeOpacity="0.34"
+                  strokeWidth="1"
+                  strokeDasharray="1.8 4.2"
+                />
+              )}
+            </g>
           );
         })}
 
-        {/* Outfield Wall */}
-        <rect x="0" y="96" width="320" height="6" fill="#0f172a" />
-        <rect x="18" y="96.5" width="284" height="3" fill={superDome ? '#fbbf24' : secondary} fillOpacity="0.75" />
+        {/* Team-Color LED Fascia Ribbon */}
+        <rect x={sideMargin + 8} y="96" width={304 - sideMargin * 2} height="3.2" rx="1" fill={superDome ? '#fbbf24' : secondary} opacity="0.88" />
 
-        {/* Foreground Field & Infield Diamond */}
-        <rect x="0" y="102" width="320" height="38" fill="url(#grassGrad)" />
-        <polygon points="160,108 198,123 160,137 122,123" fill="#92400e" fillOpacity="0.75" />
-        <polygon points="160,112 184,123 160,133 136,123" fill="#059669" />
-        <circle cx="160" cy="123" r="3" fill="#d97706" />
-        <rect x="158" y="106" width="4" height="4" transform="rotate(45 160 108)" fill="#f8fafc" />
-        <rect x="195" y="121" width="4" height="4" transform="rotate(45 197 123)" fill="#f8fafc" />
-        <rect x="121" y="121" width="4" height="4" transform="rotate(45 123 123)" fill="#f8fafc" />
-        <polygon points="157,135 163,135 163,138 160,140 157,138" fill="#f8fafc" />
+        {/* Legend Statues Silhouettes */}
+        {statuesCount > 0 && (
+          <g fill="#fbbf24" opacity="0.9">
+            {Array.from({ length: Math.min(5, statuesCount) }).map((_, idx) => (
+              <g key={idx} transform={`translate(${24 + idx * 9}, 95)`}>
+                <rect x="-1.2" y="2" width="2.4" height="5" rx="0.6" />
+                <circle cx="0" cy="0.8" r="1.4" />
+              </g>
+            ))}
+          </g>
+        )}
+
+        {/* Outfield Wall & Warning Track */}
+        <rect x="0" y="102" width="320" height="7" fill="#0f172a" />
+        <rect x="14" y="103" width="292" height="3.2" rx="1" fill={superDome ? '#fbbf24' : secondary} fillOpacity="0.82" />
+
+        {/* Foreground Field, Mowed Stripes & Infield Diamond */}
+        <rect x="0" y="109" width="320" height="45" fill="url(#grassGrad)" />
+        <g opacity="0.12" fill="#d1fae5">
+          <polygon points="160,150 28,109 68,109" />
+          <polygon points="160,150 112,109 144,109" />
+          <polygon points="160,150 180,109 214,109" />
+          <polygon points="160,150 252,109 292,109" />
+        </g>
+        <path d="M 0 109 Q 160 115 320 109" fill="none" stroke="#92400e" strokeOpacity="0.45" strokeWidth="4" />
+        <line x1="160" y1="150" x2="18" y2="109" stroke="#f8fafc" strokeOpacity="0.34" strokeWidth="1" />
+        <line x1="160" y1="150" x2="302" y2="109" stroke="#f8fafc" strokeOpacity="0.34" strokeWidth="1" />
+        <polygon points="160,115 202,131 160,147 118,131" fill="#92400e" fillOpacity="0.82" />
+        <polygon points="160,119 187,131 160,143 133,131" fill="#059669" />
+        <circle cx="160" cy="131" r="3.4" fill="#d97706" />
+        <rect x="158" y="113" width="4" height="4" transform="rotate(45 160 115)" fill="#f8fafc" />
+        <rect x="199" y="129" width="4" height="4" transform="rotate(45 201 131)" fill="#f8fafc" />
+        <rect x="117" y="129" width="4" height="4" transform="rotate(45 119 131)" fill="#f8fafc" />
+        <polygon points="157,145 163,145 163,148 160,150 157,148" fill="#f8fafc" />
       </svg>
 
       {/* Occupancy Bar */}

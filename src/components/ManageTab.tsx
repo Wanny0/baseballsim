@@ -39,10 +39,11 @@ import {
   getYouthAcademyLevel,
   upgradeFacilityCost,
 } from '../sim/engine';
-import { COLOR_PRESETS, MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
-import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save, ArrowRightLeft, Crown } from 'lucide-react';
+import { MASCOT_OPTIONS, REGIONS, formatTeamFullName } from '../data/world';
+import { Building2, Briefcase, Wallet, Palette, Download, Upload, RotateCcw, Award, Store, Lock, Save, ArrowRightLeft, Crown, ChevronDown, ChevronUp } from 'lucide-react';
 import { TeamLogo, TeamUniform } from './TeamVisuals';
 import { StadiumVisualCard } from './StadiumVisualCard';
+import { ColorPalettePicker } from './ColorPalettePicker';
 
 interface Props {
   state: GameState;
@@ -157,6 +158,10 @@ export const ManageTab: React.FC<Props> = ({
   const [corpRegionId, setCorpRegionId] = useState<string>(userTeam.regionId);
   const [relocateRegionId, setRelocateRegionId] = useState<string>(userTeam.regionId);
   const [editingCorp, setEditingCorp] = useState<boolean>(false);
+  const [bizSub, setBizSub] = useState<'train' | 'revenue'>('train');
+  const [facSub, setFacSub] = useState<'base' | 'special'>('base');
+  const [showRepDetail, setShowRepDetail] = useState<boolean>(false);
+  const [showCorpForm, setShowCorpForm] = useState<boolean>(false);
   useEffect(() => {
     setCorpRegionId(userTeam.regionId);
     setRelocateRegionId(userTeam.regionId);
@@ -190,7 +195,7 @@ export const ManageTab: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+      <div className="sticky-subbar grid grid-cols-5 gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
         {[
           { id: 'sponsor', label: '스폰서', icon: Briefcase },
           { id: 'business', label: '육성·사업', icon: Store },
@@ -422,13 +427,23 @@ export const ManageTab: React.FC<Props> = ({
             const selReg = REGIONS.find((r) => r.id === corpRegionId) ?? curRegion;
             const willRelocate = selReg.id !== userTeam.regionId;
             return (
-            <section className="bg-gradient-to-br from-amber-500/15 via-slate-900 to-indigo-500/15 border border-amber-400/45 rounded-2xl p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold text-amber-300">자체 기업 창단 (스폰서 대체 · 직영 운영)</h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/35">
-                  창단 {CORP_LEVEL_COSTS[0]}억
+            <section className="bg-gradient-to-br from-amber-500/15 via-slate-900 to-indigo-500/15 border border-amber-400/45 rounded-2xl p-3 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setShowCorpForm((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 text-left"
+              >
+                <div className="min-w-0">
+                  <h3 className="text-xs font-bold text-amber-300">자체 기업 창단 (직영 운영)</h3>
+                  <div className="text-[10px] text-slate-400">창단 {CORP_LEVEL_COSTS[0]}억 · 영구 지원금 & 광고/비용 혜택</div>
+                </div>
+                <span className="flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/35 shrink-0">
+                  <span>{showCorpForm ? '접기' : '펼쳐보기'}</span>
+                  {showCorpForm ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                 </span>
-              </div>
+              </button>
+              {showCorpForm && (
+              <>
               <p className="text-[10px] text-slate-300">
                 막대한 자금으로 구단 전용 모기업을 직접 창단합니다. 만료 없는 영구 지원금({CORP_ANNUAL_SUPPORT[1]}→{CORP_ANNUAL_SUPPORT[2]}→{CORP_ANNUAL_SUPPORT[3]}억/년)과 광고 수입 증대 또는 비용·사치세 절감 혜택을 받습니다.
               </p>
@@ -519,6 +534,8 @@ export const ManageTab: React.FC<Props> = ({
                   ? '기업 명칭을 입력하세요'
                   : `기업 창단 & 직영 전환 (${CORP_LEVEL_COSTS[0]}억)`}
               </button>
+              </>
+              )}
             </section>
             );
           })() : !userTeam.namingSponsor.isOwnCorp ? (
@@ -562,42 +579,54 @@ export const ManageTab: React.FC<Props> = ({
               { label: '시장', value: rep.factors.market, max: 10, color: 'bg-rose-400' },
             ];
             return (
-              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+              <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRepDetail((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-left"
+                >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={`w-10 h-10 rounded-xl font-black text-lg flex items-center justify-center shrink-0 ${gradeClass}`}>
+                    <span className={`w-9 h-9 rounded-xl font-black text-base flex items-center justify-center shrink-0 ${gradeClass}`}>
                       {rep.grade}
                     </span>
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-slate-100 flex items-center gap-1.5 flex-wrap">
                         <span>구단 브랜드 평판</span>
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 font-bold">
-                          {rep.score} / 100 · T{rep.tier}
+                          {rep.score}/100 · T{rep.tier}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-400">{rep.label}</div>
+                      <div className="text-[10px] text-slate-400">{rep.label} · 맞춤 제안 2~3개</div>
                     </div>
                   </div>
-                </div>
-                <div className="grid grid-cols-5 gap-1.5 pt-0.5">
-                  {factorBars.map((f) => (
-                    <div key={f.label} className="space-y-1">
-                      <div className="flex items-center justify-between text-[9px] text-slate-400">
-                        <span>{f.label}</span>
-                        <span className="text-slate-200 font-semibold">{f.value}/{f.max}</span>
-                      </div>
-                      <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${f.color}`}
-                          style={{ width: `${Math.min(100, (f.value / f.max) * 100)}%` }}
-                        />
-                      </div>
+                  <span className="text-[10px] text-slate-400 flex items-center gap-0.5 shrink-0">
+                    {showRepDetail ? '접기' : '세부'}
+                    {showRepDetail ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </span>
+                </button>
+                {showRepDetail && (
+                  <>
+                    <div className="grid grid-cols-5 gap-1.5 pt-0.5">
+                      {factorBars.map((f) => (
+                        <div key={f.label} className="space-y-1">
+                          <div className="flex items-center justify-between text-[9px] text-slate-400">
+                            <span>{f.label}</span>
+                            <span className="text-slate-200 font-semibold">{f.value}/{f.max}</span>
+                          </div>
+                          <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${f.color}`}
+                              style={{ width: `${Math.min(100, (f.value / f.max) * 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <p className="text-[10px] text-slate-400">
-                  현재 구단 평판·유명도·시장 규모에 맞춰 엄선된 <b>2~3개</b>의 스폰서 및 계약 제안만 매년 도착합니다.
-                </p>
+                    <p className="text-[10px] text-slate-400">
+                      현재 구단 평판·유명도·시장 규모에 맞춰 엄선된 <b>2~3개</b>의 스폰서 및 계약 제안만 매년 도착합니다.
+                    </p>
+                  </>
+                )}
               </section>
             );
           })()}
@@ -808,7 +837,29 @@ export const ManageTab: React.FC<Props> = ({
       )}
 
       {section === 'business' && (
-        <div className="space-y-4">
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setBizSub('train')}
+              className={`py-2 rounded-lg text-xs font-bold transition ${
+                bizSub === 'train' ? 'bg-sky-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              선수 육성 · 캠프 · 재활
+            </button>
+            <button
+              type="button"
+              onClick={() => setBizSub('revenue')}
+              className={`py-2 rounded-lg text-xs font-bold transition ${
+                bizSub === 'revenue' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              수익사업 · 미디어 · 이벤트
+            </button>
+          </div>
+          {bizSub === 'train' && (
+          <div className="space-y-4">
           {/* Spring Camp */}
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
@@ -1216,7 +1267,11 @@ export const ManageTab: React.FC<Props> = ({
               </div>
             )}
           </section>
+          </div>
+          )}
 
+          {bizSub === 'revenue' && (
+          <div className="space-y-4">
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-emerald-400">구단 수익 사업 확장 (초기 투자)</h3>
@@ -1310,6 +1365,8 @@ export const ManageTab: React.FC<Props> = ({
               ))}
             </div>
           </section>
+          </div>
+          )}
         </div>
       )}
 
@@ -1320,6 +1377,28 @@ export const ManageTab: React.FC<Props> = ({
             <span className="text-xs font-bold text-emerald-400">보유 {formatCash(userTeam.finances.cash, 1)}</span>
           </div>
           <StadiumVisualCard team={userTeam} />
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setFacSub('base')}
+              className={`py-2 rounded-lg text-xs font-bold transition ${
+                facSub === 'base' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              기본 구장 · 돔 · 이동
+            </button>
+            <button
+              type="button"
+              onClick={() => setFacSub('special')}
+              className={`py-2 rounded-lg text-xs font-bold transition ${
+                facSub === 'special' ? 'bg-amber-400 text-slate-950' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              명문 · 특수 시설
+            </button>
+          </div>
+          {facSub === 'base' && (
+          <div className="space-y-2.5">
           {[
             {
               kind: 'stadium' as const,
@@ -1425,7 +1504,11 @@ export const ManageTab: React.FC<Props> = ({
               </div>
             );
           })()}
+          </div>
+          )}
 
+          {facSub === 'special' && (
+          <div className="space-y-2.5">
           {/* MLB-grade Super Complex Dome */}
           {(() => {
             const prereqMet = userTeam.facilities.stadiumLevel >= 5 && userTeam.facilities.dome;
@@ -1697,20 +1780,31 @@ export const ManageTab: React.FC<Props> = ({
               </div>
             );
           })()}
+          </div>
+          )}
         </section>
       )}
 
       {section === 'brand' && (
         <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-4">
-          <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}33, #0f172a)` }}>
+          <div className="flex items-center justify-between gap-2 p-3 rounded-xl border border-slate-800" style={{ background: `linear-gradient(135deg, ${userTeam.branding.primaryColor}40, #0f172a)` }}>
             <div className="flex items-center gap-3 min-w-0">
-              <TeamLogo branding={userTeam.branding} size={72} />
+              <TeamLogo branding={userTeam.branding} size={70} />
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-400">현재 구단명</div>
                 <div className="text-base font-bold truncate">{userTeam.branding.fullName}</div>
               </div>
             </div>
-            <TeamUniform branding={userTeam.branding} size={64} />
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="text-center">
+                <TeamUniform branding={userTeam.branding} size={52} variant="home" />
+                <div className="text-[9px] text-slate-400 -mt-1">홈</div>
+              </div>
+              <div className="text-center">
+                <TeamUniform branding={userTeam.branding} size={52} variant="away" />
+                <div className="text-[9px] text-slate-400 -mt-1">원정</div>
+              </div>
+            </div>
           </div>
           <div className="space-y-1.5">
             <label className="text-xs text-slate-400">구단 애칭 변경</label>
@@ -1811,18 +1905,13 @@ export const ManageTab: React.FC<Props> = ({
               </div>
             );
           })()}
-          <div className="space-y-1.5">
-            <label className="text-xs text-slate-400">팀 컬러 & 유니폼 스타일</label>
-            <div className="grid grid-cols-4 gap-2">
-              {COLOR_PRESETS.map((c) => (
-                <button
-                  key={c.name}
-                  onClick={() => onUpdateBranding({ primaryColor: c.primary, secondaryColor: c.secondary })}
-                  className="h-8 rounded-lg border border-white/15"
-                  style={{ background: `linear-gradient(135deg, ${c.primary}, ${c.secondary})` }}
-                />
-              ))}
-            </div>
+          <div className="space-y-2">
+            <label className="text-xs text-slate-400">팀 컬러 (프리셋 & 직접 팔레트) & 유니폼 스타일</label>
+            <ColorPalettePicker
+              primaryColor={userTeam.branding.primaryColor}
+              secondaryColor={userTeam.branding.secondaryColor}
+              onChange={(patch) => onUpdateBranding(patch)}
+            />
             <div className="grid grid-cols-3 gap-1.5 pt-1">
               {([
                 { id: 'classic' as const, l: '클래식', req: undefined },

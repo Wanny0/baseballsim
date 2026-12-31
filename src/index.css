@@ -64,9 +64,146 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .streak-glow,
-  .confetti-piece {
+  .confetti-piece,
+  .score-pop,
+  .hr-flash,
+  .slide-up-fade,
+  .live-dot,
+  .ball-flight-hr,
+  .ball-flight-hit,
+  .ball-flight-out {
     animation: none !important;
   }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes score-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes hr-flash {
+  0% {
+    transform: scale(0.72);
+    opacity: 0;
+  }
+  20% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes slide-up-fade {
+  0% {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes live-dot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes ball-flight-hr {
+  0% {
+    transform: translate(0px, 0px) scale(1);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(48px, -118px) scale(1.25);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(92px, -138px) scale(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes ball-flight-hit {
+  0% {
+    transform: translate(0px, 0px) scale(1);
+    opacity: 1;
+  }
+  65% {
+    transform: translate(-54px, -74px) scale(0.95);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-66px, -84px) scale(0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes ball-flight-out {
+  0% {
+    transform: translate(0px, 0px) scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(24px, -44px) scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(34px, -24px) scale(0.6);
+    opacity: 0;
+  }
+}
+
+.score-pop {
+  animation: score-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hr-flash {
+  animation: hr-flash 1.35s ease-out forwards;
+}
+
+.slide-up-fade {
+  animation: slide-up-fade 0.28s ease-out;
+}
+
+.live-dot {
+  animation: live-dot 1.25s ease-in-out infinite;
+}
+
+.ball-flight-hr {
+  animation: ball-flight-hr 0.85s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+
+.ball-flight-hit {
+  animation: ball-flight-hit 0.55s ease-out forwards;
+}
+
+.ball-flight-out {
+  animation: ball-flight-out 0.5s ease-in-out forwards;
 }
 
 .stadium-bg-grid {

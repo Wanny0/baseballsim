@@ -7,10 +7,11 @@ import { useBackHandler } from '../utils/backNav';
 interface Props {
   options: GameOptions;
   onChange: (next: GameOptions) => void;
+  onOpenGuide?: () => void;
   onClose: () => void;
 }
 
-export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) => {
+export const OptionsModal: React.FC<Props> = ({ options, onChange, onOpenGuide, onClose }) => {
   useBackHandler(true, onClose);
   const items: { key: 'allowManualLineup' | 'regionalFirstPick' | 'cannotBeFired'; title: string; desc: string }[] = [
     {
@@ -143,6 +144,20 @@ export const OptionsModal: React.FC<Props> = ({ options, onChange, onClose }) =>
               </button>
             </div>
           </div>
+
+          {onOpenGuide && (
+            <button
+              type="button"
+              onClick={() => {
+                playSound('click');
+                onClose();
+                onOpenGuide();
+              }}
+              className="w-full py-2.5 rounded-xl bg-slate-950/70 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+            >
+              📘 단장 가이드 (튜토리얼) 다시 보기
+            </button>
+          )}
         </div>
       </div>
     </div>

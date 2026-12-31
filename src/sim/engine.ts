@@ -13,7 +13,9 @@ import {
   LeagueAllTimeRecords,
   LeagueRecordCategory,
   LeagueRecordEntry,
+  LiveMatchTactic,
   ManagerRequest,
+  MatchPlayEvent,
   MediaArticle,
   NamingSponsor,
   OwnCorporation,
@@ -393,6 +395,10 @@ export function sanitizeGameState(state: GameState): GameState {
   }
   if ((state.coachPool?.length ?? 0) < 6) {
     state.coachPool = generateCoachPool((state.coachPool ?? []).filter((c) => Boolean(c.formerPlayerId)));
+  }
+  if (state.onboardingDone === undefined && ((state.archives?.length ?? 0) > 0 || state.day > 1)) {
+    state.onboardingDone = true;
+    state.quickstartDismissed = true;
   }
 
   // 3. Migrate salaryCap floor for existing saves
@@ -936,9 +942,18 @@ export function simulateMatch(
   home: Team,
   away: Team,
   players: Player[],
-  opts: { day: number; isDerby?: boolean; isPostseason?: boolean; seriesLabel?: string; recordStats?: boolean },
+  opts: {
+    day: number;
+    isDerby?: boolean;
+    isPostseason?: boolean;
+    seriesLabel?: string;
+    recordStats?: boolean;
+    capturePlayByPlay?: boolean;
+    userTacticOverride?: LiveMatchTactic;
+  },
 ): GameLogSummary {
   const recordStats = opts.recordStats !== false;
+  const userTactic = opts.userTacticOverride && opts.userTacticOverride !== 'default' ? opts.userTacticOverride : undefined;
   const hMgrStyleInit = home.coaches.find((c) => c.role === 'manager')?.style;
   const aMgrStyleInit = away.coaches.find((c) => c.role === 'manager')?.style;
   const { lineup: hLineup, bench: hBench } = getMatchLineupWithBench(home, players, hMgrStyleInit);
@@ -956,8 +971,19 @@ export function simulateMatch(
   let hCloserUsed = false;
   let aCloserUsed = false;
 
-  const hStrat = getEffectiveStrategy(home);
-  const aStrat = getEffectiveStrategy(away);
+  const hStratBase = getEffectiveStrategy(home);
+  const aStratBase = getEffectiveStrategy(away);
+  const applyTactic = (eff: ReturnType<typeof getEffectiveStrategy>, isTarget: boolean): ReturnType<typeof getEffectiveStrategy> => {
+    if (!isTarget || !userTactic) return eff;
+    if (userTactic === 'power') return { ...eff, strategy: { ...eff.strategy, offense: 'bigball' } };
+    if (userTactic === 'smallball') return { ...eff, strategy: { ...eff.strategy, offense: 'smallball', baserunning: 'aggressive' } };
+    if (userTactic === 'allOut') return { ...eff, strategy: { ...eff.strategy, starterHook: 'quick' } };
+    return eff;
+  };
+  const hStrat = applyTactic(hStratBase, home.isUser);
+  const aStrat = applyTactic(aStratBase, away.isUser);
+  const hAllOutBoost = home.isUser && userTactic === 'allOut' ? 1.4 : 0;
+  const aAllOutBoost = away.isUser && userTactic === 'allOut' ? 1.4 : 0;
   const hMgrStyle = home.coaches.find((c) => c.role === 'manager')?.style;
   const aMgrStyle = away.coaches.find((c) => c.role === 'manager')?.style;
   const hHitStyle = home.coaches.find((c) => c.role === 'hitting')?.style;
@@ -969,24 +995,28 @@ export function simulateMatch(
     getCoachBonus(home, 'hitting') +
     (home.chemistry - 65) * 0.05 +
     1.2 +
+    hAllOutBoost +
     (hMgrStyle === 'analytics' ? 1.2 : 0) +
     (opts.isPostseason && hMgrStyle === 'clutchMaster' ? 2.2 : 0) +
     (hHitStyle === 'contactEye' || hHitStyle === 'powerHit' ? 1.3 : 0);
   const aHitB =
     getCoachBonus(away, 'hitting') +
     (away.chemistry - 65) * 0.05 +
+    aAllOutBoost +
     (aMgrStyle === 'analytics' ? 1.2 : 0) +
     (opts.isPostseason && aMgrStyle === 'clutchMaster' ? 2.2 : 0) +
     (aHitStyle === 'contactEye' || aHitStyle === 'powerHit' ? 1.3 : 0);
   const hPitB =
     getCoachBonus(home, 'pitching') +
     (home.chemistry - 65) * 0.04 +
+    hAllOutBoost +
     (hMgrStyle === 'analytics' ? 1.0 : 0) +
     (opts.isPostseason && hMgrStyle === 'clutchMaster' ? 1.8 : 0) +
     (hPitStyle === 'velocity' || hPitStyle === 'controlMaster' || hPitStyle === 'breakingMaster' ? 1.4 : 0);
   const aPitB =
     getCoachBonus(away, 'pitching') +
     (away.chemistry - 65) * 0.04 +
+    aAllOutBoost +
     (aMgrStyle === 'analytics' ? 1.0 : 0) +
     (opts.isPostseason && aMgrStyle === 'clutchMaster' ? 1.8 : 0) +
     (aPitStyle === 'velocity' || aPitStyle === 'controlMaster' || aPitStyle === 'breakingMaster' ? 1.4 : 0);
@@ -1070,6 +1100,48 @@ export function simulateMatch(
   const highlights: string[] = [];
   const awayInningRuns: number[] = [];
   const homeInningRuns: number[] = [];
+  const capturePbp = Boolean(opts.capturePlayByPlay);
+  const playByPlay: MatchPlayEvent[] = [];
+  let homeHits = 0;
+  let awayHits = 0;
+  let homeErrors = 0;
+  let awayErrors = 0;
+  const pushPlay = (
+    inning: number,
+    half: 'top' | 'bot',
+    outsAfter: number,
+    basesAfter: [BaseRunner | null, BaseRunner | null, BaseRunner | null],
+    batterName: string,
+    pitcherName: string,
+    result: MatchPlayEvent['result'],
+    runsScored: number,
+    text: string,
+    excitementOverride?: MatchPlayEvent['excitement'],
+  ) => {
+    if (!capturePbp) return;
+    let excitement: MatchPlayEvent['excitement'] = excitementOverride ?? 'normal';
+    if (!excitementOverride) {
+      if (result === 'HR') excitement = 'homerun';
+      else if (runsScored > 0 && inning >= 7) excitement = 'clutch';
+      else if (runsScored > 0 || result === '2B' || result === '3B' || result === 'GIDP' || result === 'SB' || result === 'ERR' || result === 'PITCH_CHANGE') {
+        excitement = 'key';
+      }
+    }
+    playByPlay.push({
+      inning,
+      half,
+      outs: outsAfter,
+      bases: [Boolean(basesAfter[0]), Boolean(basesAfter[1]), Boolean(basesAfter[2])],
+      awayScore: aScore,
+      homeScore: hScore,
+      batterName,
+      pitcherName,
+      result,
+      runsScored,
+      text,
+      excitement,
+    });
+  };
   let topBatter: { name: string; score: number; line: string } | null = null;
   const batHitsMap = new Map<string, { name: string; h: number; hr: number }>();
   const bumpBat = (b: Player, isHr: boolean) => {
@@ -1121,6 +1193,7 @@ export function simulateMatch(
       hUsedPitchers.add(hCurrentP.id);
       ensureApp(hApps, hCurrentP, false, hScore - aScore);
       if (recordStats) { hCurrentP.stats.games += 1; hCurrentP.careerStats.games += 1; }
+      pushPlay(inning, 'top', outs, bases, '-', hCurrentP.name, 'PITCH_CHANGE', 0, `${home.branding.shortName} 마무리 ${hCurrentP.name} 등판!`, 'key');
     } else if (hStarterDone || hRelieverDone) {
       const nextP = pickBullpenPitcher(hRelievers, hCloser, hUsedPitchers, inning, hScore - aScore);
       if (nextP) {
@@ -1131,6 +1204,7 @@ export function simulateMatch(
         hUsedPitchers.add(nextP.id);
         ensureApp(hApps, nextP, false, hScore - aScore);
         if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
+        pushPlay(inning, 'top', outs, bases, '-', nextP.name, 'PITCH_CHANGE', 0, `${home.branding.shortName} 투수 교체 → ${nextP.name} 마운드에 오릅니다.`);
       }
     }
     while (outs < 3) {
@@ -1146,6 +1220,7 @@ export function simulateMatch(
           hUsedPitchers.add(nextP.id);
           ensureApp(hApps, nextP, false, hScore - aScore);
           if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
+          pushPlay(inning, 'top', outs, bases, '-', nextP.name, 'PITCH_CHANGE', 0, `${home.branding.shortName}, 불펜 가동! ${nextP.name} 구원 등판.`);
         }
       }
       // Pre-PA Steal attempt
@@ -1154,11 +1229,13 @@ export function simulateMatch(
         const aggMod = aStrat.strategy.baserunning === 'aggressive' ? 0.055 : aStrat.strategy.baserunning === 'conservative' ? -0.02 : 0;
         const stealTry = clamp(0.03 + (rSpd - 58) * 0.002 + aggMod, 0.01, 0.14);
         if (Math.random() < stealTry) {
+          const runnerName = bases[0].runner.name;
           const successProb = clamp(0.68 + (rSpd - hCatcherDef) * 0.004, 0.48, 0.86);
           if (Math.random() < successProb) {
             if (recordStats) { bases[0].runner.stats.sb += 1; bases[0].runner.careerStats.sb += 1; }
             bases[1] = bases[0];
             bases[0] = null;
+            pushPlay(inning, 'top', outs, bases, runnerName, hCurrentP.name, 'SB', 0, `${runnerName}, 2루 도루 성공! 득점권 찬스!`);
           } else {
             if (recordStats) { bases[0].runner.stats.cs = (bases[0].runner.stats.cs ?? 0) + 1; bases[0].runner.careerStats.cs = (bases[0].runner.careerStats.cs ?? 0) + 1; }
             creditFielding(hLineup, 'CS', recordStats);
@@ -1166,6 +1243,7 @@ export function simulateMatch(
             outs += 1; hCurrentOuts += 1;
             const app = hApps.get(hCurrentP.id); if (app) app.outs += 1;
             if (recordStats) { hCurrentP.stats.ipOuts += 1; hCurrentP.careerStats.ipOuts += 1; }
+            pushPlay(inning, 'top', outs, bases, runnerName, hCurrentP.name, 'CS', 0, `${runnerName} 도루 저지! 포수 정확한 송구로 아웃.`);
             if (outs >= 3) break;
           }
         }
@@ -1192,6 +1270,7 @@ export function simulateMatch(
           batter.stats.ab += 1; batter.stats.so += 1; batter.careerStats.ab += 1; batter.careerStats.so += 1;
           hCurrentP.stats.ipOuts += 1; hCurrentP.stats.soPitched += 1; hCurrentP.careerStats.ipOuts += 1; hCurrentP.careerStats.soPitched += 1;
         }
+        pushPlay(inning, 'top', outs, bases, batter.name, hCurrentP.name, 'SO', 0, `${hCurrentP.name}, ${batter.name} 상대로 헛스윙 삼진!`);
       } else if (out.type === 'OUT') {
         const bSpd = batter.batter?.speed ?? 55;
         // GIDP
@@ -1204,6 +1283,7 @@ export function simulateMatch(
             batter.stats.ab += 1; batter.careerStats.ab += 1;
             hCurrentP.stats.ipOuts += 2; hCurrentP.careerStats.ipOuts += 2;
           }
+          pushPlay(inning, 'top', outs, bases, batter.name, hCurrentP.name, 'GIDP', 0, `${batter.name} 내야 땅볼, 6-4-3 병살타로 이닝 급브레이크!`);
         } else if (outs < 2 && bases[2] && Math.random() < 0.26) {
           creditFielding(hLineup, 'OUT', recordStats);
           // Sacrifice Fly (no AB charged!)
@@ -1218,7 +1298,21 @@ export function simulateMatch(
             sacRunner.pitcher.stats.runsAllowed += 1; sacRunner.pitcher.careerStats.runsAllowed += 1;
             if (sacRunner.earned) { sacRunner.pitcher.stats.er += 1; sacRunner.pitcher.careerStats.er += 1; }
           }
+          const prevLead = aScore - hScore;
           onAwayRuns(1, [sacRunner.pitcher]);
+          const leadFlip = prevLead <= 0 && aScore > hScore;
+          pushPlay(
+            inning,
+            'top',
+            outs,
+            bases,
+            batter.name,
+            hCurrentP.name,
+            'SF',
+            1,
+            `${batter.name} 희생플라이! ${away.branding.shortName} 1점 추가 (${aScore}:${hScore})`,
+            leadFlip || inning >= 7 ? 'clutch' : 'key',
+          );
         } else {
           creditFielding(hLineup, 'OUT', recordStats);
           outs += 1; hCurrentOuts += 1;
@@ -1229,10 +1323,16 @@ export function simulateMatch(
           }
           if (aStrat.strategy.offense === 'smallball' && bases[1] && !bases[2] && outs < 3 && Math.random() < 0.22) {
             bases[2] = bases[1]; bases[1] = null;
+            pushPlay(inning, 'top', outs, bases, batter.name, hCurrentP.name, 'OUT', 0, `${batter.name} 진루타 아웃! 주자 3루까지 이동.`);
+          } else {
+            pushPlay(inning, 'top', outs, bases, batter.name, hCurrentP.name, 'OUT', 0, `${batter.name} 범타 처리 (${outs}아웃).`);
           }
         }
       } else if (out.type === 'BB' || out.type === 'ERR') {
-        if (out.type === 'ERR') creditFielding(hLineup, 'ERR', recordStats);
+        if (out.type === 'ERR') {
+          creditFielding(hLineup, 'ERR', recordStats);
+          homeErrors += 1;
+        }
         if (recordStats) {
           if (out.type === 'BB') {
             batter.stats.bb += 1; batter.careerStats.bb += 1;
@@ -1241,9 +1341,17 @@ export function simulateMatch(
             batter.stats.ab += 1; batter.careerStats.ab += 1;
           }
         }
+        const prevLead = aScore - hScore;
         const res = advanceBasesWithRunners(bases, out.type, batter, hCurrentP, recordStats);
         onAwayRuns(res.runs, res.scorerPitchers);
+        const leadFlip = prevLead <= 0 && aScore > hScore;
+        if (out.type === 'ERR') {
+          pushPlay(inning, 'top', outs, bases, batter.name, hCurrentP.name, 'ERR', res.runs, `${home.branding.shortName} 수비 실책! ${batter.name} 출루${res.runs > 0 ? ` (${res.runs}득점)` : ''}.`, res.runs > 0 && (leadFlip || inning >= 7) ? 'clutch' : 'key');
+        } else {
+          pushPlay(inning, 'top', outs, bases, batter.name, hCurrentP.name, 'BB', res.runs, `${batter.name} 볼넷 출루${res.runs > 0 ? ` · 밀어내기 ${res.runs}득점!` : '.'}`, res.runs > 0 && (leadFlip || inning >= 7) ? 'clutch' : undefined);
+        }
       } else {
+        awayHits += 1;
         if (recordStats) {
           batter.stats.ab += 1; batter.stats.hits += 1; batter.careerStats.ab += 1; batter.careerStats.hits += 1;
           hCurrentP.stats.hitsAllowed += 1; hCurrentP.careerStats.hitsAllowed += 1;
@@ -1252,12 +1360,37 @@ export function simulateMatch(
           if (out.type === 'HR') {
             batter.stats.hr += 1; batter.careerStats.hr += 1;
             hCurrentP.stats.hrAllowed += 1; hCurrentP.careerStats.hrAllowed += 1;
-            if (highlights.length < 4) highlights.push(`${inning}회초 ${batter.name} 홈런! (${away.branding.shortName})`);
           }
         }
+        if (out.type === 'HR' && highlights.length < 4) {
+          highlights.push(`${inning}회초 ${batter.name} 홈런! (${away.branding.shortName})`);
+        }
+        const prevLead = aScore - hScore;
         const res = advanceBasesWithRunners(bases, out.type, batter, hCurrentP, recordStats);
         onAwayRuns(res.runs, res.scorerPitchers);
         bumpBat(batter, out.type === 'HR');
+        const leadFlip = prevLead <= 0 && aScore > hScore;
+        const scoreTag = res.runs > 0 ? ` (${res.runs}득점 · ${aScore}:${hScore})` : '';
+        const text =
+          out.type === 'HR'
+            ? `${batter.name} 담장 넘기는 ${res.runs >= 4 ? '만루' : res.runs >= 2 ? `${res.runs}점` : '솔로'} 홈런!!${scoreTag}`
+            : out.type === '3B'
+            ? `${batter.name} 외야 깊숙한 3루타!!${scoreTag}`
+            : out.type === '2B'
+            ? `${batter.name} 좌중간을 가르는 2루타!${scoreTag}`
+            : `${batter.name} 깔끔한 안타!${scoreTag}`;
+        pushPlay(
+          inning,
+          'top',
+          outs,
+          bases,
+          batter.name,
+          hCurrentP.name,
+          out.type,
+          res.runs,
+          text,
+          out.type === 'HR' ? 'homerun' : res.runs > 0 && (leadFlip || inning >= 7) ? 'clutch' : undefined,
+        );
       }
     }
 
@@ -1283,6 +1416,7 @@ export function simulateMatch(
       aUsedPitchers.add(aCurrentP.id);
       ensureApp(aApps, aCurrentP, false, aScore - hScore);
       if (recordStats) { aCurrentP.stats.games += 1; aCurrentP.careerStats.games += 1; }
+      pushPlay(inning, 'bot', outs, bases, '-', aCurrentP.name, 'PITCH_CHANGE', 0, `${away.branding.shortName} 마무리 ${aCurrentP.name} 등판!`, 'key');
     } else if (aStarterDone || aRelieverDone) {
       const nextP = pickBullpenPitcher(aRelievers, aCloser, aUsedPitchers, inning, aScore - hScore);
       if (nextP) {
@@ -1293,6 +1427,7 @@ export function simulateMatch(
         aUsedPitchers.add(nextP.id);
         ensureApp(aApps, nextP, false, aScore - hScore);
         if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
+        pushPlay(inning, 'bot', outs, bases, '-', nextP.name, 'PITCH_CHANGE', 0, `${away.branding.shortName} 투수 교체 → ${nextP.name} 마운드에 오릅니다.`);
       }
     }
     while (outs < 3) {
@@ -1307,6 +1442,7 @@ export function simulateMatch(
           aUsedPitchers.add(nextP.id);
           ensureApp(aApps, nextP, false, aScore - hScore);
           if (recordStats) { nextP.stats.games += 1; nextP.careerStats.games += 1; }
+          pushPlay(inning, 'bot', outs, bases, '-', nextP.name, 'PITCH_CHANGE', 0, `${away.branding.shortName}, 불펜 가동! ${nextP.name} 구원 등판.`);
         }
       }
       if (outs < 2 && bases[0] && !bases[1] && aCurrentP) {
@@ -1314,11 +1450,13 @@ export function simulateMatch(
         const aggMod = hStrat.strategy.baserunning === 'aggressive' ? 0.055 : hStrat.strategy.baserunning === 'conservative' ? -0.02 : 0;
         const stealTry = clamp(0.03 + (rSpd - 58) * 0.002 + aggMod, 0.01, 0.14);
         if (Math.random() < stealTry) {
+          const runnerName = bases[0].runner.name;
           const successProb = clamp(0.68 + (rSpd - aCatcherDef) * 0.004, 0.48, 0.86);
           if (Math.random() < successProb) {
             if (recordStats) { bases[0].runner.stats.sb += 1; bases[0].runner.careerStats.sb += 1; }
             bases[1] = bases[0];
             bases[0] = null;
+            pushPlay(inning, 'bot', outs, bases, runnerName, aCurrentP.name, 'SB', 0, `${runnerName}, 2루 도루 성공! 득점권 찬스!`);
           } else {
             if (recordStats) { bases[0].runner.stats.cs = (bases[0].runner.stats.cs ?? 0) + 1; bases[0].runner.careerStats.cs = (bases[0].runner.careerStats.cs ?? 0) + 1; }
             creditFielding(aLineup, 'CS', recordStats);
@@ -1326,6 +1464,7 @@ export function simulateMatch(
             outs += 1; aCurrentOuts += 1;
             const app = aApps.get(aCurrentP.id); if (app) app.outs += 1;
             if (recordStats) { aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1; }
+            pushPlay(inning, 'bot', outs, bases, runnerName, aCurrentP.name, 'CS', 0, `${runnerName} 도루 저지! 포수 정확한 송구로 아웃.`);
             if (outs >= 3) break;
           }
         }
@@ -1352,6 +1491,7 @@ export function simulateMatch(
           batter.stats.ab += 1; batter.stats.so += 1; batter.careerStats.ab += 1; batter.careerStats.so += 1;
           aCurrentP.stats.ipOuts += 1; aCurrentP.stats.soPitched += 1; aCurrentP.careerStats.ipOuts += 1; aCurrentP.careerStats.soPitched += 1;
         }
+        pushPlay(inning, 'bot', outs, bases, batter.name, aCurrentP.name, 'SO', 0, `${aCurrentP.name}, ${batter.name} 상대로 헛스윙 삼진!`);
       } else if (out.type === 'OUT') {
         const bSpd = batter.batter?.speed ?? 55;
         if (outs < 2 && bases[0] && Math.random() < clamp(0.11 + (aDefAvg - 55) * 0.002 - (bSpd - 55) * 0.0015, 0.05, 0.18)) {
@@ -1363,6 +1503,7 @@ export function simulateMatch(
             batter.stats.ab += 1; batter.careerStats.ab += 1;
             aCurrentP.stats.ipOuts += 2; aCurrentP.careerStats.ipOuts += 2;
           }
+          pushPlay(inning, 'bot', outs, bases, batter.name, aCurrentP.name, 'GIDP', 0, `${batter.name} 내야 땅볼, 6-4-3 병살타로 찬스 무산!`);
         } else if (outs < 2 && bases[2] && Math.random() < 0.26) {
           creditFielding(aLineup, 'OUT', recordStats);
           outs += 1; aCurrentOuts += 1;
@@ -1376,7 +1517,24 @@ export function simulateMatch(
             sacRunner.pitcher.stats.runsAllowed += 1; sacRunner.pitcher.careerStats.runsAllowed += 1;
             if (sacRunner.earned) { sacRunner.pitcher.stats.er += 1; sacRunner.pitcher.careerStats.er += 1; }
           }
+          const prevLead = hScore - aScore;
           onHomeRuns(1, [sacRunner.pitcher]);
+          const walkoff = inning >= 9 && hScore > aScore;
+          const leadFlip = prevLead <= 0 && hScore > aScore;
+          pushPlay(
+            inning,
+            'bot',
+            outs,
+            bases,
+            batter.name,
+            aCurrentP.name,
+            'SF',
+            1,
+            walkoff
+              ? `${batter.name} 끝내기 희생플라이!! ${home.branding.shortName} 승리!`
+              : `${batter.name} 희생플라이! ${home.branding.shortName} 1점 추가 (${aScore}:${hScore})`,
+            walkoff ? 'walkoff' : leadFlip || inning >= 7 ? 'clutch' : 'key',
+          );
         } else {
           creditFielding(aLineup, 'OUT', recordStats);
           outs += 1; aCurrentOuts += 1;
@@ -1385,9 +1543,18 @@ export function simulateMatch(
             batter.stats.ab += 1; batter.careerStats.ab += 1;
             aCurrentP.stats.ipOuts += 1; aCurrentP.careerStats.ipOuts += 1;
           }
+          if (hStrat.strategy.offense === 'smallball' && bases[1] && !bases[2] && outs < 3 && Math.random() < 0.22) {
+            bases[2] = bases[1]; bases[1] = null;
+            pushPlay(inning, 'bot', outs, bases, batter.name, aCurrentP.name, 'OUT', 0, `${batter.name} 진루타 아웃! 주자 3루까지 이동.`);
+          } else {
+            pushPlay(inning, 'bot', outs, bases, batter.name, aCurrentP.name, 'OUT', 0, `${batter.name} 범타 처리 (${outs}아웃).`);
+          }
         }
       } else if (out.type === 'BB' || out.type === 'ERR') {
-        if (out.type === 'ERR') creditFielding(aLineup, 'ERR', recordStats);
+        if (out.type === 'ERR') {
+          creditFielding(aLineup, 'ERR', recordStats);
+          awayErrors += 1;
+        }
         if (recordStats) {
           if (out.type === 'BB') {
             batter.stats.bb += 1; batter.careerStats.bb += 1;
@@ -1396,9 +1563,44 @@ export function simulateMatch(
             batter.stats.ab += 1; batter.careerStats.ab += 1;
           }
         }
+        const prevLead = hScore - aScore;
         const res = advanceBasesWithRunners(bases, out.type, batter, aCurrentP, recordStats);
         onHomeRuns(res.runs, res.scorerPitchers);
+        const walkoff = inning >= 9 && hScore > aScore;
+        const leadFlip = prevLead <= 0 && hScore > aScore;
+        if (out.type === 'ERR') {
+          pushPlay(
+            inning,
+            'bot',
+            outs,
+            bases,
+            batter.name,
+            aCurrentP.name,
+            'ERR',
+            res.runs,
+            walkoff
+              ? `치명적 실책!! ${home.branding.shortName} 끝내기 승리!`
+              : `${away.branding.shortName} 수비 실책! ${batter.name} 출루${res.runs > 0 ? ` (${res.runs}득점)` : ''}.`,
+            walkoff ? 'walkoff' : res.runs > 0 && (leadFlip || inning >= 7) ? 'clutch' : 'key',
+          );
+        } else {
+          pushPlay(
+            inning,
+            'bot',
+            outs,
+            bases,
+            batter.name,
+            aCurrentP.name,
+            'BB',
+            res.runs,
+            walkoff
+              ? `${batter.name} 끝내기 밀어내기 볼넷!!`
+              : `${batter.name} 볼넷 출루${res.runs > 0 ? ` · 밀어내기 ${res.runs}득점!` : '.'}`,
+            walkoff ? 'walkoff' : res.runs > 0 && (leadFlip || inning >= 7) ? 'clutch' : undefined,
+          );
+        }
       } else {
+        homeHits += 1;
         if (recordStats) {
           batter.stats.ab += 1; batter.stats.hits += 1; batter.careerStats.ab += 1; batter.careerStats.hits += 1;
           aCurrentP.stats.hitsAllowed += 1; aCurrentP.careerStats.hitsAllowed += 1;
@@ -1407,12 +1609,41 @@ export function simulateMatch(
           if (out.type === 'HR') {
             batter.stats.hr += 1; batter.careerStats.hr += 1;
             aCurrentP.stats.hrAllowed += 1; aCurrentP.careerStats.hrAllowed += 1;
-            if (highlights.length < 4) highlights.push(`${inning}회말 ${batter.name} 홈런! (${home.branding.shortName})`);
           }
         }
+        if (out.type === 'HR' && highlights.length < 4) {
+          highlights.push(`${inning}회말 ${batter.name} 홈런! (${home.branding.shortName})`);
+        }
+        const prevLead = hScore - aScore;
         const res = advanceBasesWithRunners(bases, out.type, batter, aCurrentP, recordStats);
         onHomeRuns(res.runs, res.scorerPitchers);
         bumpBat(batter, out.type === 'HR');
+        const walkoff = inning >= 9 && hScore > aScore;
+        const leadFlip = prevLead <= 0 && hScore > aScore;
+        const scoreTag = res.runs > 0 ? ` (${res.runs}득점 · ${aScore}:${hScore})` : '';
+        const text = walkoff
+          ? out.type === 'HR'
+            ? `${batter.name} 끝내기 ${res.runs >= 4 ? '만루' : res.runs >= 2 ? `${res.runs}점` : '솔로'} 홈런!! 열광의 도가니!`
+            : `${batter.name} 끝내기 적시타!! ${home.branding.shortName} 극적인 승리!`
+          : out.type === 'HR'
+          ? `${batter.name} 담장 넘기는 ${res.runs >= 4 ? '만루' : res.runs >= 2 ? `${res.runs}점` : '솔로'} 홈런!!${scoreTag}`
+          : out.type === '3B'
+          ? `${batter.name} 외야 깊숙한 3루타!!${scoreTag}`
+          : out.type === '2B'
+          ? `${batter.name} 좌중간을 가르는 2루타!${scoreTag}`
+          : `${batter.name} 깔끔한 안타!${scoreTag}`;
+        pushPlay(
+          inning,
+          'bot',
+          outs,
+          bases,
+          batter.name,
+          aCurrentP.name,
+          out.type,
+          res.runs,
+          text,
+          walkoff ? 'walkoff' : out.type === 'HR' ? 'homerun' : res.runs > 0 && (leadFlip || inning >= 7) ? 'clutch' : undefined,
+        );
       }
       if (inning >= 9 && hScore > aScore) {
         if (highlights.length < 4) highlights.push(`${inning}회말 ${home.branding.shortName} 끝내기 승리!`);
@@ -1431,7 +1662,8 @@ export function simulateMatch(
     lastPitcher: Player | undefined,
     cand: Player | null,
     leadMargin: number,
-  ) => {
+    mutateStats: boolean,
+  ): { winner?: Player; saver?: Player } => {
     let winner = cand;
     if (winner && starter && winner.id === starter.id && (apps.get(starter.id)?.outs ?? 0) < 15) {
       const relApps = [...apps.values()].filter((a) => !a.isStarter && a.outs > 0);
@@ -1440,32 +1672,57 @@ export function simulateMatch(
         winner = relApps[0].player;
       }
     }
-    if (winner) {
+    if (winner && mutateStats) {
       winner.stats.wins += 1;
       winner.careerStats.wins += 1;
     }
     let savedId: string | undefined;
+    let saver: Player | undefined;
     if (lastPitcher && (!winner || lastPitcher.id !== winner.id)) {
       const lastApp = apps.get(lastPitcher.id);
       if (lastApp && ((lastApp.entryLead >= 1 && lastApp.entryLead <= 3) || leadMargin <= 3 || lastApp.outs >= 9)) {
-        lastPitcher.stats.saves += 1;
-        lastPitcher.careerStats.saves += 1;
+        if (mutateStats) {
+          lastPitcher.stats.saves += 1;
+          lastPitcher.careerStats.saves += 1;
+        }
         savedId = lastPitcher.id;
+        saver = lastPitcher;
       }
     }
-    for (const app of apps.values()) {
-      if (
-        app.eligibleHold &&
-        app.outs >= 1 &&
-        app.player.id !== winner?.id &&
-        app.player.id !== savedId &&
-        app.player.id !== lastPitcher?.id
-      ) {
-        app.player.stats.holds = (app.player.stats.holds ?? 0) + 1;
-        app.player.careerStats.holds = (app.player.careerStats.holds ?? 0) + 1;
+    if (mutateStats) {
+      for (const app of apps.values()) {
+        if (
+          app.eligibleHold &&
+          app.outs >= 1 &&
+          app.player.id !== winner?.id &&
+          app.player.id !== savedId &&
+          app.player.id !== lastPitcher?.id
+        ) {
+          app.player.stats.holds = (app.player.stats.holds ?? 0) + 1;
+          app.player.careerStats.holds = (app.player.careerStats.holds ?? 0) + 1;
+        }
       }
     }
+    return { winner: winner ?? undefined, saver };
   };
+
+  let winningPitcherName: string | undefined;
+  let losingPitcherName: string | undefined;
+  let savePitcherName: string | undefined;
+
+  if (hScore > aScore) {
+    const res = resolveWinAndSave(hApps, hStarter, hCurrentP, winCandidate, hScore - aScore, !opts.isPostseason);
+    const loser = loseCandidate ?? aCurrentP;
+    winningPitcherName = res.winner?.name;
+    losingPitcherName = loser?.name;
+    savePitcherName = res.saver?.name;
+  } else if (aScore > hScore) {
+    const res = resolveWinAndSave(aApps, aStarter, aCurrentP, winCandidate, aScore - hScore, !opts.isPostseason);
+    const loser = loseCandidate ?? hCurrentP;
+    winningPitcherName = res.winner?.name;
+    losingPitcherName = loser?.name;
+    savePitcherName = res.saver?.name;
+  }
 
   if (!opts.isPostseason) {
     home.record.runsScored += hScore;
@@ -1479,7 +1736,6 @@ export function simulateMatch(
       away.record.streak = away.record.streak <= 0 ? away.record.streak - 1 : -1;
       home.record.last10 = [...home.record.last10, 'W' as const].slice(-10);
       away.record.last10 = [...away.record.last10, 'L' as const].slice(-10);
-      resolveWinAndSave(hApps, hStarter, hCurrentP, winCandidate, hScore - aScore);
       const loser = loseCandidate ?? aCurrentP;
       if (loser) { loser.stats.losses += 1; loser.careerStats.losses += 1; }
       home.fanLoyalty = clamp(home.fanLoyalty + (opts.isDerby ? 0.5 : 0.25), 10, 100);
@@ -1490,7 +1746,6 @@ export function simulateMatch(
       home.record.streak = home.record.streak <= 0 ? home.record.streak - 1 : -1;
       away.record.last10 = [...away.record.last10, 'W' as const].slice(-10);
       home.record.last10 = [...home.record.last10, 'L' as const].slice(-10);
-      resolveWinAndSave(aApps, aStarter, aCurrentP, winCandidate, aScore - hScore);
       const loser = loseCandidate ?? hCurrentP;
       if (loser) { loser.stats.losses += 1; loser.careerStats.losses += 1; }
       away.fanLoyalty = clamp(away.fanLoyalty + (opts.isDerby ? 0.5 : 0.25), 10, 100);
@@ -1515,6 +1770,7 @@ export function simulateMatch(
       const campInjuryMult = team.springCampTier === 'arizona' ? 0.8 : team.springCampTier === 'okinawa' ? 0.9 : 1.0;
       const fatigueFactor = trainingReduction * travelMult;
       const injuryFactor = trainingReduction * travelMult * campInjuryMult;
+      const allOutBullpenMult = team.isUser && userTactic === 'allOut' ? 1.18 : 1.0;
       for (const b of line) {
         if (!b.isPitcher && b.position !== 'DH') {
           const pos = b.position as BatterPosition;
@@ -1541,7 +1797,7 @@ export function simulateMatch(
       }
       for (const app of apps.values()) {
         if (!app.isStarter && app.outs > 0) {
-          app.player.fatigue = clamp(app.player.fatigue + Math.max(6, app.outs * 2.5) * fatigueFactor, 0, 100);
+          app.player.fatigue = clamp(app.player.fatigue + Math.max(6, app.outs * 2.5) * fatigueFactor * allOutBullpenMult, 0, 100);
         }
       }
     };
@@ -1610,6 +1866,18 @@ export function simulateMatch(
     seriesLabel: opts.seriesLabel,
     inningScores: { away: awayInningRuns, home: homeInningRuns },
     topPerformer: topBatter ? topBatter.line : undefined,
+    homeHits,
+    awayHits,
+    homeErrors,
+    awayErrors,
+    homeStarter: hStarter?.name,
+    awayStarter: aStarter?.name,
+    winningPitcher: winningPitcherName,
+    losingPitcher: losingPitcherName,
+    savePitcher: savePitcherName,
+    isDerby: opts.isDerby,
+    tacticUsed: opts.userTacticOverride,
+    ...(capturePbp ? { playByPlay } : {}),
   };
 }
 
@@ -1828,7 +2096,7 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     }
   }
 
-  state.recentLogs = [...newLogs.reverse(), ...state.recentLogs].slice(0, 80);
+  state.recentLogs = trimRecentLogs([...newLogs.reverse(), ...state.recentLogs]);
   state.day = endDay + 1;
 
   // Check if regular season finished
@@ -1837,6 +2105,118 @@ export function simulateDays(state: GameState, numDays: number): GameState {
     startPostseason(state);
   }
   return { ...state };
+}
+
+function trimRecentLogs(logs: GameLogSummary[]): GameLogSummary[] {
+  return logs.slice(0, 80).map((log, idx) => {
+    if (idx < 5 || !log.playByPlay) return log;
+    const { playByPlay: _drop, ...rest } = log;
+    return rest;
+  });
+}
+
+export function playUserLiveDay(
+  state: GameState,
+  tactic: LiveMatchTactic = 'default',
+): { state: GameState; userLog: GameLogSummary | null } {
+  if (state.phase !== 'regular') return { state, userLog: null };
+  const d = state.day;
+  const todays = state.schedule.filter((g) => g.day === d && !g.played);
+  let userLog: GameLogSummary | null = null;
+  const newLogs: GameLogSummary[] = [];
+
+  for (const g of todays) {
+    const home = state.teams.find((t) => t.id === g.homeId)!;
+    const away = state.teams.find((t) => t.id === g.awayId)!;
+    const isUserGame = home.isUser || away.isUser;
+    const log = simulateMatch(home, away, state.players, {
+      day: d,
+      isDerby: g.isDerby,
+      capturePlayByPlay: isUserGame,
+      userTacticOverride: isUserGame ? tactic : undefined,
+    });
+    g.played = true;
+    g.homeScore = log.homeScore;
+    g.awayScore = log.awayScore;
+    if (isUserGame) {
+      userLog = log;
+      newLogs.push(log);
+    }
+  }
+  recoverTeams(state.teams, state.players);
+  if (d === 1 || d === 15) {
+    maybeCreateManagerRequest(state, d);
+  }
+  if (d === 60 && !state.tradeDeadlinePassed) {
+    refreshAiTradeBlocks(state);
+  }
+  if (d === 90 && !state.tradeDeadlinePassed) {
+    state.tradeDeadlinePassed = true;
+    state.notifications.unshift({ id: uid('n'), day: d, text: '트레이드 마감시한이 지났습니다.', type: 'info' });
+    if (state.managerRequest && state.managerRequest.status === 'active') {
+      state.managerRequest.status = 'missed';
+      const ut = state.teams.find((t) => t.id === state.userTeamId);
+      const mgr = ut?.coaches.find((c) => c.role === 'manager');
+      if (mgr) mgr.satisfaction = clamp(mgr.satisfaction - 10, 0, 100);
+      if (ut) ut.chemistry = clamp(ut.chemistry - 3, 10, 100);
+      state.notifications.unshift({
+        id: uid('n'),
+        day: d,
+        text: `[감독 불만] ${state.managerRequest.position} 보강 요청 기한이 지났습니다. (감독 만족도 -10, 팀 케미 -3)`,
+        type: 'warn',
+      });
+    }
+  }
+  if (!state.tradeDeadlinePassed && d % 7 === 0) {
+    maybeGenerateTradeOffer(state, d);
+  }
+  if (!state.tradeDeadlinePassed && d % 14 === 0) {
+    maybeGeneratePlayerDemand(state, d);
+  }
+  if (d % 3 === 0) {
+    simulateFarmDay(state);
+  }
+  if (d % 20 === 0) {
+    const regCount = state.foreignPool.filter((p) => !p.isAsianQuota).length;
+    const asiaCount = state.foreignPool.filter((p) => p.isAsianQuota).length;
+    if (regCount < 10 || asiaCount < 4) {
+      const fresh = generateForeignPool();
+      const addReg = fresh
+        .filter((p) => !p.isAsianQuota)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, Math.max(0, 14 - regCount));
+      const addAsia = fresh
+        .filter((p) => p.isAsianQuota)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, Math.max(0, 6 - asiaCount));
+      state.foreignPool = [...state.foreignPool, ...addReg, ...addAsia].sort((a, b) => b.overall - a.overall);
+    }
+  }
+  if (d % 7 === 0) {
+    manageAiRostersInSeason(state);
+    manageUserTeamByManager(state, d);
+  }
+  if (!state.tradeDeadlinePassed && d % 12 === 0) {
+    simulateAiToAiTrade(state, d);
+  }
+  if (d % 5 === 0) {
+    const ut = state.teams.find((t) => t.id === state.userTeamId);
+    if (ut && ut.record.streak >= 4) {
+      pushMediaArticle(state, d, 'streak', `[연승 행진] ${ut.branding.fullName}, ${ut.record.streak}연승 질주! 팬심 들썩`, 'pos');
+    } else if (ut && ut.record.streak <= -4) {
+      pushMediaArticle(state, d, 'streak', `[위기 경보] ${ut.branding.fullName}, ${Math.abs(ut.record.streak)}연패 수렁… 타선 침묵`, 'neg');
+    }
+  }
+
+  state.recentLogs = trimRecentLogs([...newLogs.reverse(), ...state.recentLogs]);
+  state.quickstartSteps = { ...(state.quickstartSteps ?? {}), liveMatch: true };
+  state.day = d + 1;
+
+  const remaining = state.schedule.some((g) => !g.played);
+  if (!remaining) {
+    startPostseason(state);
+  }
+  return { state: { ...state }, userLog };
 }
 
 export function startPostseason(state: GameState): void {
@@ -1863,33 +2243,8 @@ export function startPostseason(state: GameState): void {
   });
 }
 
-export function advancePostseason(state: GameState): GameState {
-  if (state.phase !== 'postseason') return state;
-  const standings = getStandings(state.teams);
-  const current = state.postseason[state.postseason.length - 1];
-  if (!current) return state;
-
-  if (!current.winnerId) {
-    const higher = state.teams.find((t) => t.id === current.higherSeedId)!;
-    const lower = state.teams.find((t) => t.id === current.lowerSeedId)!;
-    while (!current.winnerId) {
-      const log = simulateMatch(higher, lower, state.players, {
-        day: state.day,
-        isPostseason: true,
-        seriesLabel: current.label,
-        recordStats: false,
-      });
-      current.games.push({ homeId: higher.id, awayId: lower.id, homeScore: log.homeScore, awayScore: log.awayScore });
-      if (log.homeScore >= log.awayScore) current.higherWins += 1;
-      else current.lowerWins += 1;
-      if (current.higherWins >= current.targetWins) current.winnerId = higher.id;
-      if (current.lowerWins >= current.targetWins) current.winnerId = lower.id;
-      if (higher.isUser || lower.isUser) {
-        state.recentLogs = [log, ...state.recentLogs].slice(0, 80);
-      }
-    }
-  }
-
+function advancePostseasonSeriesIfDone(state: GameState, current: PostseasonSeries, standings: Team[]): boolean {
+  let championWon = false;
   if (current.round === 'WC') {
     state.postseason.push({
       round: 'SEMI',
@@ -1927,9 +2282,87 @@ export function advancePostseason(state: GameState): GameState {
       games: [],
     });
   } else if (current.round === 'KS') {
+    const userTeam = state.teams.find((t) => t.id === state.userTeamId);
+    championWon = Boolean(userTeam && current.winnerId === userTeam.id);
     finalizeSeason(state, current);
   }
+  return championWon;
+}
+
+export function advancePostseason(state: GameState): GameState {
+  if (state.phase !== 'postseason') return state;
+  const standings = getStandings(state.teams);
+  const current = state.postseason[state.postseason.length - 1];
+  if (!current) return state;
+
+  if (!current.winnerId) {
+    const higher = state.teams.find((t) => t.id === current.higherSeedId)!;
+    const lower = state.teams.find((t) => t.id === current.lowerSeedId)!;
+    while (!current.winnerId) {
+      const log = simulateMatch(higher, lower, state.players, {
+        day: state.day,
+        isPostseason: true,
+        seriesLabel: current.label,
+        recordStats: false,
+      });
+      current.games.push({ homeId: higher.id, awayId: lower.id, homeScore: log.homeScore, awayScore: log.awayScore });
+      if (log.homeScore >= log.awayScore) current.higherWins += 1;
+      else current.lowerWins += 1;
+      if (current.higherWins >= current.targetWins) current.winnerId = higher.id;
+      if (current.lowerWins >= current.targetWins) current.winnerId = lower.id;
+      if (higher.isUser || lower.isUser) {
+        state.recentLogs = trimRecentLogs([log, ...state.recentLogs]);
+      }
+    }
+  }
+
+  advancePostseasonSeriesIfDone(state, current, standings);
   return { ...state };
+}
+
+export function advancePostseasonGame(
+  state: GameState,
+  tactic: LiveMatchTactic = 'default',
+): { state: GameState; gameLog: GameLogSummary | null; seriesFinished: boolean; championWon: boolean } {
+  if (state.phase !== 'postseason') {
+    return { state, gameLog: null, seriesFinished: false, championWon: false };
+  }
+  const standings = getStandings(state.teams);
+  const current = state.postseason[state.postseason.length - 1];
+  if (!current) {
+    return { state, gameLog: null, seriesFinished: false, championWon: false };
+  }
+  if (current.winnerId) {
+    const championWon = advancePostseasonSeriesIfDone(state, current, standings);
+    return { state: { ...state }, gameLog: null, seriesFinished: true, championWon };
+  }
+
+  const higher = state.teams.find((t) => t.id === current.higherSeedId)!;
+  const lower = state.teams.find((t) => t.id === current.lowerSeedId)!;
+  const isUserGame = higher.isUser || lower.isUser;
+  const log = simulateMatch(higher, lower, state.players, {
+    day: state.day,
+    isPostseason: true,
+    seriesLabel: `${current.label} ${current.games.length + 1}차전`,
+    recordStats: false,
+    capturePlayByPlay: true,
+    userTacticOverride: isUserGame ? tactic : undefined,
+  });
+  current.games.push({ homeId: higher.id, awayId: lower.id, homeScore: log.homeScore, awayScore: log.awayScore });
+  if (log.homeScore >= log.awayScore) current.higherWins += 1;
+  else current.lowerWins += 1;
+  if (current.higherWins >= current.targetWins) current.winnerId = higher.id;
+  if (current.lowerWins >= current.targetWins) current.winnerId = lower.id;
+
+  state.recentLogs = trimRecentLogs([log, ...state.recentLogs]);
+
+  let seriesFinished = false;
+  let championWon = false;
+  if (current.winnerId) {
+    seriesFinished = true;
+    championWon = advancePostseasonSeriesIfDone(state, current, standings);
+  }
+  return { state: { ...state }, gameLog: log, seriesFinished, championWon };
 }
 
 function finalizeSeason(state: GameState, ks: PostseasonSeries): void {

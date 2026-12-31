@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BatterPosition, Coach, CorpSpecialty, GameState, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
+import { BatterPosition, Coach, CorpSpecialty, GameLogSummary, GameState, LiveMatchTactic, NamingSponsor, StadiumNamingDeal, Strategy, SubSponsorDeal } from './types/game';
 import { autoSetLineupAndRotation, clamp, createNewGame, preserveAndPatchLineupAndRotation, uid } from './sim/generator';
 import {
   FUTURES_COMPLEX_COSTS,
@@ -15,6 +15,7 @@ import {
   advanceAiDraftPicks,
   advanceOffseasonMonth,
   advancePostseason,
+  advancePostseasonGame,
   applyAiRosterAutoFix,
   applyEmergencyRehab,
   applyMentalCare,
@@ -38,6 +39,7 @@ import {
   getFanLoyaltyFloor,
   getYouthAcademyLevel,
   isDraftPickTradable,
+  playUserLiveDay,
   proposeRetirement,
   pushMediaArticle,
   refreshCoachMarket,
@@ -89,6 +91,8 @@ import { Home, Briefcase, Users, ArrowLeftRight, BarChart3, Settings, Volume2, V
 import { OptionsModal } from './components/OptionsModal';
 import { SaveSlotsModal } from './components/SaveSlotsModal';
 import { ClubTransferModal } from './components/ClubTransferModal';
+import { LiveMatchModal } from './components/LiveMatchModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { playSound, setSoundConfig } from './audio/sound';
 import { initBackNavigation } from './utils/backNav';
 
@@ -108,6 +112,13 @@ export default function App() {
   const [showOptions, setShowOptions] = useState(false);
   const [showSaveSlots, setShowSaveSlots] = useState(false);
   const [showClubTransfer, setShowClubTransfer] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+  const [liveMatchView, setLiveMatchView] = useState<{
+    log: GameLogSummary;
+    isReplay?: boolean;
+    mode?: 'regular' | 'postseason';
+    tactic?: LiveMatchTactic;
+  } | null>(null);
   const [activeSlotId, setActiveSlotIdState] = useState<SaveSlotId>('slot_1');
   const [slots, setSlots] = useState<Array<{ slotId: SaveSlotId; summary: SaveSlotSummary | null }>>([
     { slotId: 'slot_1', summary: null },
@@ -148,7 +159,56 @@ export default function App() {
       }
       return nextTab;
     });
+    if (nextTab === 'roster' || nextTab === 'manage') {
+      const curState = stateRef.current;
+      if (curState && curState.archives.length === 0 && !curState.quickstartDismissed) {
+        const key = nextTab === 'roster' ? 'roster' : 'manage';
+        if (!curState.quickstartSteps?.[key]) {
+          const next = structuredClone(curState);
+          next.quickstartSteps = { ...(next.quickstartSteps ?? {}), [key]: true };
+          setState(next);
+        }
+      }
+    }
   }, []);
+
+  const handlePlayLiveDay = (tactic: LiveMatchTactic = 'default') => {
+    const cur = stateRef.current;
+    if (!cur) return;
+    const uTeam = cur.teams.find((t) => t.id === cur.userTeamId);
+    if (!uTeam) return;
+    const firstCnt = cur.players.filter((p) => p.teamId === uTeam.id && p.rosterLevel === 1).length;
+    if (firstCnt > 28) {
+      playSound('alert');
+      setToast(`1군 엔트리 초과 (${firstCnt}/28명)! 28명 이하로 정리해 주세요.`);
+      return;
+    }
+    const { state: next, userLog } = playUserLiveDay(structuredClone(cur), tactic);
+    commit(next);
+    if (userLog) {
+      setLiveMatchView({ log: userLog, isReplay: false, mode: 'regular', tactic });
+    } else {
+      playSound('bat');
+    }
+  };
+
+  const handlePlayPostseasonGame = (tactic: LiveMatchTactic = 'default') => {
+    const cur = stateRef.current;
+    if (!cur) return;
+    const uTeam = cur.teams.find((t) => t.id === cur.userTeamId);
+    if (!uTeam) return;
+    const firstCnt = cur.players.filter((p) => p.teamId === uTeam.id && p.rosterLevel === 1).length;
+    if (firstCnt > 28) {
+      playSound('alert');
+      setToast(`1군 엔트리 초과 (${firstCnt}/28명)! 28명 이하로 정리해 주세요.`);
+      return;
+    }
+    const { state: next, gameLog } = advancePostseasonGame(structuredClone(cur), tactic);
+    commit(next);
+    if (gameLog) {
+      setLiveMatchView({ log: gameLog, isReplay: false, mode: 'postseason', tactic });
+    }
+  };
 
   const handleGoTradeWithPlayer = (playerId: string) => {
     setTradePreset({ playerId, nonce: Date.now() });
@@ -190,6 +250,9 @@ export default function App() {
           volume: cleaned.options?.soundVolume ?? 0.65,
         });
         setState(cleaned);
+        if (!cleaned.onboardingDone && cleaned.archives.length === 0 && cleaned.day === 1) {
+          setShowOnboarding(true);
+        }
       }
       await refreshSlots();
       setLoading(false);
@@ -363,12 +426,14 @@ export default function App() {
           }
           onCreate={async (config) => {
             const fresh = createNewGame(config);
+            fresh.onboardingDone = false;
             await setActiveSlotId(targetSlot);
             setActiveSlotIdState(targetSlot);
             previousStateRef.current = null;
             setCreatingInSlot(null);
             tabHistoryRef.current = [];
             setTab('home');
+            setShowOnboarding(true);
             commit(fresh, `슬롯 ${targetSlot === 'slot_1' ? 1 : targetSlot === 'slot_2' ? 2 : 3}에 신생 구단 창단 완료!`, {
               slotId: targetSlot,
               forceSave: true,
@@ -568,6 +633,7 @@ export default function App() {
                 }
                 commit(next);
               }}
+              onPlayLiveDay={handlePlayLiveDay}
               onAdvancePostseason={() => {
                 const firstCnt = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
                 if (firstCnt > 28) {
@@ -587,6 +653,7 @@ export default function App() {
                 }
                 commit(next);
               }}
+              onPlayPostseasonGame={handlePlayPostseasonGame}
               onAdvanceOffseasonMonth={() => {
                 const next = advanceOffseasonMonth(structuredClone(state));
                 const m = next.offseasonMonthsDone ?? 1;
@@ -597,7 +664,14 @@ export default function App() {
                 playSound('win');
                 commit(next, `${next.year} 시즌 개막!`);
               }}
-              onGoTab={setTab}
+              onGoTab={navigateTab}
+              onOpenOnboarding={() => setShowOnboarding(true)}
+              onDismissQuickstart={() => {
+                const next = structuredClone(state);
+                next.quickstartDismissed = true;
+                commit(next, '첫 시즌 체크리스트를 닫았습니다.', { forceSave: true });
+              }}
+              onReplayLog={(log) => setLiveMatchView({ log, isReplay: true })}
               onAutoFixRoster={() => {
                 const next = structuredClone(state);
                 const res = applyAiRosterAutoFix(next, next.userTeamId);
@@ -1770,9 +1844,58 @@ export default function App() {
               next.options = nextOpts;
               commit(next, '게임 옵션이 저장되었습니다.', { forceSave: true });
             }}
+            onOpenGuide={() => setShowOnboarding(true)}
             onClose={() => setShowOptions(false)}
           />
         )}
+
+        {showOnboarding && (
+          <OnboardingModal
+            userTeam={userTeam}
+            onComplete={() => {
+              setShowOnboarding(false);
+              if (!state.onboardingDone) {
+                const next = structuredClone(state);
+                next.onboardingDone = true;
+                commit(next, '단장 취임을 환영합니다! 첫 경기에 도전해 보세요.', { forceSave: true });
+              }
+            }}
+          />
+        )}
+
+        {liveMatchView && (() => {
+          const homeT = state.teams.find((t) => t.id === liveMatchView.log.homeId);
+          const awayT = state.teams.find((t) => t.id === liveMatchView.log.awayId);
+          const stdName = homeT ? (homeT.stadiumDeal ? homeT.stadiumDeal.stadiumFullName : homeT.stadiumBaseName) : '';
+          const canPlayNextRegular =
+            !liveMatchView.isReplay &&
+            liveMatchView.mode === 'regular' &&
+            state.phase === 'regular' &&
+            state.schedule.some((g) => g.day === state.day && !g.played && (g.homeId === userTeam.id || g.awayId === userTeam.id));
+          const canPlayNextPs =
+            !liveMatchView.isReplay &&
+            liveMatchView.mode === 'postseason' &&
+            state.phase === 'postseason';
+          return (
+            <LiveMatchModal
+              log={liveMatchView.log}
+              home={homeT}
+              away={awayT}
+              userTeamId={userTeam.id}
+              stadiumName={stdName}
+              isReplay={liveMatchView.isReplay}
+              onClose={() => setLiveMatchView(null)}
+              onPlayNext={
+                canPlayNextRegular
+                  ? () => handlePlayLiveDay(liveMatchView.tactic ?? 'default')
+                  : canPlayNextPs
+                  ? () => handlePlayPostseasonGame(liveMatchView.tactic ?? 'default')
+                  : undefined
+              }
+              nextLabel={canPlayNextPs ? '다음 포스트시즌 경기 직관' : `Day ${state.day} 다음 경기 직관`}
+            />
+          );
+        })()}
 
         {showSaveSlots && (
           <SaveSlotsModal
@@ -1801,7 +1924,7 @@ export default function App() {
 
         {/* Bottom 5-Tab Navigation */}
         <nav
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/80 backdrop-blur-md border-t px-2 pt-1.5 safe-pb transition-colors duration-500"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-30 bg-slate-950/85 backdrop-blur-md border-t px-2 pt-1 safe-pb transition-colors duration-500"
           style={{ borderTopColor: `${primary}55` }}
         >
           <div className="grid grid-cols-5">
@@ -1838,16 +1961,22 @@ export default function App() {
                     navigateTab(item.id as Tab);
                   }}
                   className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
-                    active ? 'text-emerald-400' : 'text-slate-500 hover:text-slate-300'
+                    active ? 'text-white' : 'text-slate-500 hover:text-slate-300'
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
+                  {active && (
+                    <span
+                      className="absolute -top-1 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full"
+                      style={{ backgroundColor: primary }}
+                    />
+                  )}
+                  <Icon className="w-5 h-5" style={active ? { color: primary === '#111827' ? '#34d399' : primary } : undefined} />
                   {item.badge > 0 && (
                     <span className="absolute top-1 right-3.5 min-w-[14px] h-[14px] px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black flex items-center justify-center">
                       {item.badge}
                     </span>
                   )}
-                  <span className="text-[10px] font-semibold mt-0.5">{item.label}</span>
+                  <span className={`text-[10px] mt-0.5 ${active ? 'font-black text-emerald-300' : 'font-semibold'}`}>{item.label}</span>
                 </button>
               );
             })}

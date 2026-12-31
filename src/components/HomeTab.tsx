@@ -1,16 +1,43 @@
 import React, { useState } from 'react';
-import { BatterPosition, GameLogSummary, GameState, Player, Team } from '../types/game';
-import { formatCash, getOwnerMissionProgress, getStandings } from '../sim/engine';
-import { Play, FastForward, Trophy, Heart, Wallet, Building2, Calendar, Newspaper, ShieldCheck, AlertTriangle, ClipboardList, UserMinus } from 'lucide-react';
+import { BatterPosition, GameLogSummary, GameState, LiveMatchTactic, Player, Team } from '../types/game';
+import { formatCash, getOwnerMissionProgress, getStandings, getTeamStarter } from '../sim/engine';
+import {
+  Play,
+  FastForward,
+  Trophy,
+  Heart,
+  Wallet,
+  Building2,
+  Calendar,
+  Newspaper,
+  ShieldCheck,
+  AlertTriangle,
+  ClipboardList,
+  UserMinus,
+  HelpCircle,
+  CheckCircle2,
+  Circle,
+  Radio,
+  X,
+} from 'lucide-react';
 import { BoxScoreModal } from './BoxScoreModal';
 import { PlayerModal } from './PlayerModal';
 import { EmblemVector, TeamLogo, TeamUniform } from './TeamVisuals';
+
+const LIVE_TACTIC_OPTIONS: { id: LiveMatchTactic; label: string; desc: string; activeCls: string }[] = [
+  { id: 'default', label: '기본', desc: '기존 전략', activeCls: 'bg-emerald-500 text-slate-950 border-emerald-400' },
+  { id: 'allOut', label: '🔥 총력전', desc: '투·타 +1.4 / 불펜 피로↑', activeCls: 'bg-rose-500 text-white border-rose-400' },
+  { id: 'power', label: '💣 강공', desc: '장타·홈런 노림수', activeCls: 'bg-amber-400 text-slate-950 border-amber-300' },
+  { id: 'smallball', label: '⚡ 스몰볼', desc: '도루·진루타 적극', activeCls: 'bg-sky-400 text-slate-950 border-sky-300' },
+];
 
 interface Props {
   state: GameState;
   userTeam: Team;
   onSimDays: (days: number) => void;
+  onPlayLiveDay: (tactic: LiveMatchTactic) => void;
   onAdvancePostseason: () => void;
+  onPlayPostseasonGame: (tactic: LiveMatchTactic) => void;
   onAdvanceOffseasonMonth: () => void;
   onStartNextSeason: () => void;
   onGoTab: (tab: 'home' | 'manage' | 'roster' | 'market' | 'records') => void;
@@ -25,13 +52,18 @@ interface Props {
   onGoTradePlayer?: (playerId: string) => void;
   onEmergencyRehab?: (playerId: string) => void;
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
+  onOpenOnboarding: () => void;
+  onDismissQuickstart: () => void;
+  onReplayLog: (log: GameLogSummary) => void;
 }
 
 export const HomeTab: React.FC<Props> = ({
   state,
   userTeam,
   onSimDays,
+  onPlayLiveDay,
   onAdvancePostseason,
+  onPlayPostseasonGame,
   onAdvanceOffseasonMonth,
   onStartNextSeason,
   onGoTab,
@@ -46,6 +78,9 @@ export const HomeTab: React.FC<Props> = ({
   onGoTradePlayer,
   onEmergencyRehab,
   onChangePrimaryPosition,
+  onOpenOnboarding,
+  onDismissQuickstart,
+  onReplayLog,
 }) => {
   const standings = getStandings(state.teams);
   const rank = standings.findIndex((t) => t.id === userTeam.id) + 1;
@@ -60,6 +95,7 @@ export const HomeTab: React.FC<Props> = ({
   const [inspectPlayer, setInspectPlayer] = useState<Player | null>(null);
   const [jerseyVariant, setJerseyVariant] = useState<'home' | 'away'>('home');
   const [hofNums, setHofNums] = useState<Record<string, string>>({});
+  const [liveTactic, setLiveTactic] = useState<LiveMatchTactic>('default');
   const firstCount = state.players.filter((p) => p.teamId === userTeam.id && p.rosterLevel === 1).length;
   const injuredCount = state.players.filter((p) => p.teamId === userTeam.id && p.injuryDays > 0).length;
   const offerCount = state.incomingOffers?.length ?? 0;
@@ -284,9 +320,74 @@ export const HomeTab: React.FC<Props> = ({
           >
             트레이드 오퍼 <b>{offerCount}건</b>
           </button>
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            className="ml-auto px-2.5 py-1 rounded-lg bg-slate-950/70 hover:bg-slate-800 border border-slate-700/80 text-[10px] text-sky-300 font-semibold flex items-center gap-1"
+          >
+            <HelpCircle className="w-3 h-3" /> 가이드
+          </button>
         </div>
         </div>
       </section>
+        );
+      })()}
+
+      {/* First-Season Quickstart Checklist */}
+      {state.archives.length === 0 && !state.quickstartDismissed && state.day <= 20 && (() => {
+        const qs = state.quickstartSteps ?? {};
+        const items = [
+          { key: 'roster', done: Boolean(qs.roster), label: '① 선수단 확인', sub: '1군 28명 · 라인업 점검', action: () => onGoTab('roster') },
+          {
+            key: 'liveMatch',
+            done: Boolean(qs.liveMatch),
+            label: '② 경기 라이브 직관',
+            sub: '작전 지시 & 중계 시청',
+            action: () => onPlayLiveDay(liveTactic),
+          },
+          { key: 'manage', done: Boolean(qs.manage), label: '③ 경영·스폰서 점검', sub: '스폰서 · 시설 확인', action: () => onGoTab('manage') },
+        ];
+        const doneCount = items.filter((i) => i.done).length;
+        return (
+          <section className="bg-gradient-to-br from-sky-500/10 via-slate-900 to-emerald-500/10 border border-sky-500/35 rounded-2xl p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-sky-200 flex items-center gap-1.5">
+                🚀 첫 시즌 빠른 시작 <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-200 tnum">{doneCount}/3</span>
+              </div>
+              <button
+                type="button"
+                onClick={onDismissQuickstart}
+                aria-label="체크리스트 닫기"
+                className="text-[10px] text-slate-400 hover:text-slate-200 flex items-center gap-0.5"
+              >
+                닫기 <X className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {items.map((it) => (
+                <button
+                  key={it.key}
+                  type="button"
+                  onClick={it.action}
+                  className={`rounded-xl border p-2 text-left transition active:scale-[0.98] ${
+                    it.done
+                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                      : 'bg-slate-950/70 border-slate-800 hover:border-sky-400/50 text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-1 text-[10px] font-bold">
+                    {it.done ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Circle className="w-3 h-3 text-slate-500 shrink-0" />
+                    )}
+                    <span className="truncate">{it.label}</span>
+                  </div>
+                  <div className="text-[9px] text-slate-400 mt-0.5 leading-tight">{it.sub}</div>
+                </button>
+              ))}
+            </div>
+          </section>
         );
       })()}
 
@@ -689,84 +790,238 @@ export const HomeTab: React.FC<Props> = ({
         </section>
       )}
 
-      {/* Simulation Controls */}
-      {state.phase === 'regular' && (
-        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs font-semibold text-slate-300">경기 진행</span>
-            <span className="text-[11px] text-slate-400">
+      {/* Simulation Controls & Today's Matchup Preview */}
+      {state.phase === 'regular' && (() => {
+        const nextGame = state.schedule.find(
+          (g) => g.day === state.day && !g.played && (g.homeId === userTeam.id || g.awayId === userTeam.id),
+        );
+        const mHome = nextGame ? teamById.get(nextGame.homeId) : undefined;
+        const mAway = nextGame ? teamById.get(nextGame.awayId) : undefined;
+        const mHomeSp = mHome ? getTeamStarter(mHome, state.players, mHome.record.wins + mHome.record.losses + mHome.record.draws) : null;
+        const mAwaySp = mAway ? getTeamStarter(mAway, state.players, mAway.record.wins + mAway.record.losses + mAway.record.draws) : null;
+        const isHomeToday = nextGame?.homeId === userTeam.id;
+        return (
+        <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 text-emerald-400" />
+              오늘의 경기 (Day {state.day})
+            </span>
+            <span className="text-[10px] text-slate-400">
               {state.tradeDeadlinePassed ? '트레이드 마감' : '트레이드 가능'}
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-2">
+
+          {nextGame && mHome && mAway && (
+            <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <TeamLogo branding={mAway.branding} size={34} />
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-100 truncate">{mAway.branding.shortName}</div>
+                    <div className="text-[9px] text-slate-400 truncate">
+                      선발 {mAwaySp?.name ?? '-'} {mAwaySp ? `(${mAwaySp.overall})` : ''}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-col items-center shrink-0">
+                  <span className="text-[10px] font-black text-amber-300">VS</span>
+                  <div className="flex items-center gap-1 mt-0.5">
+                    <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${isHomeToday ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/20 text-sky-300'}`}>
+                      {isHomeToday ? '홈' : '원정'}
+                    </span>
+                    {nextGame.isDerby && (
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 font-bold">
+                        🔥 더비
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1 text-right">
+                  <div className="min-w-0">
+                    <div className="text-xs font-black text-slate-100 truncate">{mHome.branding.shortName}</div>
+                    <div className="text-[9px] text-slate-400 truncate">
+                      선발 {mHomeSp?.name ?? '-'} {mHomeSp ? `(${mHomeSp.overall})` : ''}
+                    </div>
+                  </div>
+                  <TeamLogo branding={mHome.branding} size={34} />
+                </div>
+              </div>
+
+              {/* Single-Game Tactic Picker */}
+              <div className="grid grid-cols-4 gap-1 pt-1 border-t border-slate-800/80">
+                {LIVE_TACTIC_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setLiveTactic(opt.id)}
+                    title={opt.desc}
+                    className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                      liveTactic === opt.id
+                        ? opt.activeCls
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[9px] text-slate-400 text-center">
+                선택 작전: <b className="text-slate-200">{LIVE_TACTIC_OPTIONS.find((o) => o.id === liveTactic)?.desc}</b>
+              </div>
+            </div>
+          )}
+
+          {nextGame && (
+            <button
+              type="button"
+              disabled={firstCount > 28}
+              onClick={() => onPlayLiveDay(liveTactic)}
+              className={`w-full py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition ${
+                firstCount > 28
+                  ? 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-emerald-500 via-emerald-400 to-teal-400 text-slate-950 shadow-lg active:scale-[0.99]'
+              }`}
+            >
+              <Play className="w-4 h-4 fill-current" /> ⚾ 오늘 경기 직관 (라이브 중계)
+            </button>
+          )}
+
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               disabled={firstCount > 28}
               onClick={() => onSimDays(1)}
-              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-emerald-500 text-slate-950 active:scale-95'}`}
+              className={`py-2 rounded-xl font-bold text-[11px] flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
             >
-              <Play className="w-4 h-4 fill-current" /> 1일
+              <Play className="w-3.5 h-3.5 fill-current" /> 1일
             </button>
             <button
               disabled={firstCount > 28}
               onClick={() => onSimDays(7)}
-              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
+              className={`py-2 rounded-xl font-bold text-[11px] flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
             >
-              <FastForward className="w-4 h-4" /> 1주
+              <FastForward className="w-3.5 h-3.5" /> 1주
             </button>
             <button
               disabled={firstCount > 28}
               onClick={() => onSimDays(30)}
-              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
+              className={`py-2 rounded-xl font-bold text-[11px] flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-slate-800 hover:bg-slate-700 text-slate-100 active:scale-95'}`}
             >
-              <FastForward className="w-4 h-4" /> 1달
+              <FastForward className="w-3.5 h-3.5" /> 1달
             </button>
             <button
               disabled={firstCount > 28}
               onClick={() => onSimDays(150)}
-              className={`py-2.5 rounded-xl font-bold text-xs flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-indigo-500/90 hover:bg-indigo-400 text-white active:scale-95'}`}
+              className={`py-2 rounded-xl font-bold text-[11px] flex flex-col items-center gap-0.5 transition ${firstCount > 28 ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-indigo-500/85 hover:bg-indigo-400 text-white active:scale-95'}`}
             >
-              <Trophy className="w-4 h-4" /> 시즌끝
+              <Trophy className="w-3.5 h-3.5" /> 시즌끝
             </button>
           </div>
         </section>
-      )}
+        );
+      })()}
 
       {/* Postseason Panel */}
-      {state.phase === 'postseason' && (
-        <section className="bg-gradient-to-br from-amber-500/20 to-slate-900 border border-amber-500/40 rounded-2xl p-4 space-y-3">
+      {state.phase === 'postseason' && (() => {
+        const activeSeries = state.postseason[state.postseason.length - 1];
+        const userInActive = Boolean(activeSeries && (activeSeries.higherSeedId === userTeam.id || activeSeries.lowerSeedId === userTeam.id));
+        return (
+        <section className="bg-gradient-to-br from-amber-500/20 to-slate-900 border border-amber-500/45 rounded-2xl p-4 space-y-3 shadow-lg">
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-amber-300 flex items-center gap-1.5">
               <img src={trophySrc} alt="트로피" className="w-5 h-5 rounded object-cover border border-amber-300/50" /> 포스트시즌 진행 중
             </h3>
-            <span className="text-[11px] text-slate-300">KBO 스텝래더</span>
+            <span className="text-[11px] text-amber-200/80 font-semibold">KBO 스텝래더</span>
           </div>
           <div className="space-y-2">
             {state.postseason.map((s) => {
               const h = teamById.get(s.higherSeedId);
               const l = teamById.get(s.lowerSeedId);
               return (
-                <div key={s.round} className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800 text-xs flex items-center justify-between">
-                  <div>
-                    <div className="text-[10px] text-amber-300 font-semibold">{s.label}</div>
-                    <div className="font-bold mt-0.5">
-                      {h?.branding.shortName} {s.higherWins} : {s.lowerWins} {l?.branding.shortName}
+                <div key={s.round} className="bg-slate-950/75 rounded-xl p-2.5 border border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="text-amber-300 font-bold">{s.label}</span>
+                    <span className="text-slate-400">
+                      {s.winnerId ? `${teamById.get(s.winnerId)?.branding.shortName} 진출` : `${s.targetWins}선승제`}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {h && <TeamLogo branding={h.branding} size={26} />}
+                      <div className="min-w-0">
+                        <div className="font-bold truncate">{h?.branding.shortName}</div>
+                        <div className="flex items-center gap-0.5 mt-0.5">
+                          {Array.from({ length: s.targetWins }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              className={`w-2 h-2 rounded-full ${idx < s.higherWins ? 'bg-amber-400 shadow-[0_0_5px_rgba(251,191,36,0.7)]' : 'bg-slate-700'}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-black text-base text-slate-100 tnum shrink-0">
+                      {s.higherWins} : {s.lowerWins}
+                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0 justify-end text-right">
+                      <div className="min-w-0">
+                        <div className="font-bold truncate">{l?.branding.shortName}</div>
+                        <div className="flex items-center gap-0.5 mt-0.5 justify-end">
+                          {Array.from({ length: s.targetWins }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              className={`w-2 h-2 rounded-full ${idx < s.lowerWins ? 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.7)]' : 'bg-slate-700'}`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      {l && <TeamLogo branding={l.branding} size={26} />}
                     </div>
                   </div>
-                  <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                    {s.winnerId ? `${teamById.get(s.winnerId)?.branding.shortName} 진출` : `${s.targetWins}선승`}
-                  </span>
                 </div>
               );
             })}
           </div>
-          <button
-            onClick={onAdvancePostseason}
-            className="w-full py-3 rounded-xl bg-amber-400 text-slate-950 font-bold text-sm active:scale-[0.99] transition"
-          >
-            다음 포스트시즌 라운드 진행
-          </button>
+
+          {userInActive && activeSeries && !activeSeries.winnerId && (
+            <div className="grid grid-cols-4 gap-1">
+              {LIVE_TACTIC_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLiveTactic(opt.id)}
+                  title={opt.desc}
+                  className={`py-1 rounded-lg text-[10px] font-bold border transition ${
+                    liveTactic === opt.id
+                      ? opt.activeCls
+                      : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onPlayPostseasonGame(liveTactic)}
+              className="py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs active:scale-[0.99] transition"
+            >
+              ⚾ 1경기 라이브 직관
+            </button>
+            <button
+              type="button"
+              onClick={onAdvancePostseason}
+              className="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs active:scale-[0.99] transition"
+            >
+              라운드 빠른 진행
+            </button>
+          </div>
         </section>
-      )}
+        );
+      })()}
 
       {/* Offseason Panel */}
       {state.phase === 'offseason' && (() => {
@@ -894,24 +1149,33 @@ export const HomeTab: React.FC<Props> = ({
                   className="w-full text-left bg-slate-950/70 hover:bg-slate-800/60 border border-slate-800/80 rounded-xl p-2.5 text-xs transition"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold">
+                    <span className="font-bold tnum">
                       {away?.branding.shortName} {log.awayScore} : {log.homeScore} {home?.branding.shortName}
                     </span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        draw
-                          ? 'bg-slate-700 text-slate-200'
-                          : userWon
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      {draw ? '무승부' : userWon ? '승리' : '패배'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {log.playByPlay && log.playByPlay.length > 0 && (
+                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/35">
+                          ▶ 중계
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          draw
+                            ? 'bg-slate-700 text-slate-200'
+                            : userWon
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-300'
+                        }`}
+                      >
+                        {draw ? '무승부' : userWon ? '승리' : '패배'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between">
+                  <div className="text-[11px] text-slate-400 mt-1 flex items-center justify-between gap-2">
                     <span className="truncate max-w-[205px]">{log.topPerformer ?? log.highlights[0]}</span>
-                    <span>상세보기 →</span>
+                    <span className="shrink-0 tnum">
+                      {log.awayHits !== undefined && log.homeHits !== undefined ? `H ${log.awayHits}:${log.homeHits} · ` : ''}상세보기 →
+                    </span>
                   </div>
                 </button>
               );
@@ -925,6 +1189,15 @@ export const HomeTab: React.FC<Props> = ({
           log={selectedLog}
           home={teamById.get(selectedLog.homeId)}
           away={teamById.get(selectedLog.awayId)}
+          onReplay={
+            selectedLog.playByPlay && selectedLog.playByPlay.length > 0
+              ? () => {
+                  const target = selectedLog;
+                  setSelectedLog(null);
+                  onReplayLog(target);
+                }
+              : undefined
+          }
           onClose={() => setSelectedLog(null)}
         />
       )}

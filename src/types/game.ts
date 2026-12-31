@@ -533,6 +533,23 @@ export interface ScheduledGame {
   isDerby?: boolean;
 }
 
+export type LiveMatchTactic = 'default' | 'allOut' | 'power' | 'smallball';
+
+export interface MatchPlayEvent {
+  inning: number;
+  half: 'top' | 'bot';
+  outs: number; // 0..3 after play
+  bases: [boolean, boolean, boolean]; // 1B, 2B, 3B after play
+  awayScore: number;
+  homeScore: number;
+  batterName: string;
+  pitcherName: string;
+  result: 'HR' | '3B' | '2B' | '1B' | 'BB' | 'SO' | 'OUT' | 'GIDP' | 'SF' | 'SB' | 'CS' | 'ERR' | 'PITCH_CHANGE';
+  runsScored: number;
+  text: string;
+  excitement: 'normal' | 'key' | 'clutch' | 'homerun' | 'walkoff';
+}
+
 export interface GameLogSummary {
   day: number;
   homeId: string;
@@ -545,6 +562,18 @@ export interface GameLogSummary {
   seriesLabel?: string;
   inningScores?: { away: number[]; home: number[] };
   topPerformer?: string;
+  homeHits?: number;
+  awayHits?: number;
+  homeErrors?: number;
+  awayErrors?: number;
+  homeStarter?: string;
+  awayStarter?: string;
+  winningPitcher?: string;
+  losingPitcher?: string;
+  savePitcher?: string;
+  isDerby?: boolean;
+  tacticUsed?: LiveMatchTactic;
+  playByPlay?: MatchPlayEvent[];
 }
 
 export interface MediaArticle {
@@ -711,4 +740,7 @@ export interface GameState {
   intlScoutYear?: number;
   intlSignedYear?: number;
   vipOverseasAuction?: VipOverseasAuction | null;
+  onboardingDone?: boolean;
+  quickstartDismissed?: boolean;
+  quickstartSteps?: { roster?: boolean; liveMatch?: boolean; manage?: boolean };
 }

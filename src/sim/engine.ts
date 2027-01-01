@@ -90,24 +90,125 @@ export function formatCash(eok: number, decimals = 1, compact = false): string {
   if (rem === 0) return `${sign}${jo}조`;
   return `${sign}${jo}조 ${decimals === 0 ? Math.round(rem).toLocaleString() : rem.toFixed(decimals)}억`;
 }
-export const CORP_LEVEL_COSTS = [250, 320, 420] as const;
-export const CORP_ANNUAL_SUPPORT = [0, 32, 50, 72] as const;
-export const CORP_LEVEL_NAMES = ['미창단', 'Lv.1 자체 기업', 'Lv.2 대기업 그룹', 'Lv.3 글로벌 홀딩스'] as const;
+/** 창단(Lv.1) 비용 + Lv.2~7 승급 비용 (6단계 레벨업) */
+export const CORP_LEVEL_COSTS = [250, 300, 380, 480, 620, 800, 1050] as const;
+export const CORP_MAX_LEVEL = 7;
+export const CORP_ANNUAL_SUPPORT = [0, 30, 40, 52, 66, 82, 100, 122] as const;
+export const CORP_LEVEL_NAMES = [
+  '미창단',
+  'Lv.1 스타트업',
+  'Lv.2 지방 소기업',
+  'Lv.3 중소기업',
+  'Lv.4 중견기업',
+  'Lv.5 대기업 계열사',
+  'Lv.6 대기업',
+  'Lv.7 글로벌 기업',
+] as const;
+export const CORP_LEVEL_TITLES: Record<number, string> = {
+  4: '중견그룹 구단',
+  6: '재계 대표 구단',
+  7: '글로벌 그룹 구단',
+};
 export const CORP_RENAME_COST = 10;
-export const CORP_INDUSTRIES = ['IT·AI', '금융·투자', '유통·엔터', '반도체·제조', '바이오·헬스', '글로벌 홀딩스'] as const;
+export const CORP_INDUSTRIES = [
+  'IT·AI',
+  '금융·투자',
+  '유통·엔터',
+  '반도체·제조',
+  '바이오·헬스',
+  '게임·콘텐츠',
+  '모빌리티·자동차',
+  '에너지·화학',
+  '식품·외식',
+  '조선·해운',
+  '건설·부동산',
+  '글로벌 홀딩스',
+] as const;
 
-export function getOwnCorpModifiers(team: Team): {
+export const CORP_SPECIALTY_INFO: Record<CorpSpecialty, { label: string; icon: string; desc: string }> = {
+  ad_boost: { label: '광고·중계 극대화', icon: '📺', desc: '중계·광고 수입 대폭↑, 굿즈↑' },
+  cost_cut: { label: '비용·사치세 절감', icon: '🧾', desc: '코치·시설 유지비↓, 사치세 감면' },
+  youth_dev: { label: '유망주 육성 투자', icon: '🌱', desc: '전 선수 시즌 성장↑, 스카우트↑' },
+  fan_media: { label: '팬덤·마케팅', icon: '📣', desc: '관중 동원↑, 굿즈·사업수익↑' },
+  global_scout: { label: '글로벌 스카우트', icon: '🌏', desc: '스카우트 정확도↑, 국제 스카우트 비용↓' },
+  balanced: { label: '균형 종합 경영', icon: '⚖️', desc: '모든 혜택을 고르게 (각각은 약함)' },
+};
+
+/** 레벨별 그룹 전용 활동 (시즌당 1회) */
+export type CorpActionKind = 'staffDay' | 'trainingCamp' | 'groupSponsor' | 'globalCampaign';
+export const CORP_ACTIONS: Record<
+  CorpActionKind,
+  { label: string; icon: string; minLevel: number; cost: number; desc: string }
+> = {
+  staffDay: { label: '임직원 단체 관람', icon: '🎟️', minLevel: 2, cost: 5, desc: '팬심 +3 · 열기 +5' },
+  trainingCamp: { label: '그룹 연수원 합숙', icon: '🏕️', minLevel: 3, cost: 8, desc: '케미 +5 · 1군 피로 -15' },
+  groupSponsor: { label: '계열사 특별 협찬', icon: '💼', minLevel: 4, cost: 0, desc: '즉시 현금 지원 (레벨 비례) · 팬심 -1' },
+  globalCampaign: { label: '글로벌 그룹 캠페인', icon: '🌐', minLevel: 6, cost: 20, desc: '팬심 +5 · 열기 +8 · 주전 유명도 +3' },
+};
+export function getCorpGroupSponsorAmount(level: number): number {
+  return 8 + clamp(level, 1, CORP_MAX_LEVEL) * 3;
+}
+
+export interface OwnCorpModifiers {
   active: boolean;
   level: number;
   adRevMult: number;
   goodsBizMult: number;
   costCutMult: number;
   luxuryTaxMult: number;
+  attendMult: number;
+  devBoost: number;
+  scoutBonus: number;
+  intlDiscountPct: number;
   adBoostPct: number;
   goodsBoostPct: number;
   costCutPct: number;
   taxCutPct: number;
-} {
+  attendBoostPct: number;
+}
+
+/** 특화 전략별 Lv.7 최대치 (Lv.1은 최대치의 25%, 레벨당 선형 증가) */
+const CORP_SPECIALTY_MAX: Record<
+  CorpSpecialty,
+  { ad: number; goods: number; cut: number; tax: number; attend: number; dev: number; scout: number; intl: number }
+> = {
+  ad_boost: { ad: 0.65, goods: 0.3, cut: 0.12, tax: 0, attend: 0.03, dev: 0, scout: 0, intl: 0 },
+  cost_cut: { ad: 0.22, goods: 0, cut: 0.5, tax: 0.3, attend: 0, dev: 0, scout: 0, intl: 0 },
+  youth_dev: { ad: 0.2, goods: 0.05, cut: 0.12, tax: 0.05, attend: 0, dev: 0.9, scout: 6, intl: 10 },
+  fan_media: { ad: 0.3, goods: 0.55, cut: 0.08, tax: 0, attend: 0.12, dev: 0, scout: 0, intl: 0 },
+  global_scout: { ad: 0.2, goods: 0.08, cut: 0.12, tax: 0.05, attend: 0.02, dev: 0.25, scout: 14, intl: 40 },
+  balanced: { ad: 0.38, goods: 0.2, cut: 0.28, tax: 0.18, attend: 0.04, dev: 0.3, scout: 4, intl: 10 },
+};
+
+export function getOwnCorpModifiersFor(level: number, specialty: CorpSpecialty): OwnCorpModifiers {
+  const lv = clamp(Math.round(level), 1, CORP_MAX_LEVEL);
+  const f = 0.25 + (0.75 * (lv - 1)) / (CORP_MAX_LEVEL - 1);
+  const m = CORP_SPECIALTY_MAX[specialty] ?? CORP_SPECIALTY_MAX.balanced;
+  const ad = m.ad * f;
+  const goods = m.goods * f;
+  const cut = m.cut * f;
+  const tax = m.tax * f;
+  const attend = m.attend * f;
+  return {
+    active: true,
+    level: lv,
+    adRevMult: 1 + ad,
+    goodsBizMult: 1 + goods,
+    costCutMult: 1 - cut,
+    luxuryTaxMult: 1 - tax,
+    attendMult: 1 + attend,
+    devBoost: Math.round(m.dev * f * 100) / 100,
+    scoutBonus: Math.round(m.scout * f),
+    intlDiscountPct: Math.round(m.intl * f),
+    adBoostPct: Math.round(ad * 100),
+    goodsBoostPct: Math.round(goods * 100),
+    costCutPct: Math.round(cut * 100),
+    taxCutPct: Math.round(tax * 100),
+    attendBoostPct: Math.round(attend * 100),
+  };
+}
+
+export function getOwnCorpModifiers(team: Team): OwnCorpModifiers {
   const corp = team.ownCorporation;
   if (!corp || !team.namingSponsor?.isOwnCorp) {
     return {
@@ -117,63 +218,18 @@ export function getOwnCorpModifiers(team: Team): {
       goodsBizMult: 1,
       costCutMult: 1,
       luxuryTaxMult: 1,
+      attendMult: 1,
+      devBoost: 0,
+      scoutBonus: 0,
+      intlDiscountPct: 0,
       adBoostPct: 0,
       goodsBoostPct: 0,
       costCutPct: 0,
       taxCutPct: 0,
+      attendBoostPct: 0,
     };
   }
-  const lv = clamp(corp.level, 1, 3);
-  if (corp.specialty === 'ad_boost') {
-    const ad = [0, 0.2, 0.35, 0.5][lv];
-    const goods = [0, 0.1, 0.18, 0.28][lv];
-    const cut = [0, 0.05, 0.1, 0.15][lv];
-    return {
-      active: true,
-      level: lv,
-      adRevMult: 1 + ad,
-      goodsBizMult: 1 + goods,
-      costCutMult: 1 - cut,
-      luxuryTaxMult: 1,
-      adBoostPct: Math.round(ad * 100),
-      goodsBoostPct: Math.round(goods * 100),
-      costCutPct: Math.round(cut * 100),
-      taxCutPct: 0,
-    };
-  }
-  if (corp.specialty === 'cost_cut') {
-    const ad = [0, 0.08, 0.15, 0.22][lv];
-    const cut = [0, 0.22, 0.35, 0.48][lv];
-    const taxCut = [0, 0.2, 0.35, 0.5][lv];
-    return {
-      active: true,
-      level: lv,
-      adRevMult: 1 + ad,
-      goodsBizMult: 1,
-      costCutMult: 1 - cut,
-      luxuryTaxMult: 1 - taxCut,
-      adBoostPct: Math.round(ad * 100),
-      goodsBoostPct: 0,
-      costCutPct: Math.round(cut * 100),
-      taxCutPct: Math.round(taxCut * 100),
-    };
-  }
-  const ad = [0, 0.15, 0.25, 0.38][lv];
-  const goods = [0, 0.06, 0.12, 0.18][lv];
-  const cut = [0, 0.14, 0.24, 0.34][lv];
-  const taxCut = [0, 0.1, 0.2, 0.3][lv];
-  return {
-    active: true,
-    level: lv,
-    adRevMult: 1 + ad,
-    goodsBizMult: 1 + goods,
-    costCutMult: 1 - cut,
-    luxuryTaxMult: 1 - taxCut,
-    adBoostPct: Math.round(ad * 100),
-    goodsBoostPct: Math.round(goods * 100),
-    costCutPct: Math.round(cut * 100),
-    taxCutPct: Math.round(taxCut * 100),
-  };
+  return getOwnCorpModifiersFor(corp.level, corp.specialty);
 }
 
 function buildOwnCorpNamingSponsor(corp: OwnCorporation): NamingSponsor {
@@ -182,7 +238,7 @@ function buildOwnCorpNamingSponsor(corp: OwnCorporation): NamingSponsor {
     name: corp.name,
     tier: 5,
     industry: corp.industry,
-    annualSupport: CORP_ANNUAL_SUPPORT[clamp(corp.level, 1, 3)],
+    annualSupport: CORP_ANNUAL_SUPPORT[clamp(corp.level, 1, CORP_MAX_LEVEL)],
     bonusTarget: 'none',
     bonusGoalType: 'none',
     bonusAmount: 0,
@@ -190,7 +246,7 @@ function buildOwnCorpNamingSponsor(corp: OwnCorporation): NamingSponsor {
     pressure: 0,
     isOwnCorp: true,
     unlocked: true,
-    description: '구단 자체 모기업 직영 운영 (광고·비용 혜택 적용)',
+    description: `구단 자체 모기업 직영 (${CORP_LEVEL_NAMES[clamp(corp.level, 1, CORP_MAX_LEVEL)]} · ${CORP_SPECIALTY_INFO[corp.specialty]?.label ?? '균형'})`,
   };
 }
 export const YOUTH_ACADEMY_COSTS = [180, 110, 190] as const;
@@ -338,13 +394,36 @@ export function calcFacilityUpkeep(f: Facilities, biz?: Team['businessUpgrades']
   );
 }
 
+export interface LuxuryTaxSlice {
+  label: string; // e.g. '0~10%'
+  rate: number; // 0.3 = 30%
+  amount: number; // 해당 구간 초과금 (억)
+  tax: number; // 해당 구간 세액 (억)
+}
+
 export interface LuxuryTaxBreakdown {
   overAmount: number;
   overPct: number;
   bracketLabel: string;
   baseTax: number;
   repeatMult: number;
+  corpCutPct: number;
+  slices: LuxuryTaxSlice[];
   totalTax: number;
+}
+
+/** 사치세 누진 구간: 캡 대비 초과율 10%p 단위 (마지막 구간은 무제한) */
+export const LUXURY_TAX_BRACKETS: { from: number; to: number | null; rate: number }[] = [
+  { from: 0, to: 0.1, rate: 0.3 },
+  { from: 0.1, to: 0.2, rate: 0.5 },
+  { from: 0.2, to: 0.3, rate: 1.0 },
+  { from: 0.3, to: 0.4, rate: 2.0 },
+  { from: 0.4, to: null, rate: 4.0 },
+];
+/** 연속 초과 배수: 1년차 ×1, 연속 2년 ×2, 연속 3년 ×4, 연속 4년+ ×8 */
+export const LUXURY_REPEAT_MULTS = [1, 2, 4, 8] as const;
+export function getLuxuryRepeatMult(priorConsecutiveYears: number): number {
+  return LUXURY_REPEAT_MULTS[clamp(Math.floor(priorConsecutiveYears), 0, 3)];
 }
 
 export function calcProgressiveLuxuryTax(
@@ -353,6 +432,7 @@ export function calcProgressiveLuxuryTax(
   consecutiveOverYears = 0,
   corpTaxMult = 1.0,
 ): LuxuryTaxBreakdown {
+  const repeatMult = getLuxuryRepeatMult(consecutiveOverYears);
   if (payroll <= salaryCap || salaryCap <= 0) {
     return {
       overAmount: 0,
@@ -360,46 +440,39 @@ export function calcProgressiveLuxuryTax(
       bracketLabel: '캡 이내',
       baseTax: 0,
       repeatMult: 1,
+      corpCutPct: 0,
+      slices: [],
       totalTax: 0,
     };
   }
-  const overAmount = Math.round((payroll - salaryCap) * 10) / 10;
-  const overPct = Math.round(((payroll - salaryCap) / salaryCap) * 1000) / 10;
-  const b1 = salaryCap * 0.1; // 0% ~ +10%
-  const b2 = salaryCap * 0.15; // +10% ~ +25%
-  const b3 = salaryCap * 0.2; // +25% ~ +45%
+  const overRaw = payroll - salaryCap;
+  const overAmount = Math.round(overRaw * 10) / 10;
+  const overPct = Math.round((overRaw / salaryCap) * 1000) / 10;
 
-  let rem = overAmount;
+  const slices: LuxuryTaxSlice[] = [];
   let baseTax = 0;
-  const t1 = Math.min(rem, b1);
-  baseTax += t1 * 0.6;
-  rem -= t1;
-  if (rem > 0) {
-    const t2 = Math.min(rem, b2);
-    baseTax += t2 * 1.3;
-    rem -= t2;
-  }
-  if (rem > 0) {
-    const t3 = Math.min(rem, b3);
-    baseTax += t3 * 2.4;
-    rem -= t3;
-  }
-  if (rem > 0) {
-    baseTax += rem * 4.0;
-  }
+  let topIdx = 0;
+  LUXURY_TAX_BRACKETS.forEach((b, idx) => {
+    const lo = salaryCap * b.from;
+    const hi = b.to === null ? Infinity : salaryCap * b.to;
+    const amt = Math.max(0, Math.min(overRaw, hi) - lo);
+    if (amt <= 0) return;
+    topIdx = idx;
+    const tax = amt * b.rate;
+    baseTax += tax;
+    slices.push({
+      label: b.to === null ? `${Math.round(b.from * 100)}%+` : `${Math.round(b.from * 100)}~${Math.round(b.to * 100)}%`,
+      rate: b.rate,
+      amount: Math.round(amt * 10) / 10,
+      tax: Math.round(tax * 10) / 10,
+    });
+  });
+  const topRate = LUXURY_TAX_BRACKETS[topIdx].rate;
+  const bracketLabel = `${topIdx + 1}구간 (최고 ${Math.round(topRate * 100)}%)`;
 
-  const bracketLabel =
-    overPct > 45
-      ? '4구간 (400% 징벌)'
-      : overPct > 25
-      ? '3구간 (240%)'
-      : overPct > 10
-      ? '2구간 (130%)'
-      : '1구간 (60%)';
-
-  const repeatMult =
-    consecutiveOverYears >= 3 ? 1.9 : consecutiveOverYears === 2 ? 1.55 : consecutiveOverYears === 1 ? 1.25 : 1.0;
-  const effCorpCut = Math.max(0.72, corpTaxMult);
+  // 자체 모기업 사치세 감면 (최대 30%까지만 인정)
+  const effCorpCut = clamp(corpTaxMult, 0.7, 1);
+  const corpCutPct = Math.round((1 - effCorpCut) * 100);
   const totalTax = Math.round(baseTax * repeatMult * effCorpCut * 10) / 10;
   return {
     overAmount,
@@ -407,6 +480,8 @@ export function calcProgressiveLuxuryTax(
     bracketLabel,
     baseTax: Math.round(baseTax * 10) / 10,
     repeatMult,
+    corpCutPct,
+    slices,
     totalTax,
   };
 }
@@ -744,11 +819,79 @@ export function getEffectiveStrategy(team: Team): { strategy: Strategy; synergy:
   return { strategy: team.strategy, synergy };
 }
 
+/**
+ * 코치 능력치 → 보정 곡선 (비선형). 60 = 0 기준.
+ * 40: -4.5 · 50: -2.1 · 60: 0 · 70: +1.8 · 80: +4.1 · 85: +5.5 · 90: +7.4 · 95: +9.3
+ */
+export function getCoachRatingCurve(rating: number): number {
+  const r = clamp(rating, 30, 99);
+  return (
+    (r - 60) * 0.18 +
+    Math.max(0, r - 75) * 0.1 +
+    Math.max(0, r - 85) * 0.1 -
+    Math.max(0, 55 - r) * 0.06
+  );
+}
+
+export function getCoachTier(rating: number): { tier: 'S' | 'A' | 'B' | 'C' | 'D'; cls: string } {
+  if (rating >= 88) return { tier: 'S', cls: 'text-amber-300' };
+  if (rating >= 80) return { tier: 'A', cls: 'text-emerald-300' };
+  if (rating >= 70) return { tier: 'B', cls: 'text-sky-300' };
+  if (rating >= 60) return { tier: 'C', cls: 'text-slate-300' };
+  return { tier: 'D', cls: 'text-rose-300' };
+}
+
+export function getMedicalInjuryFactor(rating: number): number {
+  return clamp(1 - getCoachRatingCurve(rating) * 0.045, 0.6, 1.2);
+}
+export function getMedicalRehabChance(rating: number, style?: string): number {
+  const base = clamp((rating - 62) * 0.022, 0, 0.6);
+  return style === 'rehab' ? Math.max(0.65, base + 0.2) : base;
+}
+export function getScoutAccuracyPct(rating: number, style?: string): number {
+  const eff = style === 'proScout' ? rating + 10 : rating;
+  return Math.round(clamp((eff - 40) / 55, 0.15, 0.96) * 100);
+}
+
 export function getCoachBonus(team: Team, role: 'manager' | 'hitting' | 'pitching' | 'development' | 'scout' | 'medical'): number {
   const c = team.coaches.find((x) => x.role === role);
-  if (!c) return 0;
-  return (c.rating - 60) * 0.14; // approx -2.5 to +4.5
+  if (!c) return -1.5;
+  return getCoachRatingCurve(c.rating);
 }
+
+/** 코치 1명의 현재 능력치 기반 실제 보정 요약 (UI 표시용) */
+export function getCoachEffectSummary(coach: Pick<Coach, 'role' | 'rating' | 'style'>): string {
+  const curve = getCoachRatingCurve(coach.rating);
+  const sgn = (v: number, d = 1) => `${v >= 0 ? '+' : ''}${v.toFixed(d)}`;
+  switch (coach.role) {
+    case 'manager':
+      return `경기력 타·투 ${sgn(curve * 0.3)} · 팀 케미 관리`;
+    case 'hitting':
+      return `팀 타격 보정 ${sgn(curve)}`;
+    case 'pitching':
+      return `팀 투구 보정 ${sgn(curve)}`;
+    case 'development':
+      return `시즌 성장 ${sgn(curve * 0.15, 2)} (전 선수)`;
+    case 'scout':
+      return `스카우트 정확도 ${getScoutAccuracyPct(coach.rating, coach.style)}%`;
+    case 'medical':
+      return `부상률 ×${getMedicalInjuryFactor(coach.rating).toFixed(2)} · 추가회복 ${Math.round(
+        getMedicalRehabChance(coach.rating, coach.style) * 100,
+      )}%`;
+    default:
+      return '';
+  }
+}
+
+export const COACH_EFFECT_TIPS: string[] = [
+  '능력치 60이 기준(보정 0)이며, 75·85를 넘을 때마다 보정 폭이 가파르게 커집니다 (S급 88+ ≈ 평균 코치의 3~4배).',
+  '55 미만 코치는 오히려 마이너스 보정이 붙습니다. 공석이면 -1.5 패널티가 적용됩니다.',
+  '감독: 타격·투구 양쪽에 보정의 30%를 동시 적용 + 스타일(분석/승부사/육성) 효과.',
+  '타격·투수 코치: 매 경기 팀 타격/투구 수치에 직접 가산 (80 → +4.1, 90 → +7.4).',
+  '육성 코치: 시즌 종료 성장치에 가산 — 젊은 선수 많은 팀일수록 체감이 큽니다.',
+  '스카우트: 드래프트·외인·트레이드 대상 정보 정확도 (40 → 15%, 95 → 96%).',
+  '의료 코치: 부상 발생률 감소 + 부상 중 하루 추가 회복 확률 (재활 스타일은 최소 65%).',
+];
 
 export function getStandings(teams: Team[]): Team[] {
   return [...teams].sort((a, b) => {
@@ -1277,6 +1420,7 @@ export function simulateMatch(
 
   const hHitB =
     getCoachBonus(home, 'hitting') +
+    getCoachBonus(home, 'manager') * 0.3 +
     (home.chemistry - 65) * 0.05 +
     1.2 +
     hAllOutBoost +
@@ -1286,6 +1430,7 @@ export function simulateMatch(
     (hHitStyle === 'contactEye' || hHitStyle === 'powerHit' ? 1.3 : 0);
   const aHitB =
     getCoachBonus(away, 'hitting') +
+    getCoachBonus(away, 'manager') * 0.3 +
     (away.chemistry - 65) * 0.05 +
     aAllOutBoost +
     aDiffBoost +
@@ -1294,6 +1439,7 @@ export function simulateMatch(
     (aHitStyle === 'contactEye' || aHitStyle === 'powerHit' ? 1.3 : 0);
   const hPitB =
     getCoachBonus(home, 'pitching') +
+    getCoachBonus(home, 'manager') * 0.3 +
     (home.chemistry - 65) * 0.04 +
     hAllOutBoost +
     hDiffBoost +
@@ -1302,6 +1448,7 @@ export function simulateMatch(
     (hPitStyle === 'velocity' || hPitStyle === 'controlMaster' || hPitStyle === 'breakingMaster' ? 1.4 : 0);
   const aPitB =
     getCoachBonus(away, 'pitching') +
+    getCoachBonus(away, 'manager') * 0.3 +
     (away.chemistry - 65) * 0.04 +
     aAllOutBoost +
     aDiffBoost +
@@ -2067,7 +2214,7 @@ export function simulateMatch(
       const medCoach = team.coaches.find((c) => c.role === 'medical');
       const medRating = medCoach?.rating ?? 55;
       const preventiveMult = medCoach?.style === 'preventive' ? 0.8 : 1.0;
-      const medFactor = clamp(1 - (medRating - 50) * 0.008, 0.68, 1.15) * preventiveMult;
+      const medFactor = (medCoach ? getMedicalInjuryFactor(medRating) : 1.12) * preventiveMult;
       const trainingReduction = (1 - (team.facilities.trainingLevel - 1) * 0.1) * medFactor;
       const travelLv = team.facilities.travelLevel ?? 0;
       const travelMult = travelLv >= 2 ? (isAway ? 0.65 : 0.88) : travelLv === 1 ? (isAway ? 0.82 : 0.94) : 1.0;
@@ -2142,7 +2289,8 @@ export function simulateMatch(
       localBoost *
       retiredBoost *
       heritageBoost *
-      landmarkBoost,
+      landmarkBoost *
+      getOwnCorpModifiers(home).attendMult,
     0.18,
     0.98,
   );
@@ -2300,7 +2448,7 @@ export function recoverTeams(teams: Team[], players: Player[]): void {
     const medRating = medCoach?.rating ?? 55;
     if (p.injuryDays > 0) {
       const futuresLv = p.rosterLevel === 2 ? (t?.facilities.futuresComplexLevel ?? 0) : 0;
-      const rehabChance = (medCoach?.style === 'rehab' ? 0.65 : medRating >= 70 ? 0.35 : 0) + futuresLv * 0.15;
+      const rehabChance = (medCoach ? getMedicalRehabChance(medRating, medCoach.style) : 0) + futuresLv * 0.15;
       const extraHeal = Math.random() < rehabChance ? 1 : 0;
       p.injuryDays = Math.max(0, p.injuryDays - 1 - extraHeal);
       if (p.injuryDays === 0) {
@@ -3327,7 +3475,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
           : Math.min(0.65, p.stats.pa * 0.0025)
         : 0;
     const devBoost =
-      (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.12 : 0) +
+      (team ? (team.facilities.farmLevel - 1) * 0.2 + getCoachBonus(team, 'development') * 0.15 + getOwnCorpModifiers(team).devBoost : 0) +
       youthStyleBonus +
       academyBonus +
       futuresBonus +
@@ -4120,7 +4268,8 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
       localBoost *
       retiredBoost *
       heritageBoost *
-      landmarkBoost,
+      landmarkBoost *
+      getOwnCorpModifiers(team).attendMult,
     0.18,
     0.98,
   );
@@ -5459,7 +5608,7 @@ export function getTeamFame(team: Team, players: Player[]): number {
   const heritageFame = (team.facilities.museumLevel ?? 0) * 3 + (team.facilities.statuesCount ?? 0) * 1.5;
   const landmarkFame = (team.facilities.landmarkStage ?? 0) * 2;
   const corpMod = getOwnCorpModifiers(team);
-  const corpFame = corpMod.active ? corpMod.level * 2 : 0;
+  const corpFame = corpMod.active ? Math.round(corpMod.level * 1.5) : 0;
   return Math.min(99, top.reduce((a, b) => a + b, 0) / top.length + retiredBonus + heritageFame + landmarkFame + corpFame);
 }
 
@@ -5877,6 +6026,10 @@ export function calcPayrollAndTax(state: GameState, teamId: string, extraSalary 
     overPct: lux.overPct,
     bracketLabel: lux.bracketLabel,
     repeatMult: lux.repeatMult,
+    baseTax: lux.baseTax,
+    corpCutPct: lux.corpCutPct,
+    slices: lux.slices,
+    streak: team?.luxuryTaxStreak ?? 0,
     tax: lux.totalTax,
   };
 }
@@ -7041,13 +7194,17 @@ export function hasUnlock(state: GameState | undefined, id: UnlockId): boolean {
 }
 
 export function getIntlScoutCost(state?: GameState): number {
-  return hasUnlock(state, 'global_scout_network') ? 30 : INTL_AMATEUR_SCOUT_COST;
+  const base = hasUnlock(state, 'global_scout_network') ? 30 : INTL_AMATEUR_SCOUT_COST;
+  const team = state?.teams.find((t) => t.id === state.userTeamId);
+  const disc = team ? getOwnCorpModifiers(team).intlDiscountPct : 0;
+  return Math.round(base * (1 - disc / 100));
 }
 
 export function getEffectiveScoutRating(team: Team | undefined, state?: GameState): number {
   const base = team?.coaches.find((c) => c.role === 'scout')?.rating ?? 55;
   const bonus = hasUnlock(state, 'scout_accuracy_boost') ? 15 : 0;
-  return clamp(base + bonus, 20, 99);
+  const corpBonus = team ? getOwnCorpModifiers(team).scoutBonus : 0;
+  return clamp(base + bonus + corpBonus, 20, 99);
 }
 
 const SEASON_QUEST_DEFS: Record<
@@ -7956,7 +8113,7 @@ export function foundOwnCorporation(
   titles.add('자체 모기업 구단');
   t.clubTitles = [...titles];
 
-  const specKor = specialty === 'ad_boost' ? '광고 수입 증대' : specialty === 'cost_cut' ? '비용·세금 절감' : '균형 경영';
+  const specKor = CORP_SPECIALTY_INFO[specialty]?.label ?? '균형 종합 경영';
   const msg = `[기업 창단!] ${name}(${t.ownCorporation.industry} · ${specKor}) 창단 및 구단 직영 전환! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[1]}억${relocNote})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   pushMediaArticle(state, state.day, 'business', `[역사적 발표] ${t.branding.fullName}, 자체 모기업 '${name}' 출범 선언!${relocNote}`, 'pos');
@@ -7967,7 +8124,7 @@ export function upgradeOwnCorporation(state: GameState): { ok: boolean; message:
   const t = state.teams.find((x) => x.id === state.userTeamId);
   if (!t || !t.ownCorporation) return { ok: false, message: '창단된 자체 기업이 없습니다.' };
   const curLv = t.ownCorporation.level;
-  if (curLv >= 3) return { ok: false, message: '이미 최고 등급(Lv.3 글로벌 홀딩스)입니다.' };
+  if (curLv >= CORP_MAX_LEVEL) return { ok: false, message: `이미 최고 등급(${CORP_LEVEL_NAMES[CORP_MAX_LEVEL]})입니다.` };
 
   const cost = CORP_LEVEL_COSTS[curLv];
   if (t.finances.cash < cost) {
@@ -7981,13 +8138,14 @@ export function upgradeOwnCorporation(state: GameState): { ok: boolean; message:
     t.namingSponsor = buildOwnCorpNamingSponsor(t.ownCorporation);
   }
   t.fanLoyalty = clamp(t.fanLoyalty + 5, getFanLoyaltyFloor(t), 100);
-  if (nextLv >= 3) {
+  const newTitle = CORP_LEVEL_TITLES[nextLv];
+  if (newTitle) {
     const titles = new Set(t.clubTitles ?? []);
-    titles.add('글로벌 그룹 구단');
+    titles.add(newTitle);
     t.clubTitles = [...titles];
   }
 
-  const msg = `[그룹 확장] ${t.ownCorporation.name} ${CORP_LEVEL_NAMES[nextLv]} 도약! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[nextLv]}억${nextLv >= 3 ? ' · "글로벌 그룹 구단" 칭호!' : ''})`;
+  const msg = `[그룹 성장] ${t.ownCorporation.name} ${CORP_LEVEL_NAMES[nextLv]} 도약! (-${cost}억 · 연 자체지원 ${CORP_ANNUAL_SUPPORT[nextLv]}억${newTitle ? ` · "${newTitle}" 칭호!` : ''})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   pushMediaArticle(state, state.day, 'business', `[그룹 도약] ${t.ownCorporation.name}, ${CORP_LEVEL_NAMES[nextLv]} 체제로 대규모 증자!`, 'pos');
   return { ok: true, message: msg };
@@ -8030,12 +8188,7 @@ export function updateOwnCorporation(
     t.branding.fullName = formatTeamFullName(regShort, nextName, t.branding.baseName, true);
   }
 
-  const specKor =
-    t.ownCorporation.specialty === 'ad_boost'
-      ? '광고 수입 증대'
-      : t.ownCorporation.specialty === 'cost_cut'
-      ? '비용·세금 절감'
-      : '균형 경영';
+  const specKor = CORP_SPECIALTY_INFO[t.ownCorporation.specialty]?.label ?? '균형 종합 경영';
   const msg = `[기업 개편] ${t.ownCorporation.name} (${t.ownCorporation.industry} · ${specKor}${relocNote}) 변경 완료 (-${totalCost}억)`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
   if (relocNote) {
@@ -8067,7 +8220,57 @@ export function activateOwnCorporationSponsor(state: GameState): { ok: boolean; 
   return { ok: true, message: msg };
 }
 
+/** 모기업 레벨별 그룹 전용 활동 (시즌당 각 1회) */
+export function runOwnCorpAction(state: GameState, kind: CorpActionKind): { ok: boolean; message: string } {
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t || !t.ownCorporation) return { ok: false, message: '창단된 자체 기업이 없습니다.' };
+  if (!t.namingSponsor.isOwnCorp) return { ok: false, message: '직영 체제일 때만 그룹 활동을 할 수 있습니다.' };
+  const def = CORP_ACTIONS[kind];
+  if (!def) return { ok: false, message: '알 수 없는 활동입니다.' };
+  const corp = t.ownCorporation;
+  if (corp.level < def.minLevel) {
+    return { ok: false, message: `${CORP_LEVEL_NAMES[def.minLevel]} 이상에서 가능합니다.` };
+  }
+  const used = corp.actionsUsed ?? {};
+  if (used[kind] === state.year) return { ok: false, message: `이번 시즌 '${def.label}'은(는) 이미 진행했습니다.` };
+  if (t.finances.cash < def.cost) return { ok: false, message: `자금이 부족합니다. (${def.cost}억 필요)` };
 
-
-
-
+  t.finances.cash = Math.round((t.finances.cash - def.cost) * 10) / 10;
+  const floor = getFanLoyaltyFloor(t);
+  let detail = '';
+  if (kind === 'staffDay') {
+    t.fanLoyalty = clamp(t.fanLoyalty + 3, floor, 100);
+    t.fanInterest = clamp((t.fanInterest ?? 50) + 5, 15, 100);
+    detail = '팬심 +3 · 열기 +5';
+  } else if (kind === 'trainingCamp') {
+    t.chemistry = clamp(t.chemistry + 5, 0, 100);
+    state.players
+      .filter((p) => p.teamId === t.id && p.rosterLevel === 1)
+      .forEach((p) => {
+        p.fatigue = clamp(p.fatigue - 15, 0, 100);
+      });
+    detail = '케미 +5 · 1군 피로 -15';
+  } else if (kind === 'groupSponsor') {
+    const amt = getCorpGroupSponsorAmount(corp.level);
+    t.finances.cash = Math.round((t.finances.cash + amt) * 10) / 10;
+    t.finances.sponsorIncome = Math.round(((t.finances.sponsorIncome ?? 0) + amt) * 10) / 10;
+    t.fanLoyalty = clamp(t.fanLoyalty - 1, floor, 100);
+    detail = `현금 +${amt}억 · 팬심 -1`;
+  } else if (kind === 'globalCampaign') {
+    t.fanLoyalty = clamp(t.fanLoyalty + 5, floor, 100);
+    t.fanInterest = clamp((t.fanInterest ?? 50) + 8, 15, 100);
+    state.players
+      .filter((p) => p.teamId === t.id && p.rosterLevel === 1)
+      .sort((a, b) => b.overall - a.overall)
+      .slice(0, 9)
+      .forEach((p) => {
+        p.fame = clamp((p.fame ?? 40) + 3, 0, 100);
+      });
+    detail = '팬심 +5 · 열기 +8 · 주전 유명도 +3';
+  }
+  corp.actionsUsed = { ...used, [kind]: state.year };
+  const msg = `[그룹 활동] ${corp.name} ${def.icon} ${def.label} 진행! (${def.cost > 0 ? `-${def.cost}억 · ` : ''}${detail})`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+  pushMediaArticle(state, state.day, 'business', msg, 'pos');
+  return { ok: true, message: msg };
+}

@@ -1,10 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BatterPosition, CorpSpecialty, GameState, JerseyStyle, NamingSponsor, StadiumNamingDeal, SubSponsorDeal, Team, UnlockId } from '../types/game';
 import {
+  CORP_ACTIONS,
   CORP_ANNUAL_SUPPORT,
   CORP_INDUSTRIES,
   CORP_LEVEL_COSTS,
   CORP_LEVEL_NAMES,
+  CORP_MAX_LEVEL,
+  CORP_SPECIALTY_INFO,
+  CorpActionKind,
+  getCorpGroupSponsorAmount,
+  getOwnCorpModifiersFor,
+  LUXURY_REPEAT_MULTS,
+  LUXURY_TAX_BRACKETS,
   CORP_RENAME_COST,
   FUTURES_COMPLEX_COSTS,
   LANDMARK_ANNUAL_INCOME,
@@ -55,6 +63,7 @@ interface Props {
   onUpgradeOwnCorp: () => void;
   onUpdateOwnCorp: (patch: { name?: string; industry?: string; specialty?: CorpSpecialty; regionId?: string }) => void;
   onActivateOwnCorp: () => void;
+  onRunCorpAction?: (kind: CorpActionKind) => void;
   onRelocateTeam: (regionId: string, newBaseName?: string) => void;
   onUpgradeFacility: (
     kind:
@@ -124,6 +133,7 @@ export const ManageTab: React.FC<Props> = ({
   onUpgradeOwnCorp,
   onUpdateOwnCorp,
   onActivateOwnCorp,
+  onRunCorpAction,
   onRelocateTeam,
   onUpgradeFacility,
   onChangeParkFactor,
@@ -187,6 +197,41 @@ export const ManageTab: React.FC<Props> = ({
     `${r.name} (${r.province} · 시장 ${r.market === 'large' ? '대' : r.market === 'medium' ? '중' : '소'} ${r.marketScore})${
       r.id === userTeam.regionId ? ' [현재]' : occupiedRegionIds.has(r.id) ? ' [타구단 연고]' : ''
     }`;
+
+  const renderSpecialtyGrid = (previewLv: number) => (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
+      {(Object.keys(CORP_SPECIALTY_INFO) as CorpSpecialty[]).map((id) => {
+        const info = CORP_SPECIALTY_INFO[id];
+        const lo = getOwnCorpModifiersFor(previewLv, id);
+        const hi = getOwnCorpModifiersFor(CORP_MAX_LEVEL, id);
+        const parts: string[] = [];
+        if (hi.adBoostPct) parts.push(`광고+${lo.adBoostPct}→${hi.adBoostPct}%`);
+        if (hi.costCutPct) parts.push(`비용-${lo.costCutPct}→${hi.costCutPct}%`);
+        if (hi.taxCutPct) parts.push(`사치세-${lo.taxCutPct}→${hi.taxCutPct}%`);
+        if (hi.goodsBoostPct >= 20) parts.push(`굿즈+${lo.goodsBoostPct}→${hi.goodsBoostPct}%`);
+        if (hi.attendBoostPct >= 5) parts.push(`관중+${lo.attendBoostPct}→${hi.attendBoostPct}%`);
+        if (hi.devBoost >= 0.5) parts.push(`성장+${lo.devBoost}→${hi.devBoost}`);
+        if (hi.scoutBonus >= 8) parts.push(`스카우트+${lo.scoutBonus}→${hi.scoutBonus}`);
+        const active = corpSpecialty === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setCorpSpecialty(id)}
+            className={`p-1.5 rounded-lg border text-left transition ${
+              active ? 'bg-amber-400/20 border-amber-300 text-amber-100' : 'bg-slate-950 border-slate-800 text-slate-400'
+            }`}
+          >
+            <div className="text-[10px] font-bold truncate">
+              {info.icon} {info.label}
+            </div>
+            <div className="text-[9px] opacity-80 truncate">{info.desc}</div>
+            <div className="text-[8.5px] opacity-70 leading-tight mt-0.5">{parts.slice(0, 3).join(' · ')}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const activeNamingGoal = getSponsorGoalProgress(state, userTeam, userTeam.namingSponsor.bonusGoalType);
   const activeStadiumGoal = userTeam.stadiumDeal
@@ -253,30 +298,62 @@ export const ManageTab: React.FC<Props> = ({
               {userTeam.namingSponsor.isOwnCorp && userTeam.ownCorporation && (
                 <>
                   <div className="flex flex-wrap gap-1 text-[10px]">
-                    <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 font-bold">
-                      광고·중계 +{corpMod.adBoostPct}%
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-100 font-bold">
+                      {CORP_SPECIALTY_INFO[userTeam.ownCorporation.specialty]?.icon}{' '}
+                      {CORP_SPECIALTY_INFO[userTeam.ownCorporation.specialty]?.label}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold">
-                      유지비·코치비 -{corpMod.costCutPct}%
-                    </span>
+                    {corpMod.adBoostPct > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-200 font-bold">광고·중계 +{corpMod.adBoostPct}%</span>
+                    )}
+                    {corpMod.costCutPct > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 font-bold">유지·코치비 -{corpMod.costCutPct}%</span>
+                    )}
                     {corpMod.taxCutPct > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
-                        사치세 -{corpMod.taxCutPct}%
-                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">사치세 -{corpMod.taxCutPct}%</span>
                     )}
                     {corpMod.goodsBoostPct > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 font-bold">
-                        굿즈·사업 +{corpMod.goodsBoostPct}%
-                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 font-bold">굿즈·사업 +{corpMod.goodsBoostPct}%</span>
                     )}
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                      명성 +{corpMod.level * 2}
-                    </span>
+                    {corpMod.attendBoostPct > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-pink-500/20 text-pink-200 font-bold">관중 +{corpMod.attendBoostPct}%</span>
+                    )}
+                    {corpMod.devBoost > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-lime-500/20 text-lime-200 font-bold">성장 +{corpMod.devBoost.toFixed(2)}</span>
+                    )}
+                    {corpMod.scoutBonus > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">스카우트 +{corpMod.scoutBonus}</span>
+                    )}
+                    {corpMod.intlDiscountPct > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-200 font-bold">국제스카우트 -{corpMod.intlDiscountPct}%</span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">명성 +{Math.round(corpMod.level * 1.5)}</span>
+                  </div>
+                  {/* 7단계 성장 사다리 */}
+                  <div className="grid grid-cols-7 gap-0.5 pt-0.5">
+                    {CORP_LEVEL_NAMES.slice(1).map((nm, i) => {
+                      const lvN = i + 1;
+                      const cur = userTeam.ownCorporation!.level;
+                      return (
+                        <div
+                          key={nm}
+                          title={nm}
+                          className={`rounded px-0.5 py-1 text-center text-[8px] leading-tight border ${
+                            lvN === cur
+                              ? 'bg-amber-400 text-slate-950 border-amber-300 font-bold'
+                              : lvN < cur
+                              ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+                              : 'bg-slate-900 text-slate-500 border-slate-800'
+                          }`}
+                        >
+                          {nm.replace(/^Lv\.\d /, '')}
+                        </div>
+                      );
+                    })}
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 pt-1">
                     {(() => {
                       const lv = userTeam.ownCorporation.level;
-                      const maxed = lv >= 3;
+                      const maxed = lv >= CORP_MAX_LEVEL;
                       const cost = maxed ? 0 : CORP_LEVEL_COSTS[lv];
                       const canUp = !maxed && userTeam.finances.cash >= cost;
                       return (
@@ -292,7 +369,9 @@ export const ManageTab: React.FC<Props> = ({
                               : 'bg-slate-800 text-slate-500'
                           }`}
                         >
-                          {maxed ? 'Lv.3 최고 그룹' : `그룹 확장 (${cost}억 → Lv.${lv + 1})`}
+                          {maxed
+                            ? '최고 등급 · 글로벌 기업'
+                            : `${CORP_LEVEL_NAMES[lv + 1].replace(/^Lv\.\d /, '')} 승급 (${cost}억)`}
                         </button>
                       );
                     })()}
@@ -307,8 +386,43 @@ export const ManageTab: React.FC<Props> = ({
                       }}
                       className="py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-200 border border-slate-700"
                     >
-                      {editingCorp ? '편집 닫기' : `명칭·연고지 변경 (${CORP_RENAME_COST}억~)`}
+                      {editingCorp ? '편집 닫기' : `명칭·전략·연고지 (${CORP_RENAME_COST}억~)`}
                     </button>
+                  </div>
+                  {/* 레벨별 그룹 전용 활동 */}
+                  <div className="pt-1.5 border-t border-slate-800 space-y-1">
+                    <div className="text-[10px] font-bold text-amber-200">그룹 전용 활동 (시즌당 각 1회)</div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(Object.keys(CORP_ACTIONS) as CorpActionKind[]).map((k) => {
+                        const def = CORP_ACTIONS[k];
+                        const corp = userTeam.ownCorporation!;
+                        const locked = corp.level < def.minLevel;
+                        const used = corp.actionsUsed?.[k] === state.year;
+                        const cantPay = userTeam.finances.cash < def.cost;
+                        const disabled = locked || used || cantPay || !onRunCorpAction;
+                        const desc = k === 'groupSponsor' ? `현금 +${getCorpGroupSponsorAmount(corp.level)}억 · 팬심 -1` : def.desc;
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => onRunCorpAction?.(k)}
+                            className={`p-1.5 rounded-lg border text-left ${
+                              disabled
+                                ? 'bg-slate-900 border-slate-800 text-slate-500'
+                                : 'bg-amber-400/10 border-amber-400/40 text-amber-100 active:scale-95'
+                            }`}
+                          >
+                            <div className="text-[10px] font-bold truncate">
+                              {def.icon} {def.label} {def.cost > 0 ? `· ${def.cost}억` : ''}
+                            </div>
+                            <div className="text-[9px] opacity-80 truncate">
+                              {locked ? `🔒 ${CORP_LEVEL_NAMES[def.minLevel].replace(/^Lv\.\d /, '')} 이상` : used ? '이번 시즌 완료' : desc}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                   {editingCorp && (() => {
                     const regionChanged = corpRegionId !== userTeam.regionId;
@@ -359,27 +473,7 @@ export const ManageTab: React.FC<Props> = ({
                           </button>
                         ))}
                       </div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {([
-                          { id: 'ad_boost' as const, l: '광고 수입 증대', d: '광고+20~50%' },
-                          { id: 'cost_cut' as const, l: '비용·세금 절감', d: '비용-22~48%' },
-                          { id: 'balanced' as const, l: '균형 경영', d: '광고+15~38%/비용-14~34%' },
-                        ]).map((sp) => (
-                          <button
-                            key={sp.id}
-                            type="button"
-                            onClick={() => setCorpSpecialty(sp.id)}
-                            className={`p-1.5 rounded-lg border text-left ${
-                              corpSpecialty === sp.id
-                                ? 'bg-amber-400/20 border-amber-300 text-amber-200'
-                                : 'bg-slate-900 border-slate-800 text-slate-400'
-                            }`}
-                          >
-                            <div className="text-[10px] font-bold">{sp.l}</div>
-                            <div className="text-[9px] opacity-80">{sp.d}</div>
-                          </button>
-                        ))}
-                      </div>
+                      {renderSpecialtyGrid(userTeam.ownCorporation?.level ?? 1)}
                       <button
                         type="button"
                         disabled={!corpName.trim() || userTeam.finances.cash < editCost}
@@ -445,7 +539,7 @@ export const ManageTab: React.FC<Props> = ({
               {showCorpForm && (
               <>
               <p className="text-[10px] text-slate-300">
-                막대한 자금으로 구단 전용 모기업을 직접 창단합니다. 만료 없는 영구 지원금({CORP_ANNUAL_SUPPORT[1]}→{CORP_ANNUAL_SUPPORT[2]}→{CORP_ANNUAL_SUPPORT[3]}억/년)과 광고 수입 증대 또는 비용·사치세 절감 혜택을 받습니다.
+                구단 전용 모기업을 직접 창단합니다. <b>스타트업</b>에서 시작해 6단계 성장으로 <b>글로벌 기업</b>까지 키울 수 있으며, 영구 지원금({CORP_ANNUAL_SUPPORT[1]}→{CORP_ANNUAL_SUPPORT[7]}억/년)과 선택한 특화 전략 혜택, 레벨별 그룹 전용 활동이 열립니다.
               </p>
               <input
                 value={corpName}
@@ -492,27 +586,7 @@ export const ManageTab: React.FC<Props> = ({
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {([
-                  { id: 'ad_boost' as const, title: '광고 수입 증대', desc: '광고·중계 +20~50%\n굿즈·사업 +10~28%' },
-                  { id: 'cost_cut' as const, title: '비용·세금 절감', desc: '유지·코치 -22~48%\n사치세 -20~50%' },
-                  { id: 'balanced' as const, title: '균형 경영', desc: '광고 +15~38%\n비용 -14~34%/세금↓' },
-                ]).map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    onClick={() => setCorpSpecialty(sp.id)}
-                    className={`p-2 rounded-xl border text-left transition ${
-                      corpSpecialty === sp.id
-                        ? 'bg-amber-400/20 border-amber-300 text-amber-100'
-                        : 'bg-slate-950 border-slate-800 text-slate-400'
-                    }`}
-                  >
-                    <div className="text-[10px] font-bold">{sp.title}</div>
-                    <div className="text-[9px] whitespace-pre-line opacity-85 mt-0.5">{sp.desc}</div>
-                  </button>
-                ))}
-              </div>
+              {renderSpecialtyGrid(1)}
               <button
                 type="button"
                 disabled={!corpName.trim() || userTeam.finances.cash < CORP_LEVEL_COSTS[0]}
@@ -1398,7 +1472,7 @@ export const ManageTab: React.FC<Props> = ({
             </button>
           </div>
           {facSub === 'base' && (
-          <div className="space-y-2.5">
+          <div className="space-y-1.5">
           {[
             {
               kind: 'stadium' as const,
@@ -1407,31 +1481,31 @@ export const ManageTab: React.FC<Props> = ({
               max: 10,
               desc:
                 userTeam.facilities.stadiumLevel >= 10
-                  ? `최대 규모 완공 (${getStadiumCapacity(userTeam.facilities).toLocaleString()}석)`
-                  : `현재 ${getStadiumCapacity(userTeam.facilities).toLocaleString()}석 → 다음 ${getStadiumCapacity({
+                  ? `최대 규모 (${getStadiumCapacity(userTeam.facilities).toLocaleString()}석)`
+                  : `${getStadiumCapacity(userTeam.facilities).toLocaleString()}석 → ${getStadiumCapacity({
                       ...userTeam.facilities,
                       stadiumLevel: userTeam.facilities.stadiumLevel + 1,
-                    }).toLocaleString()}석 (Lv.10+슈퍼돔=10만석)`,
+                    }).toLocaleString()}석 (최대 10만석)`,
             },
-            { kind: 'amenities' as const, title: '전광판 · 푸드 · 굿즈존', level: userTeam.facilities.amenitiesLevel, max: 5, desc: '객단가·굿즈 매출·팬 충성도 상승' },
-            { kind: 'training' as const, title: '트레이닝 · 재활 센터', level: userTeam.facilities.trainingLevel, max: 5, desc: '체력 회복 증가, 부상 확률 감소' },
-            { kind: 'farm' as const, title: '2군 육성 시설', level: userTeam.facilities.farmLevel, max: 5, desc: '신인·유망주 성장 속도 가속' },
+            { kind: 'amenities' as const, title: '전광판 · 푸드 · 굿즈존', level: userTeam.facilities.amenitiesLevel, max: 5, desc: '객단가·굿즈·팬심 상승' },
+            { kind: 'training' as const, title: '트레이닝 · 재활 센터', level: userTeam.facilities.trainingLevel, max: 5, desc: '회복↑ · 부상률↓' },
+            { kind: 'farm' as const, title: '2군 육성 시설', level: userTeam.facilities.farmLevel, max: 5, desc: '유망주 성장 가속' },
           ].map((f) => {
             const cost = upgradeFacilityCost(f.kind, f.level);
             const maxed = f.level >= f.max;
             const canAfford = userTeam.finances.cash >= cost && !maxed;
             return (
-              <div key={f.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm">
+              <div key={f.kind} className="bg-slate-950/70 border border-slate-800 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-[13px] truncate">
                     {f.title} <span className="text-emerald-400 text-xs">Lv.{f.level}/{f.max}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">{f.desc}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{f.desc}</div>
                 </div>
                 <button
                   disabled={!canAfford}
                   onClick={() => onUpgradeFacility(f.kind)}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                     maxed
                       ? 'bg-slate-800 text-slate-500'
                       : canAfford
@@ -1445,17 +1519,17 @@ export const ManageTab: React.FC<Props> = ({
             );
           })}
 
-          <div className="bg-gradient-to-r from-sky-500/15 to-slate-950 border border-sky-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
-            <div>
-              <div className="font-bold text-sm text-sky-300">
+          <div className="bg-gradient-to-r from-sky-500/15 to-slate-950 border border-sky-500/30 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-[13px] truncate text-sky-300">
                 돔구장 전환 {userTeam.facilities.dome ? '(완공됨)' : ''}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">좌석 +5,000, 우천 취소 제거, 구장 스폰서 대폭 상승</div>
+              <div className="text-[10px] text-slate-400 truncate">좌석 +5천 · 우천취소 없음 · 구장 스폰서↑</div>
             </div>
             <button
               disabled={userTeam.facilities.dome || userTeam.finances.cash < 180}
               onClick={() => onUpgradeFacility('dome')}
-              className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+              className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                 userTeam.facilities.dome
                   ? 'bg-sky-500/20 text-sky-300'
                   : userTeam.finances.cash >= 180
@@ -1476,22 +1550,22 @@ export const ManageTab: React.FC<Props> = ({
             const curName = travelLv >= 2 ? '구단 전용기' : travelLv === 1 ? '리무진 구단 버스' : '일반 버스';
             const nextDesc =
               travelLv === 0
-                ? '리무진 버스 도입: 원정 피로 -18% · 일일 회복 +0.8 (유지비 +2억/년)'
+                ? '리무진: 원정피로 -18% · 회복 +0.8 (유지 2억)'
                 : travelLv === 1
-                ? '구단 전용기 도입: 원정 피로 -35% · 일일 회복 +1.8 (유지비 +9억/년)'
-                : '최고 등급 이동 수단 운영 중 (원정 피로 -35%, 회복 +1.8)';
+                ? '전용기: 원정피로 -35% · 회복 +1.8 (유지 9억)'
+                : '최고 등급 (원정피로 -35% · 회복 +1.8)';
             return (
-              <div className="bg-gradient-to-r from-indigo-500/15 to-slate-950 border border-indigo-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm text-indigo-300">
+              <div className="bg-gradient-to-r from-indigo-500/15 to-slate-950 border border-indigo-500/30 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-[13px] truncate text-indigo-300">
                     구단 이동 수단 <span className="text-xs text-slate-300">({curName})</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">{nextDesc}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{nextDesc}</div>
                 </div>
                 <button
                   disabled={!canAfford}
                   onClick={() => onUpgradeFacility('travel')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                     travelMax
                       ? 'bg-indigo-500/20 text-indigo-300'
                       : canAfford
@@ -1508,7 +1582,7 @@ export const ManageTab: React.FC<Props> = ({
           )}
 
           {facSub === 'special' && (
-          <div className="space-y-2.5">
+          <div className="space-y-1.5">
           {/* MLB-grade Super Complex Dome */}
           {(() => {
             const prereqMet = userTeam.facilities.stadiumLevel >= 5 && userTeam.facilities.dome;
@@ -1520,21 +1594,21 @@ export const ManageTab: React.FC<Props> = ({
               { id: 'pitcher', label: '투수친화', desc: 'HR↓/안타↓' },
             ];
             return (
-              <div className="bg-gradient-to-r from-amber-500/15 to-slate-950 border border-amber-400/35 rounded-xl p-3 space-y-2">
+              <div className="bg-gradient-to-r from-amber-500/15 to-slate-950 border border-amber-400/35 rounded-xl px-2.5 py-2 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-sm text-amber-300">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-[13px] truncate text-amber-300">
                       MLB급 슈퍼 복합 돔구장 {hasSuper ? '(완공됨)' : ''}
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      좌석 +9,000, 티켓가 상승, 파크팩터 선택 가능 (유지비 +14억/년 · 좌석 Lv.5 + 돔 필요)
+                    <div className="text-[10px] text-slate-400 truncate">
+                      좌석 +9천 · 티켓가↑ · 파크팩터 선택 (좌석Lv.5+돔 필요)
                     </div>
                   </div>
                   {!hasSuper && (
                     <button
                       disabled={!canBuild}
                       onClick={() => onUpgradeFacility('superDome', selectedParkFactor)}
-                      className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                      className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                         canBuild ? 'bg-amber-400 text-slate-950 active:scale-95' : 'bg-slate-800 text-slate-500'
                       }`}
                     >
@@ -1583,24 +1657,24 @@ export const ManageTab: React.FC<Props> = ({
             const canBuild = !maxed && userTeam.finances.cash >= nextCost;
             const desc =
               academyLv === 0
-                ? 'Lv.1 개설: 매년 연고지 유망주 1~2명 자체 배출 · 2군 성장 가속 (유지비 +5억/Lv)'
+                ? 'Lv.1: 연고 유망주 1~2명/년 · 2군 성장↑'
                 : academyLv === 1
-                ? 'Lv.2 증설: 매년 3명 배출 · 1차 지명 4명 · 성장곡선 +1년 · 잠재↑'
+                ? 'Lv.2: 3명/년 · 1차지명 4명 · 성장곡선 +1년'
                 : academyLv === 2
-                ? 'Lv.3 최고급: 매년 5명 배출 · 1차 지명 5명 · 성장곡선 +2년 · 잠재 대폭↑'
-                : '최고 등급 운영 중: 매년 5명 자체 배출 · 1차 지명 5명 · 성장곡선 +2년 · 노화 완화';
+                ? 'Lv.3: 5명/년 · 1차지명 5명 · 성장곡선 +2년'
+                : '최고 등급: 5명/년 · 1차지명 5명 · 성장곡선 +2년';
             return (
-              <div className="bg-gradient-to-r from-emerald-500/15 to-slate-950 border border-emerald-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm text-emerald-300">
+              <div className="bg-gradient-to-r from-emerald-500/15 to-slate-950 border border-emerald-500/30 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-[13px] truncate text-emerald-300">
                     구단 유소년 아카데미 <span className="text-xs text-slate-200">Lv.{academyLv}/3</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">{desc}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{desc}</div>
                 </div>
                 <button
                   disabled={!canBuild}
                   onClick={() => onUpgradeFacility('youthAcademy')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                     maxed
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : canBuild
@@ -1622,22 +1696,22 @@ export const ManageTab: React.FC<Props> = ({
             const canBuild = !maxed && userTeam.finances.cash >= nextCost;
             const desc =
               futLv === 0
-                ? 'Lv.1: 2군 성장 +25% · 2군 부상 -30% · 회복 가속 (유지비 +4억/Lv)'
+                ? 'Lv.1: 2군 성장 +25% · 부상 -30%'
                 : futLv === 1
-                ? 'Lv.2: 2군 성장 +45% · 2군 부상 -55% · 1군 콜업 시 컨디션 +12'
-                : '최고 등급 퓨처스 돔 복합구장 운영 중 (콜업 컨디션 +12 · 부상 -55%)';
+                ? 'Lv.2: 2군 성장 +45% · 부상 -55% · 콜업 컨디션 +12'
+                : '최고 등급 (콜업 컨디션 +12 · 부상 -55%)';
             return (
-              <div className="bg-gradient-to-r from-cyan-500/15 to-slate-950 border border-cyan-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm text-cyan-300">
+              <div className="bg-gradient-to-r from-cyan-500/15 to-slate-950 border border-cyan-500/30 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-[13px] truncate text-cyan-300">
                     2군 전용 돔 · 퓨처스 복합구장 <span className="text-xs text-slate-200">Lv.{futLv}/2</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">{desc}</div>
+                  <div className="text-[10px] text-slate-400 truncate">{desc}</div>
                 </div>
                 <button
                   disabled={!canBuild}
                   onClick={() => onUpgradeFacility('futuresComplex')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                     maxed
                       ? 'bg-cyan-500/20 text-cyan-300'
                       : canBuild
@@ -1660,20 +1734,20 @@ export const ManageTab: React.FC<Props> = ({
             const stMax = statues >= MAX_STATUES;
             const loyaltyFloor = getFanLoyaltyFloor(userTeam);
             return (
-              <div className="bg-gradient-to-r from-rose-500/15 to-slate-950 border border-rose-500/30 rounded-xl p-3 space-y-2">
+              <div className="bg-gradient-to-r from-rose-500/15 to-slate-950 border border-rose-500/30 rounded-xl px-2.5 py-2 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-bold text-sm text-rose-300">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-[13px] truncate text-rose-300">
                       구단 명예의 전당 박물관 <span className="text-xs text-slate-200">Lv.{musLv}/2</span>
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      영구 팬 충성도 하한선 <b className="text-rose-200">{loyaltyFloor}</b> · 구단 명성·관중·굿즈 상승
+                    <div className="text-[10px] text-slate-400 truncate">
+                      팬심 하한 <b className="text-rose-200">{loyaltyFloor}</b> · 명성·관중·굿즈↑
                     </div>
                   </div>
                   <button
                     disabled={musMax || userTeam.finances.cash < musCost}
                     onClick={() => onUpgradeFacility('museum')}
-                    className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                    className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                       musMax
                         ? 'bg-rose-500/20 text-rose-300'
                         : userTeam.finances.cash >= musCost
@@ -1685,12 +1759,12 @@ export const ManageTab: React.FC<Props> = ({
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70">
-                  <div>
-                    <div className="font-bold text-xs text-amber-200">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-xs text-amber-200 truncate">
                       레전드 동상 건립 ({statues}/{MAX_STATUES}기)
                     </div>
-                    <div className="text-[10px] text-slate-400">
-                      기당 팬 충성도 하한 +3 · 명성 +1.5 · 굿즈·관중 소폭 상승 (유지비 +0.5억)
+                    <div className="text-[10px] text-slate-400 truncate">
+                      기당 팬심 하한 +3 · 명성 +1.5 · 관중↑
                     </div>
                   </div>
                   <button
@@ -1720,21 +1794,21 @@ export const ManageTab: React.FC<Props> = ({
             const curIncome = LANDMARK_ANNUAL_INCOME[stage];
             const nextIncome = maxed ? curIncome : LANDMARK_ANNUAL_INCOME[stage + 1];
             return (
-              <div className="bg-gradient-to-r from-amber-500/20 via-indigo-500/10 to-slate-950 border border-amber-400/40 rounded-xl p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm text-amber-300">
+              <div className="bg-gradient-to-r from-amber-500/20 via-indigo-500/10 to-slate-950 border border-amber-400/40 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-[13px] truncate text-amber-300">
                     연고지 랜드마크 복합단지 <span className="text-xs text-slate-200">{LANDMARK_STAGE_NAMES[stage]}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
+                  <div className="text-[10px] text-slate-400 truncate">
                     {maxed
-                      ? `연 사업수익 +${curIncome}억 · 관중 +15% · "리그 최고 명문" 칭호 획득!`
-                      : `다음 단계: ${LANDMARK_STAGE_NAMES[stage + 1]} (연 수익 +${nextIncome}억 · 관중 +${(stage + 1) * 5}%${stage === 2 ? ' · 명문 칭호!' : ''})`}
+                      ? `연 +${curIncome}억 · 관중 +15% · 명문 칭호`
+                      : `다음: ${LANDMARK_STAGE_NAMES[stage + 1]} · 연 +${nextIncome}억 · 관중 +${(stage + 1) * 5}%`}
                   </div>
                 </div>
                 <button
                   disabled={!canBuild}
                   onClick={() => onUpgradeFacility('landmark')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                     maxed
                       ? 'bg-amber-500/20 text-amber-200'
                       : canBuild
@@ -1755,19 +1829,19 @@ export const ManageTab: React.FC<Props> = ({
             const nextCost = maxed ? 0 : SPORTS_SCIENCE_COSTS[sciLv];
             const canAfford = !maxed && userTeam.finances.cash >= nextCost;
             return (
-              <div className="bg-gradient-to-r from-violet-500/15 to-slate-950 border border-violet-500/30 rounded-xl p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-sm text-violet-300">
+              <div className="bg-gradient-to-r from-violet-500/15 to-slate-950 border border-violet-500/30 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-[13px] truncate text-violet-300">
                     바이오메카닉스 · 안티에이징 센터 <span className="text-xs text-slate-300">Lv.{sciLv}/3</span>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    전성기 +{sciLv}년 연장 · 노화 하락 완화 (유지비 +3억/Lv · 은퇴 나이 소폭 연장)
+                  <div className="text-[10px] text-slate-400 truncate">
+                    전성기 +{sciLv}년 · 노화 완화 · 은퇴 연장
                   </div>
                 </div>
                 <button
                   disabled={!canAfford}
                   onClick={() => onUpgradeFacility('sportsScience')}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${
+                  className={`shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-bold ${
                     maxed
                       ? 'bg-violet-500/20 text-violet-300'
                       : canAfford
@@ -1962,12 +2036,17 @@ export const ManageTab: React.FC<Props> = ({
         const capInfo = calcPayrollAndTax(state, userTeam.id);
         const capSpace = Math.round((state.salaryCap - payroll) * 10) / 10;
         const streak = userTeam.luxuryTaxStreak ?? 0;
-        const brackets = [
-          { label: '1구간 (+0~10%)', rate: '60%', active: capInfo.overPct > 0 && capInfo.overPct <= 10 },
-          { label: '2구간 (+10~25%)', rate: '130%', active: capInfo.overPct > 10 && capInfo.overPct <= 25 },
-          { label: '3구간 (+25~45%)', rate: '240%', active: capInfo.overPct > 25 && capInfo.overPct <= 45 },
-          { label: '4구간 (+45%~)', rate: '400%', active: capInfo.overPct > 45 },
-        ];
+        const brackets = LUXURY_TAX_BRACKETS.map((b, i) => {
+          const fromPct = Math.round(b.from * 100);
+          const toPct = b.to === null ? null : Math.round(b.to * 100);
+          const slice = capInfo.slices[i];
+          return {
+            label: `${i + 1}구간 (+${fromPct}${toPct === null ? '%~' : `~${toPct}%`})`,
+            rate: `${Math.round(b.rate * 100)}%`,
+            active: !!slice,
+            slice,
+          };
+        });
         return (
         <div className="space-y-3">
           {/* 3-Year Income Statement Forecast */}
@@ -2082,7 +2161,7 @@ export const ManageTab: React.FC<Props> = ({
               <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2">
                 <div className="text-[10px] text-slate-400">연속 초과 가중</div>
                 <div className="font-bold text-amber-300">
-                  {streak}년 · ×{capInfo.repeatMult}
+                  {streak > 0 ? `연속 ${streak + 1}년차` : '1년차'} · ×{capInfo.repeatMult}
                 </div>
               </div>
               <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2">
@@ -2092,24 +2171,48 @@ export const ManageTab: React.FC<Props> = ({
                 </div>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+            <div className="space-y-1 text-[10px]">
               {brackets.map((b) => (
                 <div
                   key={b.label}
-                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border ${
+                  className={`flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border ${
                     b.active
                       ? 'bg-rose-500/20 border-rose-400/50 text-rose-200 font-bold'
                       : 'bg-slate-950/60 border-slate-800 text-slate-400'
                   }`}
                 >
-                  <span>{b.label}</span>
-                  <span>{b.rate}</span>
+                  <span className="shrink-0">{b.label}</span>
+                  <span className="text-right truncate">
+                    세율 {b.rate}
+                    {b.slice ? ` · ${b.slice.amount.toFixed(1)}억 × ${b.rate} = ${b.slice.tax.toFixed(1)}억` : ''}
+                  </span>
                 </div>
               ))}
             </div>
+            {capInfo.overCap && (
+              <div className="bg-slate-950/70 border border-rose-500/30 rounded-lg px-2.5 py-1.5 text-[10.5px] text-rose-100">
+                계산: 기본 <b>{capInfo.baseTax.toFixed(1)}억</b> × 연속 <b>×{capInfo.repeatMult}</b>
+                {capInfo.corpCutPct > 0 && <> × 모기업 감면 <b>-{capInfo.corpCutPct}%</b></>} = <b className="text-rose-300">{capInfo.tax.toFixed(1)}억</b>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+              <span className="text-slate-400">연속 초과 배수:</span>
+              {LUXURY_REPEAT_MULTS.map((m, i) => (
+                <span
+                  key={m}
+                  className={`px-1.5 py-0.5 rounded border ${
+                    capInfo.repeatMult === m && capInfo.overCap
+                      ? 'bg-amber-400/25 border-amber-300 text-amber-100 font-bold'
+                      : 'bg-slate-950/60 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  {i === 0 ? '1년차' : i === 3 ? '연속 4년+' : `연속 ${i + 1}년`} ×{m}
+                </span>
+              ))}
+            </div>
             <div className="text-[10px] text-slate-400">
-              ※ 구간별 초과분에 한계세율을 누적 적용하며, 연속 캡 초과 시 <b>1년 ×1.25 / 2년 ×1.55 / 3년+ ×1.90</b> 배수가 가중됩니다.
-              (영업이익 법인세 15~55% · 보유금 300억 초과분 연 4.5% 기금 별도)
+              ※ 캡 대비 10%p 구간마다 초과분에 해당 세율을 누적 적용합니다. 직전 시즌까지 {streak}년 연속 초과 중
+              {streak > 0 ? ` → 올해도 초과 시 ×${capInfo.repeatMult}` : ''}. (영업이익 법인세 15~55% · 보유금 300억 초과분 연 4.5% 기금 별도)
             </div>
           </section>
 

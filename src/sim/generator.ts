@@ -1006,6 +1006,45 @@ export function generateSponsorOffers(
     },
   ];
 
+  // 추가 네이밍 스폰서 (다양한 산업군) — 구단 평판 티어 기준으로 2~3개만 노출됨
+  const extraNaming: [string, NamingSponsor['tier'], string, number, NamingSponsor['bonusTarget'], NonNullable<NamingSponsor['bonusGoalType']>, number, number, number, string][] = [
+    ['도담식품', 1, '식품/지역형', 13, 'fiveHundred', 'none', 8, 2, 22, '지역 향토 식품 기업 · 5할 달성 소액 보너스'],
+    ['한마음상호금융', 1, '금융/안정형', 14, 'none', 'none', 0, 3, 12, '조합형 금융 · 압박 없는 안정 지원'],
+    ['청람생수', 1, '음료/팬덤형', 12.5, 'none', 'loyalty70', 9, 2, 20, '지역 생수 브랜드 · 팬심 70↑ 보너스'],
+    ['바로택배', 2, '물류/균형형', 15.5, 'fiveHundred', 'none', 11, 2, 34, '전국 택배망 · 5할 승률 인센티브'],
+    ['미르게임즈', 2, '게임/팬덤형', 14, 'none', 'starSigning', 15, 2, 40, '게임사 · 스타 영입 시 콜라보 보너스'],
+    ['라온페이', 2, '핀테크/흥행형', 15, 'none', 'attendance600k', 14, 2, 38, '간편결제 · 관중 60만 돌파 시 보너스'],
+    ['코코뷰티', 2, '뷰티/팬덤형', 14.5, 'none', 'loyalty70', 14, 2, 36, 'K-뷰티 · 여성 팬덤 확대 마케팅'],
+    ['스카이텔레콤', 3, '통신/흥행형', 20, 'none', 'attendance600k', 18, 2, 50, '이동통신 · 흥행 연동형 대형 마케팅'],
+    ['누리항공', 3, '항공/성적형', 20.5, 'postseason', 'rank5', 18, 2, 54, '항공사 · 가을야구 진출 시 보너스'],
+    ['알파AI', 3, 'AI·클라우드/타격형', 19, 'none', 'teamHr120', 19, 2, 52, 'AI 스타트업 유니콘 · 데이터 야구 홍보'],
+    ['빅웨이브엔터', 3, 'K-엔터/흥행형', 18.5, 'none', 'starSigning', 18, 2, 46, '엔터사 · 스타 마케팅 시너지'],
+    ['한결화재', 3, '보험/안정형', 21, 'fiveHundred', 'none', 14, 3, 44, '손해보험 · 기본금 높고 압박 적음'],
+    ['동방해운', 4, '조선·해운/강팀형', 28.5, 'postseason', 'rank3', 25, 3, 70, '해운 대기업 · 3위 이내 대형 보너스'],
+    ['에코배터리', 4, '이차전지/명문형', 29, 'none', 'loyalty80', 24, 3, 66, '배터리 소재 · 팬 충성도 80+ 프리미엄'],
+    ['파란증권', 4, '증권/성적형', 27.5, 'postseason', 'rank3', 24, 3, 68, '증권사 · 상위권 유지 시 성과급'],
+    ['한누리방산', 4, '방산·항공/강팀형', 30, 'postseason', 'teamHr150', 26, 3, 74, '방산 그룹 · 팀 홈런 150↑ 파워 보너스'],
+    ['오리온테크', 5, '반도체/왕조형', 37, 'champion', 'champion', 46, 3, 88, '글로벌 반도체 · 우승 시 초대형 보너스'],
+    ['K-모빌리티그룹', 5, '모빌리티/왕조형', 36.5, 'postseason', 'rank3', 36, 3, 82, '글로벌 완성차 · 상위권 안정 대형 지원'],
+    ['셀트리온스', 5, '바이오/명문형', 35.5, 'none', 'loyalty80', 34, 3, 78, '글로벌 바이오 · 명문 이미지 프리미엄'],
+  ];
+  extraNaming.forEach(([name, tier, industry, base, target, goal, bonus, years, pressure, description]) => {
+    namingCatalog.push({
+      id: uid('ns'),
+      name,
+      tier,
+      industry,
+      annualSupport: Math.round(base * (tier === 1 && target === 'none' && goal === 'none' ? 0.9 + region.marketScore * 0.08 : power) * 10) / 10,
+      bonusTarget: target,
+      bonusGoalType: goal,
+      bonusAmount: Math.round(bonus * bonusMarket * 10) / 10,
+      yearsLeft: years,
+      pressure,
+      description,
+      unlocked: true,
+    });
+  });
+
   const legendOffer: NamingSponsor | null = hasLegendSponsorUnlock
     ? {
         id: uid('ns'),
@@ -1145,8 +1184,40 @@ export function generateSponsorOffers(
       },
     },
   ];
+  // 추가 구장 네이밍 후보 (다양한 산업군)
+  const extraStadiums: [number, string, string, string, number, number, StadiumNamingDeal['contractType'], NonNullable<StadiumNamingDeal['bonusGoalType']>, number][] = [
+    [1, '청람생수', '그린필드', '돔', 5, 2.2, 'performance', 'loyalty70', 8],
+    [1, '바삭치킨', '볼파크', '돔', 6, 2.3, 'fixed', 'none', 0],
+    [2, '라온페이', '스타디움', '돔', 6.5, 2.4, 'performance', 'attendance600k', 11],
+    [2, '한결화재', '필드', '돔', 7.5, 2.5, 'fixed', 'none', 0],
+    [3, '스카이텔레콤', '파크', '돔', 7, 2.6, 'performance', 'rank5', 14],
+    [3, '미르게임즈', '아레나', '돔', 6.5, 2.5, 'performance', 'starSigning', 15],
+    [4, '동방해운', '하버파크', '돔', 10, 3.0, 'fixed', 'none', 0],
+    [4, '에코배터리', '에너지파크', '돔', 9, 3.0, 'performance', 'loyalty80', 20],
+    [5, '오리온테크', '스타디움', '돔', 11, 3.4, 'performance', 'champion', 26],
+    [5, '누리항공', '에어파크', '돔', 12, 3.4, 'fixed', 'none', 0],
+  ];
+  extraStadiums.forEach(([minTier, name, suffix, domeSuffix, base, perLv, contractType, goal, bonus]) => {
+    stadiumCatalog.push({
+      minTier,
+      deal: {
+        id: uid('std'),
+        sponsorName: name,
+        stadiumFullName: `${name} ${team.facilities.dome ? domeSuffix : suffix}`,
+        annualFee: Math.round((base + stLv * perLv + domeAdd * (contractType === 'fixed' ? 1 : 0.85)) * bonusMarket * 10) / 10,
+        yearsLeft: contractType === 'fixed' ? randInt(3, 4) : randInt(2, 3),
+        contractType,
+        bonusGoalType: goal,
+        bonusAmount: bonus > 0 ? Math.round((bonus + stLv * 2.8) * 10) / 10 : 0,
+        unlocked: true,
+      },
+    });
+  });
   const eligibleStadiums = stadiumCatalog.filter((x) => x.minTier <= Math.max(1, repTier));
+  const stadiumSeen = new Set<string>();
   const stadiumOffers = shuffleArray(eligibleStadiums)
+    .sort((a, b) => Math.abs(a.minTier - repTier) - Math.abs(b.minTier - repTier))
+    .filter((x) => (stadiumSeen.has(x.deal.sponsorName) ? false : (stadiumSeen.add(x.deal.sponsorName), true)))
     .slice(0, repTier >= 3 ? 3 : 2)
     .map((x) => x.deal);
 
@@ -1176,8 +1247,10 @@ export function generateSponsorOffers(
     chosenSlots.add(s.slot);
     pickedSubs.push(s);
   }
+  const usedSubBrands = new Set<string>(team.subSponsors.map((x) => x.sponsorName));
   const subOffers: SubSponsorDeal[] = pickedSubs.map(({ slot, minTier, goal, cond, risk }) => {
-    const brand = pick(SUB_SPONSOR_BRANDS);
+    const brand = pick(SUB_SPONSOR_BRANDS.filter((b) => !usedSubBrands.has(b))) ?? pick(SUB_SPONSOR_BRANDS);
+    usedSubBrands.add(brand);
     const tierBoost = 0.85 + minTier * 0.14;
     const base = (slot === 'uniform' ? 8 : slot === 'scoreboard' ? 6 : 5) * (0.72 + power * 0.22) * tierBoost;
     const annualFee = Math.round(base * (risk === 'highBonus' ? 0.52 : risk === 'balanced' ? 0.74 : 0.88) * 10) / 10;

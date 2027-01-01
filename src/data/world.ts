@@ -287,12 +287,25 @@ export const STADIUM_BRAND_POOL: { name: string; suffix: string }[] = [
   { name: '메가쇼핑', suffix: '돔' },
   { name: '솔라에너지', suffix: '파크' },
   { name: '그린바이오', suffix: '볼파크' },
+  { name: '한결화재', suffix: '필드' },
+  { name: '스카이텔레콤', suffix: '파크' },
+  { name: '라온페이', suffix: '스타디움' },
+  { name: '동방해운', suffix: '하버파크' },
+  { name: '미르게임즈', suffix: '아레나' },
+  { name: '청람생수', suffix: '그린필드' },
+  { name: '파란증권', suffix: '볼파크' },
+  { name: '누리항공', suffix: '에어파크' },
 ];
 
 export const SUB_SPONSOR_BRANDS = [
   '퍼스트커피', '스피드택배', '비타맥스', '클린에어', '골드보험',
   '하이클래스', '네오게임즈', '오션트래블', '닥터케어', '스마트페이',
   '로열버거', '파워음료', '썬스포츠', '시티호텔', '올인원마트',
+  '바삭치킨', '모아렌터카', '하늘안경', '튼튼정형외과', '스텝러닝화',
+  '유니콘에듀', '라이트맥주', '코코뷰티', '든든저축은행', '번개배달',
+  '그린모빌리티', '에코배터리', '루나코스메틱', '빅웨이브엔터', '피크캠핑',
+  '도담한우', '알파AI', '로켓통신', '마루가구', '청춘라면',
+  '세이프경비', '하모니악기', '팔도막걸리', '드림부동산', '스타e스포츠',
 ];
 
 export function createDefaultStadiumDeal(base: string, level: number, dome: boolean): StadiumNamingDeal {

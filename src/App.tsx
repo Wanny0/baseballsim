@@ -13,6 +13,7 @@ import {
   TRAVEL_UPGRADE_COSTS,
   YOUTH_ACADEMY_COSTS,
   activateOwnCorporationSponsor,
+  runOwnCorpAction,
   advanceAiDraftPicks,
   advanceOffseasonMonth,
   advancePostseason,
@@ -954,6 +955,12 @@ export default function App() {
               onActivateOwnCorp={() => {
                 const next = structuredClone(state);
                 const res = activateOwnCorporationSponsor(next);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
+              onRunCorpAction={(kind) => {
+                const next = structuredClone(state);
+                const res = runOwnCorpAction(next, kind);
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}

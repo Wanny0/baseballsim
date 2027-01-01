@@ -361,14 +361,15 @@ export type SponsorGoalType =
   | 'attendance600k'
   | 'starSigning';
 
-export type CorpSpecialty = 'ad_boost' | 'cost_cut' | 'balanced';
+export type CorpSpecialty = 'ad_boost' | 'cost_cut' | 'youth_dev' | 'fan_media' | 'global_scout' | 'balanced';
 
 export interface OwnCorporation {
   name: string;
   industry: string;
-  level: number; // 1..3
+  level: number; // 1..7 (스타트업 → 글로벌 기업)
   specialty: CorpSpecialty;
   foundedYear: number;
+  actionsUsed?: Partial<Record<'staffDay' | 'trainingCamp' | 'groupSponsor' | 'globalCampaign', number>>; // 활동별 마지막 사용 시즌
 }
 
 export interface NamingSponsor {

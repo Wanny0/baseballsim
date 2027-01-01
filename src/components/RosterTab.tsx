@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BatterPosition, Coach, CoachRole, GameState, Player, Strategy, Team } from '../types/game';
 import {
   CAP_DIET_PRESETS,
+  COACH_EFFECT_TIPS,
   COACH_MLB_TRAINING_COST,
   calcCapDietTerms,
   calcCoachBuyoutFee,
@@ -11,6 +12,8 @@ import {
   formatIP,
   formatPersonalityGrade,
   getAiRosterRecommendations,
+  getCoachEffectSummary,
+  getCoachTier,
   getCuratedCoachOffers,
   getEffectiveDefense,
   getEffectiveScoutRating,
@@ -197,6 +200,7 @@ export const RosterTab: React.FC<Props> = ({
   const [posFilter, setPosFilter] = useState<'all' | 'P' | 'C' | 'IF' | 'OF'>('all');
   const [coachRoleFilter, setCoachRoleFilter] = useState<CoachRole | 'all'>('all');
   const [showAiBuyout, setShowAiBuyout] = useState(false);
+  const [showCoachGuide, setShowCoachGuide] = useState(false);
   const [showAiRecs, setShowAiRecs] = useState(false);
   const [rosterShowCount, setRosterShowCount] = useState(20);
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age' | 'contract'>('default');
@@ -1347,6 +1351,48 @@ export const RosterTab: React.FC<Props> = ({
               ))}
             </section>
           )}
+          <section className="bg-slate-900 border border-sky-500/35 rounded-2xl p-3 space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowCoachGuide((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <h3 className="text-xs font-bold text-sky-300 flex items-center gap-1.5 flex-wrap">
+                <span>코치 능력치·직군별 보정 가이드 & 팁</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+                  60 기준 · S급(88+) 3~4배 체감
+                </span>
+              </h3>
+              <span className="flex items-center gap-0.5 text-[10px] text-sky-200 shrink-0">
+                <span>{showCoachGuide ? '접기' : '펼쳐보기'}</span>
+                {showCoachGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </span>
+            </button>
+            {showCoachGuide && (
+              <div className="space-y-2 pt-1 border-t border-slate-800/80">
+                <div className="grid grid-cols-5 gap-1 text-[10px] text-center">
+                  {[
+                    { tier: 'S', range: '88+', bonus: '+6.4~+9.3', cls: 'text-amber-300 border-amber-400/40 bg-amber-500/10' },
+                    { tier: 'A', range: '80~87', bonus: '+4.1~+6.2', cls: 'text-emerald-300 border-emerald-400/40 bg-emerald-500/10' },
+                    { tier: 'B', range: '70~79', bonus: '+1.8~+3.8', cls: 'text-sky-300 border-sky-400/40 bg-sky-500/10' },
+                    { tier: 'C', range: '60~69', bonus: '0.0~+1.6', cls: 'text-slate-300 border-slate-600/50 bg-slate-800/50' },
+                    { tier: 'D', range: '59↓', bonus: '-0.2~-4.5', cls: 'text-rose-300 border-rose-400/40 bg-rose-500/10' },
+                  ].map((item) => (
+                    <div key={item.tier} className={`rounded-lg border py-1 px-0.5 ${item.cls}`}>
+                      <div className="font-bold">{item.tier}급 ({item.range})</div>
+                      <div className="text-[9px] opacity-90">{item.bonus}</div>
+                    </div>
+                  ))}
+                </div>
+                <ul className="space-y-1 text-[10px] text-slate-300 list-disc list-inside leading-relaxed">
+                  {COACH_EFFECT_TIPS.map((tip, idx) => (
+                    <li key={idx}>{tip}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+
           <section className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-slate-300 flex items-center gap-1">
@@ -1358,6 +1404,7 @@ export const RosterTab: React.FC<Props> = ({
             </div>
             {sortedTeamCoaches.map((c) => {
               const canTrain = !mlbTrainedThisYear && c.rating < 95 && userTeam.finances.cash >= COACH_MLB_TRAINING_COST;
+              const tier = getCoachTier(c.rating);
               return (
               <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -1369,7 +1416,7 @@ export const RosterTab: React.FC<Props> = ({
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">레전드</span>}
                     {(c.championships ?? 0) > 0 && <span className="text-[9px] px-1 rounded bg-yellow-500/20 text-yellow-200 font-bold">🏆{c.championships}</span>}
                   </div>
-                  <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> · {c.salary}억</span>
+                  <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> <span className={`font-bold ${tier.cls}`}>[{tier.tier}]</span> · {c.salary}억</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-bold shrink-0">{c.name}</span>
@@ -1392,6 +1439,7 @@ export const RosterTab: React.FC<Props> = ({
                     {c.rating >= 95 ? 'MAX' : `MLB연수(${COACH_MLB_TRAINING_COST}억)`}
                   </button>
                 </div>
+                <div className="text-[10px] text-amber-200/90 truncate">능력 보정: {getCoachEffectSummary(c)}</div>
                 <div className="flex items-center justify-between text-[10px] text-slate-400 gap-2">
                   <span>{c.age ?? 48}세 · 근속 {c.tenureYears ?? 0}년 · 잔여 {c.contractYears ?? 2}년</span>
                   {c.styleEffect && <span className="text-emerald-300/90 truncate">{c.styleEffect}</span>}
@@ -1434,6 +1482,7 @@ export const RosterTab: React.FC<Props> = ({
                 <>
                   {aiEliteCoaches.map(({ team, coach, fee }) => {
                     const canBuy = userTeam.finances.cash >= fee;
+                    const tier = getCoachTier(coach.rating);
                     return (
                       <div key={`${team.id}_${coach.id}`} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0 flex-1 space-y-0.5">
@@ -1443,8 +1492,9 @@ export const RosterTab: React.FC<Props> = ({
                             </span>
                             <span>{coach.name}</span>
                             <span className="text-[9px] px-1 rounded bg-slate-800 text-slate-300">{team.branding.shortName}</span>
-                            <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating}</span>
+                            <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">능력 {coach.rating} <span className={tier.cls}>[{tier.tier}]</span></span>
                           </div>
+                          <div className="text-[10px] text-amber-200/90 truncate">능력 보정: {getCoachEffectSummary(coach)}</div>
                           <div className="text-[10px] text-slate-400">
                             {coach.styleLabel ?? '기본'} · {coach.styleEffect ?? '팀 전력 강화'} · 연 {coach.salary}억
                           </div>
@@ -1526,7 +1576,9 @@ export const RosterTab: React.FC<Props> = ({
               <div className="text-[11px] text-slate-500 text-center py-3">
                 조건에 맞는 영입 가능 코치가 없습니다.
               </div>
-            ) : curatedCoaches.offered.map((c) => (
+            ) : curatedCoaches.offered.map((c) => {
+              const tier = getCoachTier(c.rating);
+              return (
               <div key={c.id} className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="font-bold flex items-center gap-1 flex-wrap">
@@ -1538,7 +1590,7 @@ export const RosterTab: React.FC<Props> = ({
                     {c.formerPlayerId && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">은퇴스타</span>}
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> · {c.salary}억</span>
+                    <span className="text-[10px] text-slate-400 shrink-0">능력 <b className="text-slate-100">{c.rating}</b> <span className={`font-bold ${tier.cls}`}>[{tier.tier}]</span> · {c.salary}억</span>
                     <div className="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
                       <div
                         className={`h-full rounded-full ${ratingBarClass(c.rating)}`}
@@ -1546,6 +1598,7 @@ export const RosterTab: React.FC<Props> = ({
                       />
                     </div>
                   </div>
+                  <div className="text-[10px] text-amber-200/90 truncate">능력 보정: {getCoachEffectSummary(c)}</div>
                   {c.styleEffect && <div className="text-[10px] text-slate-400">{c.styleEffect}</div>}
                 </div>
                 <button
@@ -1555,7 +1608,8 @@ export const RosterTab: React.FC<Props> = ({
                   선임
                 </button>
               </div>
-            ))}
+              );
+            })}
           </section>
         </div>
         );

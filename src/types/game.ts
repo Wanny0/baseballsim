@@ -43,6 +43,13 @@ export interface Personality {
   loyalty: number; // 1..100 충성도/스타성
 }
 
+export type ContractPersonalityType =
+  | 'franchise_loyal'
+  | 'fa_seeker'
+  | 'security_first'
+  | 'contender_hunter'
+  | 'balanced';
+
 export interface BatterRatings {
   contact: number; // 20..99
   power: number;
@@ -169,6 +176,7 @@ export interface Player {
   signingBonusPaid?: number; // 지급한 계약금 (단기 트레이드 시 손실 산정)
   awards?: PlayerAward[]; // 수상 이력 (MVP, 신인왕, 골든글러브, 타이틀)
   faPrevTeamId?: string | null; // FA 직전 원소속팀 (보상 판정)
+  lastFaServiceYear?: number; // 마지막 FA 취득 시점의 serviceYears (이후 +4년마다 재FA)
   faGrade?: 'A' | 'B' | 'C'; // FA 등급
   jerseyNumber?: number; // 등번호
   postedFromTeamId?: string | null; // 포스팅 진출 원소속팀

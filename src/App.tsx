@@ -27,7 +27,6 @@ import {
   bidVipOverseasStar,
   businessUpgradeCost,
   buyoutAiCoach,
-  calcExtensionSalary,
   calcShortTermTradePenalty,
   calcSigningBonus,
   changePrimaryPosition,
@@ -1509,25 +1508,23 @@ export default function App() {
                   commit(next, `${p.name} 감독 선발 지시 등록 (갈등 주의!)`);
                 }
               }}
-              onExtendContract={(playerId, extraUpfrontBonus) => {
+              onExtendContract={(playerId, extraUpfrontBonus, mode, multiYears) => {
                 const next = structuredClone(state);
-                const res = extendPlayerContract(next, playerId, extraUpfrontBonus ?? 0);
+                const res = extendPlayerContract(next, playerId, extraUpfrontBonus ?? 0, mode ?? 'annual', multiYears ?? 3);
                 playSound(res.ok ? 'deal' : 'alert');
                 commit(next, res.message);
               }}
               onBulkExtend={(playerIds) => {
                 const next = structuredClone(state);
-                let cnt = 0;
+                let okCnt = 0;
+                let skipCnt = 0;
                 for (const id of playerIds) {
-                  const p = next.players.find((x) => x.id === id);
-                  if (!p) continue;
-                  p.salary = calcExtensionSalary(p);
-                  p.contractYears += p.isForeign ? 1 : 2;
-                  p.morale = clamp(p.morale + 8, 15, 99);
-                  cnt += 1;
+                  const res = extendPlayerContract(next, id, 0, 'annual');
+                  if (res.ok) okCnt += 1;
+                  else skipCnt += 1;
                 }
                 playSound('deal');
-                commit(next, `${cnt}명 일괄 계약 연장 완료!`);
+                commit(next, `${okCnt}명 1년 연장 완료${skipCnt > 0 ? ` (실패 ${skipCnt}명)` : ''}!`);
               }}
               onBulkRetire={(playerIds) => {
                 const next = structuredClone(state);

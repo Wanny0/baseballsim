@@ -714,11 +714,11 @@ export const MarketTab: React.FC<Props> = ({
         <section className="space-y-2">
           {(() => {
             const cap = calcPayrollAndTax(state, userTeam.id);
-            const capSpace = Math.round((cap.cap - cap.currentPayroll) * 10) / 10;
+            const capSpace = Math.round((cap.cap - cap.taxablePayroll) * 10) / 10;
             return (
               <div className={`text-[11px] rounded-xl p-2.5 border ${cap.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-amber-300/90'}`}>
                 <div>
-                  현재 연봉 <b>{cap.currentPayroll}억</b> / 캡 {cap.cap}억{' '}
+                  과세 연봉 <b>{cap.taxablePayroll}억</b> / 캡 {cap.cap}억{' '}
                   {cap.overCap ? (
                     <>
                       ({cap.bracketLabel} +{cap.overPct}%{cap.repeatMult > 1 ? ` · 연속 ×${cap.repeatMult}` : ''} · 예상 사치세 <b>{cap.tax}억</b>)
@@ -727,7 +727,11 @@ export const MarketTab: React.FC<Props> = ({
                     <span className="text-emerald-300">(잔여 +{capSpace.toFixed(1)}억)</span>
                   )}
                 </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">AI 구단과 경쟁 입찰이 진행됩니다. (원소속/충성도 할인 10%)</div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  총 연봉 {cap.currentPayroll}억
+                  {cap.exemptPlayer ? ` · 1명 제외: ${cap.exemptPlayer.name}(${cap.exemptPlayer.salary}억)` : ''}
+                  {' '}· 원소속/충성도 할인 10%
+                </div>
               </div>
             );
           })()}

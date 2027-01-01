@@ -4,6 +4,7 @@ import {
   CoachPoachOffer,
   CoachRenewalDemand,
   CoachRole,
+  ContractPersonalityType,
   ContractRenegotiationDemand,
   CorpSpecialty,
   DraftPickAsset,
@@ -424,6 +425,25 @@ export const LUXURY_TAX_BRACKETS: { from: number; to: number | null; rate: numbe
 export const LUXURY_REPEAT_MULTS = [1, 2, 4, 8] as const;
 export function getLuxuryRepeatMult(priorConsecutiveYears: number): number {
   return LUXURY_REPEAT_MULTS[clamp(Math.floor(priorConsecutiveYears), 0, 3)];
+}
+
+export interface TeamTaxablePayroll {
+  totalPayroll: number;
+  exemptPlayer: { id: string; name: string; position: Position; salary: number } | null;
+  taxablePayroll: number;
+}
+
+/** 사치세 과세 기준 연봉 계산 — 팀 내 최고 연봉 1명 제외 (extraSalary 입찰 시 최고액 1명 자동 제외) */
+export function calcTeamTaxablePayroll(teamPlayers: Player[], extraSalary = 0): TeamTaxablePayroll {
+  const sorted = [...teamPlayers].sort((a, b) => b.salary - a.salary || b.overall - a.overall);
+  const totalPayroll = Math.round(sorted.reduce((acc, p) => acc + p.salary, 0) * 10) / 10;
+  const top = sorted[0] ?? null;
+  const exemptPlayer = top
+    ? { id: top.id, name: top.name, position: top.position, salary: top.salary }
+    : null;
+  const exemptSalary = Math.max(top?.salary ?? 0, extraSalary > 0 ? extraSalary : 0);
+  const taxablePayroll = Math.max(0, Math.round((totalPayroll + extraSalary - exemptSalary) * 10) / 10);
+  return { totalPayroll, exemptPlayer, taxablePayroll };
 }
 
 export function calcProgressiveLuxuryTax(
@@ -2907,10 +2927,12 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const sponsorIncome = t.namingSponsor.annualSupport + namingBonus + externalAdIncome;
     const postseasonIncome = t.id === champion.id ? 26 : t.id === runnerUp.id ? 15 : rank <= 5 ? 8 : 0;
 
-    const payroll = state.players.filter((p) => p.teamId === t.id).reduce((acc, p) => acc + p.salary, 0);
+    const teamPlayers = state.players.filter((p) => p.teamId === t.id);
+    const tpTax = calcTeamTaxablePayroll(teamPlayers);
+    const payroll = tpTax.totalPayroll;
     const coachExp = Math.round(t.coaches.reduce((acc, c) => acc + c.salary, 0) * corpMod.costCutMult * 10) / 10;
     const upkeep = Math.round(calcFacilityUpkeep(t.facilities, t.businessUpgrades) * corpMod.costCutMult * 10) / 10;
-    const lux = calcProgressiveLuxuryTax(payroll, state.salaryCap, t.luxuryTaxStreak ?? 0, corpMod.luxuryTaxMult);
+    const lux = calcProgressiveLuxuryTax(tpTax.taxablePayroll, state.salaryCap, t.luxuryTaxStreak ?? 0, corpMod.luxuryTaxMult);
     const luxuryTax = lux.totalTax;
     t.luxuryTaxStreak = lux.overAmount > 0 ? (t.luxuryTaxStreak ?? 0) + 1 : 0;
     const deadCap = t.finances.deadCapExpense ?? 0;
@@ -3647,19 +3669,37 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     }
 
     if ((p.contractYears <= 0 || p.retirementRefused) && !p.isForeign) {
-      p.salary = calcSuggestedSalary(p.overall, p.age, false);
-      const isFaEligible = p.serviceYears >= 7; // KBO 7년차 FA 자격 기준
-      if (p.teamId && !isFaEligible && !p.retirementRefused) {
-        // 7년차 미만 선수는 FA 미취득 → 소속팀과 1년 연봉 조정 재계약
+      const faInfo = getFaEligibilityInfo(p);
+      const prof = getContractPersonalityProfile(p, team);
+      if (p.teamId && !faInfo.eligible && !p.retirementRefused) {
+        // FA 미자격(최초 7년 미만 또는 재FA +4년 미만) → 소속팀과 1년 연봉 조정 재계약 (FA전 200% 상한 자동 적용)
+        p.salary = calcExtensionSalary(p, 'annual', team);
         p.contractYears = 1;
       } else {
+        p.salary = calcSuggestedSalary(p.overall, p.age, false);
         const lowLoyaltyExit = p.morale < 48 && p.personality.loyalty < 48;
-        if (p.teamId && !team?.isUser && p.overall >= 58 && !lowLoyaltyExit && !p.retirementRefused) {
-          // AI auto-resign core players
-          p.contractYears = randInt(2, 3);
+        const mustFa = prof.mustTestFa || lowLoyaltyExit || Boolean(p.retirementRefused);
+        if (p.teamId && !team?.isUser && p.overall >= 58 && !mustFa) {
+          // AI auto-resign core players who don't insist on testing FA
+          p.contractYears = randInt(2, 4);
+          p.lastFaServiceYear = p.serviceYears;
         } else {
           if (team?.isUser && p.retirementRefused) {
             pushMediaArticle(state, state.day, 'transfer', `[미계약 방출] ${p.name}, 은퇴 거부 후 FA 시장 진출`, 'neg');
+          } else if (team?.isUser && prof.type === 'fa_seeker') {
+            state.notifications.unshift({
+              id: uid('n'),
+              day: state.day,
+              text: `[FA 신청] ${p.name}(${prof.label}) 선수가 시장 가치 평가를 위해 FA를 선언했습니다.`,
+              type: 'warn',
+            });
+          } else if (team?.isUser && prof.type === 'contender_hunter' && prof.mustTestFa) {
+            state.notifications.unshift({
+              id: uid('n'),
+              day: state.day,
+              text: `[FA 신청] ${p.name}(${prof.label}) 선수가 우승 도전을 이유로 FA 시장에 나갔습니다.`,
+              type: 'warn',
+            });
           } else if (team?.isUser && lowLoyaltyExit) {
             state.notifications.unshift({
               id: uid('n'),
@@ -3668,6 +3708,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
               type: 'warn',
             });
           }
+          p.lastFaServiceYear = p.serviceYears;
           p.faPrevTeamId = p.teamId;
           p.faGrade = calcFaGrade(p);
           p.retirementRefused = false;
@@ -4003,6 +4044,7 @@ export function repairAiRosters(state: GameState): void {
         signed.teamId = t.id;
         signed.rosterLevel = 1;
         signed.contractYears = 3;
+        if (!signed.isForeign) signed.lastFaServiceYear = signed.serviceYears;
         signed.faPrevTeamId = null;
         signed.faGrade = undefined;
         state.players = state.players.filter((x) => x.id !== signed.id);
@@ -4353,9 +4395,9 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
   const baseYear = isOffseason ? state.year + 1 : state.year;
 
   for (let offset = 0; offset < 3; offset++) {
-    const payroll = tp
-      .filter((p) => p.contractYears > offset)
-      .reduce((a, p) => a + p.salary, 0);
+    const activeTp = tp.filter((p) => p.contractYears > offset);
+    const tpTax = calcTeamTaxablePayroll(activeTp);
+    const payroll = tpTax.totalPayroll;
     const naming =
       team.namingSponsor.isOwnCorp || team.namingSponsor.tier === 1 || team.namingSponsor.yearsLeft > offset
         ? team.namingSponsor.annualSupport
@@ -4368,7 +4410,7 @@ export function getIncomeForecast(state: GameState, team: Team): IncomeForecastR
     const sponsorBonus = !isOffseason && offset === 0 ? currentSponsorBonus : 0;
     const deadCap = !isOffseason && offset === 0 ? team.finances.deadCapExpense ?? 0 : 0;
     const capForYear = state.salaryCap + offset * 5;
-    const lux = calcProgressiveLuxuryTax(payroll, capForYear, taxStreak, corpMod.luxuryTaxMult);
+    const lux = calcProgressiveLuxuryTax(tpTax.taxablePayroll, capForYear, taxStreak, corpMod.luxuryTaxMult);
     const luxuryTax = lux.totalTax;
     taxStreak = lux.overAmount > 0 ? taxStreak + 1 : 0;
     const ticketGoods = Math.round(estTicketGoods * 10) / 10;
@@ -5172,8 +5214,121 @@ export const SPRING_CAMP_COSTS = {
 export const FOREIGN_RENEWAL_MAX_RAISE_RATE = 0.25; // 외인 재계약 시 최대 +25% 인상 상한
 export const FOREIGN_MAX_SALARY = 16.0; // 일반 외인 최고 연봉 상한 (억)
 export const ASIAN_QUOTA_MAX_SALARY = 9.0; // 아시아쿼터 최고 연봉 상한 (억)
+export const PRE_FA_MAX_SALARY_MULT = 2.0; // FA 이전 1년 단위 연장 시 연봉 최대 200% 상한
 
-export function calcExtensionSalary(p: Player): number {
+export interface FaEligibilityInfo {
+  isForeign: boolean;
+  isPreFa: boolean;
+  eligible: boolean;
+  nextFaAt: number;
+  yearsUntilFa: number;
+  isReFa: boolean;
+  label: string;
+}
+
+/** FA 자격 주기: 최초 7년차, 이후 취득 시점 기준 +4년마다 재FA */
+export function getFaEligibilityInfo(p: Player): FaEligibilityInfo {
+  if (p.isForeign) {
+    const yrs = p.kboForeignSeasons ?? 0;
+    return {
+      isForeign: true,
+      isPreFa: false,
+      eligible: false,
+      nextFaAt: 5,
+      yearsUntilFa: Math.max(0, 5 - yrs),
+      isReFa: false,
+      label: `외인 ${yrs}/5년`,
+    };
+  }
+  const isReFa = p.lastFaServiceYear !== undefined;
+  const nextFaAt = isReFa ? p.lastFaServiceYear! + 4 : 7;
+  const yearsUntilFa = Math.max(0, nextFaAt - p.serviceYears);
+  const eligible = p.serviceYears >= nextFaAt;
+  const isPreFa = !isReFa && p.serviceYears < 7;
+  const label = eligible
+    ? isReFa
+      ? '재FA자격'
+      : 'FA자격'
+    : isReFa
+    ? `재FA-${yearsUntilFa}년`
+    : `FA-${yearsUntilFa}년`;
+  return { isForeign: false, isPreFa, eligible, nextFaAt, yearsUntilFa, isReFa, label };
+}
+
+export interface ContractPersonalityProfile {
+  type: ContractPersonalityType;
+  label: string;
+  badge: string;
+  salaryMult: number;
+  mustTestFa: boolean;
+  prefersMultiYear: boolean;
+  desc: string;
+}
+
+/** 성격별 재계약/FA 성향 분류 */
+export function getContractPersonalityProfile(p: Player, team?: Team): ContractPersonalityProfile {
+  const { loyalty, workEthic, clutch } = p.personality;
+  if (loyalty >= 75 || (loyalty >= 65 && (p.teamTenureYears ?? 0) >= 7)) {
+    return {
+      type: 'franchise_loyal',
+      label: '원클럽',
+      badge: 'bg-emerald-500/20 text-emerald-300',
+      salaryMult: 0.9,
+      mustTestFa: false,
+      prefersMultiYear: true,
+      desc: '원소속 잔류 선호 · 연봉 10% 할인',
+    };
+  }
+  if (loyalty < 45) {
+    return {
+      type: 'fa_seeker',
+      label: 'FA무조건',
+      badge: 'bg-rose-500/20 text-rose-300',
+      salaryMult: 1.1,
+      mustTestFa: true,
+      prefersMultiYear: false,
+      desc: 'FA 임박 시 다년연장 거절 · FA 자격 시 무조건 시장 진출',
+    };
+  }
+  if (workEthic >= 65) {
+    return {
+      type: 'security_first',
+      label: '안정추구',
+      badge: 'bg-sky-500/20 text-sky-300',
+      salaryMult: 0.95,
+      mustTestFa: false,
+      prefersMultiYear: true,
+      desc: '다년계약 선호 (3~5년 시 5% 할인)',
+    };
+  }
+  if (clutch >= 70) {
+    const isContender = !team || team.lastRank <= 5 || team.record.wins >= team.record.losses;
+    return {
+      type: 'contender_hunter',
+      label: '우승지향',
+      badge: 'bg-amber-500/20 text-amber-300',
+      salaryMult: isContender ? 0.95 : 1.12,
+      mustTestFa: !isContender,
+      prefersMultiYear: isContender,
+      desc: isContender ? '상위권 잔류 우호 (-5%)' : '하위권 불만 · FA 선호 (+12%)',
+    };
+  }
+  return {
+    type: 'balanced',
+    label: '실리균형',
+    badge: 'bg-slate-700/70 text-slate-300',
+    salaryMult: 1.0,
+    mustTestFa: false,
+    prefersMultiYear: false,
+    desc: '시장가 기준 합리적 협상',
+  };
+}
+
+export function calcExtensionSalary(
+  p: Player,
+  mode: 'annual' | 'multi' = 'annual',
+  team?: Team,
+): number {
   const loyalDisc = p.personality.loyalty >= 70 || (p.teamTenureYears ?? 0) >= 7 ? 0.9 : 1.0;
   if (p.isForeign) {
     const raw = calcSuggestedSalary(p.overall, p.age, true) * loyalDisc * (p.isAsianQuota ? 0.62 : 1.0);
@@ -5182,8 +5337,20 @@ export function calcExtensionSalary(p: Player): number {
     const ceiling = p.isAsianQuota ? ASIAN_QUOTA_MAX_SALARY : FOREIGN_MAX_SALARY;
     return Math.round(clamp(raw, minFloor, Math.min(maxRaise, ceiling)) * 10) / 10;
   }
+  const faInfo = getFaEligibilityInfo(p);
+  const prof = getContractPersonalityProfile(p, team);
   const baseSal = calcSuggestedSalary(p.overall, p.age, false);
-  return Math.round(baseSal * loyalDisc * 10) / 10;
+  const persMult =
+    prof.type === 'security_first' ? (mode === 'multi' ? 0.95 : 1.0) : prof.salaryMult;
+  let computed = baseSal * persMult;
+  if (mode === 'multi') {
+    if (faInfo.isPreFa) computed *= 1.05; // FA 이전 다년 계약(비FA 다년) 안정성 프리미엄
+  } else if (faInfo.isPreFa) {
+    // FA 이전 1년 단위 연장: 직전 연봉의 최대 200% 상한
+    const cap200 = Math.max(0.5, Math.round(p.salary * PRE_FA_MAX_SALARY_MULT * 10) / 10);
+    computed = Math.min(computed, cap200);
+  }
+  return Math.max(0.3, Math.round(computed * 10) / 10);
 }
 
 export function calcSigningBonus(salary: number, contractYears: number, isForeign: boolean): number {
@@ -6013,13 +6180,17 @@ export function simulateFarmDay(state: GameState): void {
 
 export function calcPayrollAndTax(state: GameState, teamId: string, extraSalary = 0) {
   const team = state.teams.find((t) => t.id === teamId);
-  const currentPayroll = Math.round(state.players.filter((p) => p.teamId === teamId).reduce((a, p) => a + p.salary, 0) * 10) / 10;
+  const teamPlayers = state.players.filter((p) => p.teamId === teamId);
+  const tp = calcTeamTaxablePayroll(teamPlayers, extraSalary);
+  const currentPayroll = tp.totalPayroll;
   const projectedPayroll = Math.round((currentPayroll + extraSalary) * 10) / 10;
   const corpMod = team ? getOwnCorpModifiers(team) : { luxuryTaxMult: 1 };
-  const lux = calcProgressiveLuxuryTax(projectedPayroll, state.salaryCap, team?.luxuryTaxStreak ?? 0, corpMod.luxuryTaxMult);
+  const lux = calcProgressiveLuxuryTax(tp.taxablePayroll, state.salaryCap, team?.luxuryTaxStreak ?? 0, corpMod.luxuryTaxMult);
   return {
     currentPayroll,
     projectedPayroll,
+    taxablePayroll: tp.taxablePayroll,
+    exemptPlayer: tp.exemptPlayer,
     cap: state.salaryCap,
     overCap: lux.overAmount > 0,
     overAmount: lux.overAmount,
@@ -6902,6 +7073,7 @@ export function signFreeAgentWithComp(
   p.contractYears = years;
   p.signedYear = state.year;
   p.signingBonusPaid = bonus;
+  if (!p.isForeign) p.lastFaServiceYear = p.serviceYears;
   p.faPrevTeamId = null;
   p.faGrade = undefined;
   p.aiBidTeamId = undefined;
@@ -7559,38 +7731,83 @@ export function extendPlayerContract(
   state: GameState,
   playerId: string,
   extraUpfrontBonus = 0,
+  mode: 'annual' | 'multi' = 'annual',
+  multiYears = 3,
 ): { ok: boolean; message: string } {
   const p = state.players.find((x) => x.id === playerId && x.teamId === state.userTeamId);
   const t = state.teams.find((x) => x.id === state.userTeamId);
   if (!p || !t) return { ok: false, message: '선수를 찾을 수 없습니다.' };
 
-  const baseSal = calcExtensionSalary(p);
-  const addYears = p.isForeign ? 1 : 2;
-  const capDiet = calcCapDietTerms(baseSal, addYears, extraUpfrontBonus);
+  if (p.isForeign && mode === 'multi') {
+    return { ok: false, message: '외국인 선수는 1년 단위 재계약만 가능합니다.' };
+  }
 
-  if (capDiet.extraBonus > 0 && t.finances.cash < capDiet.extraBonus) {
+  const faInfo = getFaEligibilityInfo(p);
+  const prof = getContractPersonalityProfile(p, t);
+
+  if (mode === 'multi') {
+    if (prof.type === 'fa_seeker' && (faInfo.eligible || faInfo.yearsUntilFa <= 1)) {
+      return {
+        ok: false,
+        message: `[다년계약 거절] ${p.name}(FA무조건형) 선수는 FA 시장 평가를 원해 다년 연장을 거절했습니다.`,
+      };
+    }
+    if (prof.type === 'contender_hunter' && prof.mustTestFa && faInfo.eligible) {
+      return {
+        ok: false,
+        message: `[다년계약 거절] ${p.name}(우승지향형) 선수는 팀 성적 부진으로 장기 잔류를 거절했습니다.`,
+      };
+    }
+    if (p.morale < 35 && prof.type !== 'franchise_loyal') {
+      return {
+        ok: false,
+        message: `[다년계약 거절] ${p.name} 선수는 현재 사기(${Math.round(p.morale)})가 너무 낮아 다년 계약을 거절했습니다.`,
+      };
+    }
+  }
+
+  const addYears = mode === 'multi' ? clamp(Math.round(multiYears), 3, 5) : 1;
+  const prevSalary = p.salary;
+  const baseSal = calcExtensionSalary(p, mode, t);
+  const capDiet = calcCapDietTerms(baseSal, addYears, extraUpfrontBonus);
+  const multiSigningBonus = mode === 'multi' ? calcSigningBonus(baseSal, addYears, false) : 0;
+  const totalUpfront = Math.round((multiSigningBonus + capDiet.extraBonus) * 10) / 10;
+
+  if (totalUpfront > 0 && t.finances.cash < totalUpfront) {
     return {
       ok: false,
-      message: `선지급 계약금 자금이 부족합니다. (필요 ${capDiet.extraBonus}억, 보유 ${t.finances.cash}억)`,
+      message: `계약금 자금이 부족합니다. (필요 ${totalUpfront}억, 보유 ${t.finances.cash}억)`,
     };
   }
 
-  if (capDiet.extraBonus > 0) {
-    t.finances.cash = Math.round((t.finances.cash - capDiet.extraBonus) * 10) / 10;
-    t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + capDiet.extraBonus) * 10) / 10;
-    p.signingBonusPaid = Math.round(((p.signingBonusPaid ?? 0) + capDiet.extraBonus) * 10) / 10;
+  if (totalUpfront > 0) {
+    t.finances.cash = Math.round((t.finances.cash - totalUpfront) * 10) / 10;
+    t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + totalUpfront) * 10) / 10;
+    p.signingBonusPaid = Math.round(((p.signingBonusPaid ?? 0) + totalUpfront) * 10) / 10;
     p.signedYear = state.year;
   }
 
   p.salary = capDiet.reducedSalary;
   p.contractYears += addYears;
-  p.morale = clamp(p.morale + 8, 15, 99);
+  p.morale = clamp(p.morale + (mode === 'multi' ? 12 : 8), 15, 99);
+  if (mode === 'multi' && faInfo.eligible) {
+    p.lastFaServiceYear = p.serviceYears;
+  }
 
-  const bonusNote =
-    capDiet.extraBonus > 0 ? ` · 계약금 선지급 ${capDiet.extraBonus}억 (연봉 ${capDiet.discountPct}%↓)` : '';
+  const capped200 =
+    mode === 'annual' &&
+    faInfo.isPreFa &&
+    !p.isForeign &&
+    baseSal >= Math.max(0.5, Math.round(prevSalary * PRE_FA_MAX_SALARY_MULT * 10) / 10);
+  const capNote = capped200 ? ' · FA전 200% 상한 적용' : '';
+  const bonusParts: string[] = [];
+  if (multiSigningBonus > 0) bonusParts.push(`계약금 ${multiSigningBonus}억`);
+  if (capDiet.extraBonus > 0) bonusParts.push(`선지급 ${capDiet.extraBonus}억 (연봉 ${capDiet.discountPct}%↓)`);
+  const bonusNote = bonusParts.length > 0 ? ` · ${bonusParts.join(' + ')}` : '';
+  const label = mode === 'multi' ? `다년계약 ${addYears}년` : '1년 연장';
   return {
     ok: true,
-    message: `${p.name} 계약 ${addYears}년 연장! (연 ${capDiet.reducedSalary}억 · 잔여 ${p.contractYears}년${bonusNote})`,
+    message: `${p.name}(${prof.label}) ${label}! (연 ${capDiet.reducedSalary}억 · 잔여 ${p.contractYears}년${capNote}${bonusNote})`,
   };
 }
 

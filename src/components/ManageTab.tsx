@@ -2034,7 +2034,7 @@ export const ManageTab: React.FC<Props> = ({
         const hasTax = rows.some((r) => r.luxuryTax > 0);
         const hasProfitTax = rows.some((r) => r.profitTax > 0);
         const capInfo = calcPayrollAndTax(state, userTeam.id);
-        const capSpace = Math.round((state.salaryCap - payroll) * 10) / 10;
+        const capSpace = Math.round((state.salaryCap - capInfo.taxablePayroll) * 10) / 10;
         const streak = userTeam.luxuryTaxStreak ?? 0;
         const brackets = LUXURY_TAX_BRACKETS.map((b, i) => {
           const fromPct = Math.round(b.from * 100);
@@ -2107,12 +2107,16 @@ export const ManageTab: React.FC<Props> = ({
                 <div className="text-base font-bold text-emerald-400">{formatCash(userTeam.finances.cash, 1)}</div>
               </div>
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
-                <div className="text-slate-400">연봉 / 샐러리캡</div>
-                <div className={`text-base font-bold ${payroll > state.salaryCap ? 'text-rose-400' : 'text-slate-100'}`}>
-                  {payroll.toFixed(1)} / {state.salaryCap}억
+                <div className="text-slate-400">과세 연봉 / 샐러리캡</div>
+                <div className={`text-base font-bold ${capInfo.overCap ? 'text-rose-400' : 'text-slate-100'}`}>
+                  {capInfo.taxablePayroll.toFixed(1)} / {state.salaryCap}억
                 </div>
                 <div className={`text-[10px] font-semibold ${capSpace >= 0 ? 'text-emerald-400' : 'text-rose-300'}`}>
                   {capSpace >= 0 ? `잔여 +${capSpace.toFixed(1)}억` : `초과 ${Math.abs(capSpace).toFixed(1)}억 (+${capInfo.overPct}%)`}
+                </div>
+                <div className="text-[9.5px] text-slate-400 truncate mt-0.5">
+                  총 {payroll.toFixed(1)}억
+                  {capInfo.exemptPlayer ? ` · 1명 제외: ${capInfo.exemptPlayer.name}(${capInfo.exemptPlayer.salary}억)` : ''}
                 </div>
               </div>
               <div className="bg-slate-950/70 rounded-xl p-2.5 border border-slate-800">
@@ -2151,6 +2155,11 @@ export const ManageTab: React.FC<Props> = ({
                 {capInfo.overCap ? `${capInfo.bracketLabel} · +${capInfo.overPct}%` : '캡 이내 (과세 없음)'}
               </span>
             </div>
+            {capInfo.exemptPlayer && (
+              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-2.5 py-1 text-[10px] text-emerald-200">
+                최고 연봉 1명 제외 적용: <b>{capInfo.exemptPlayer.name}</b> ({capInfo.exemptPlayer.salary}억) → 과세 연봉 <b>{capInfo.taxablePayroll}억</b>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-1.5 text-[11px]">
               <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-2">
                 <div className="text-[10px] text-slate-400">초과 비율</div>
@@ -2211,7 +2220,7 @@ export const ManageTab: React.FC<Props> = ({
               ))}
             </div>
             <div className="text-[10px] text-slate-400">
-              ※ 캡 대비 10%p 구간마다 초과분에 해당 세율을 누적 적용합니다. 직전 시즌까지 {streak}년 연속 초과 중
+              ※ <b>팀 내 최고 연봉 1명 제외 기준</b>으로 캡 대비 10%p 구간마다 초과분에 해당 세율을 누적 적용합니다. 직전 시즌까지 {streak}년 연속 초과 중
               {streak > 0 ? ` → 올해도 초과 시 ×${capInfo.repeatMult}` : ''}. (영업이익 법인세 15~55% · 보유금 300억 초과분 연 4.5% 기금 별도)
             </div>
           </section>

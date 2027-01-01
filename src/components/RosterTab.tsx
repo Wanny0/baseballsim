@@ -4,20 +4,24 @@ import {
   CAP_DIET_PRESETS,
   COACH_EFFECT_TIPS,
   COACH_MLB_TRAINING_COST,
+  PRE_FA_MAX_SALARY_MULT,
   calcCapDietTerms,
   calcCoachBuyoutFee,
   calcExtensionSalary,
   calcPayrollAndTax,
+  calcSigningBonus,
   displayScoutPotential,
   formatIP,
   formatPersonalityGrade,
   getAiRosterRecommendations,
   getCoachEffectSummary,
   getCoachTier,
+  getContractPersonalityProfile,
   getCuratedCoachOffers,
   getEffectiveDefense,
   getEffectiveScoutRating,
   getEffectiveStrategy,
+  getFaEligibilityInfo,
   getPlayerBattingMetrics,
   getPlayerPitchingMetrics,
   getRegionName,
@@ -51,7 +55,7 @@ interface Props {
   onReleasePlayer: (playerId: string) => void;
   onRetirePlayer: (playerId: string) => void;
   onToggleForcedStarter: (playerId: string) => void;
-  onExtendContract: (playerId: string, extraUpfrontBonus?: number) => void;
+  onExtendContract: (playerId: string, extraUpfrontBonus?: number, mode?: 'annual' | 'multi', multiYears?: number) => void;
   onBulkExtend: (playerIds: string[]) => void;
   onBulkRetire: (playerIds: string[]) => void;
   onBulkRelease: (playerIds: string[]) => void;
@@ -109,7 +113,7 @@ function renderPlayerSubline(p: Player, view: 'ratings' | 'traits' | 'stats', sc
       : '시즌 타격 기록 없음';
   }
   const potText = displayScoutPotential(p, scoutRating, scoutStyle);
-  const faRem = p.isForeign ? `외인 ${p.kboForeignSeasons ?? 0}/5년` : p.serviceYears >= 7 ? 'FA자격' : `FA-${7 - p.serviceYears}년`;
+  const faRem = getFaEligibilityInfo(p).label;
   if (p.isPitcher && p.pitcher) {
     const pref = p.preferredRole === 'SP' ? '선발' : p.preferredRole === 'CL' ? '마무리' : '중간';
     return `OVR ${p.overall}/잠${potText} · 구${p.pitcher.stuff} 제${p.pitcher.control} 변${p.pitcher.breaking} 체${p.pitcher.stamina} · ${pref} · ${p.salary}억/${p.contractYears}년(${faRem})`;
@@ -201,6 +205,7 @@ export const RosterTab: React.FC<Props> = ({
   const [coachRoleFilter, setCoachRoleFilter] = useState<CoachRole | 'all'>('all');
   const [showAiBuyout, setShowAiBuyout] = useState(false);
   const [showCoachGuide, setShowCoachGuide] = useState(false);
+  const [multiOfferPlayerId, setMultiOfferPlayerId] = useState<string | null>(null);
   const [showAiRecs, setShowAiRecs] = useState(false);
   const [rosterShowCount, setRosterShowCount] = useState(20);
   const [sortBy, setSortBy] = useState<'default' | 'ovr' | 'pot' | 'pos' | 'ethic' | 'salary' | 'age' | 'contract'>('default');
@@ -452,13 +457,23 @@ export const RosterTab: React.FC<Props> = ({
           {(() => {
             const capInfo = calcPayrollAndTax(state, userTeam.id);
             return (
-              <div className={`text-[11px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 flex-wrap ${capInfo.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-slate-300'}`}>
-                <span>팀 연봉: <b>{capInfo.currentPayroll}억</b> / 캡 {capInfo.cap}억</span>
-                <span>
-                  {capInfo.overCap
-                    ? `${capInfo.bracketLabel} (+${capInfo.overPct}%${capInfo.repeatMult > 1 ? ` · 연속 ×${capInfo.repeatMult}` : ''}) · 예상 사치세 ${capInfo.tax}억`
-                    : '사치세 없음'}
-                </span>
+              <div className={`text-[11px] px-3 py-2 rounded-xl border flex flex-col gap-0.5 ${capInfo.overCap ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' : 'bg-slate-900 border-slate-800 text-slate-300'}`}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span>
+                    과세 연봉: <b>{capInfo.taxablePayroll}억</b> / 캡 {capInfo.cap}억
+                  </span>
+                  <span>
+                    {capInfo.overCap
+                      ? `${capInfo.bracketLabel} (+${capInfo.overPct}%${capInfo.repeatMult > 1 ? ` · 연속 ×${capInfo.repeatMult}` : ''}) · 예상 사치세 ${capInfo.tax}억`
+                      : '사치세 없음'}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  총 연봉 {capInfo.currentPayroll}억
+                  {capInfo.exemptPlayer
+                    ? ` · 최고연봉 1명 제외: ${capInfo.exemptPlayer.name}(${capInfo.exemptPlayer.salary}억)`
+                    : ''}
+                </div>
               </div>
             );
           })()}
@@ -593,8 +608,8 @@ export const RosterTab: React.FC<Props> = ({
                   disabled={selectedIds.length === 0}
                   onClick={() => {
                     const selPs = myPlayers.filter((x) => selectedIds.includes(x.id));
-                    const totalSal = Math.round(selPs.reduce((sum, x) => sum + calcExtensionSalary(x), 0) * 10) / 10;
-                    if (window.confirm(`${selPs.length}명 계약을 일괄 연장할까요?\n예상 연봉 합계: 연 ${totalSal}억`)) {
+                    const totalSal = Math.round(selPs.reduce((sum, x) => sum + calcExtensionSalary(x, 'annual', userTeam), 0) * 10) / 10;
+                    if (window.confirm(`${selPs.length}명 계약을 1년 일괄 연장할까요?\n(FA 이전 선수는 연봉 최대 200% 상한 적용)\n예상 연봉 합계: 연 ${totalSal}억`)) {
                       onBulkExtend(selectedIds);
                       setSelectedIds([]);
                     }
@@ -602,8 +617,8 @@ export const RosterTab: React.FC<Props> = ({
                   className="py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-bold disabled:opacity-40"
                 >
                   {selectedIds.length > 0
-                    ? `연장(연 ${Math.round(myPlayers.filter((x) => selectedIds.includes(x.id)).reduce((sum, x) => sum + calcExtensionSalary(x), 0) * 10) / 10}억)`
-                    : '일괄 연장'}
+                    ? `1년연장(연 ${Math.round(myPlayers.filter((x) => selectedIds.includes(x.id)).reduce((sum, x) => sum + calcExtensionSalary(x, 'annual', userTeam), 0) * 10) / 10}억)`
+                    : '일괄 1년연장'}
                 </button>
                 <button
                   disabled={selectedIds.length === 0}
@@ -755,6 +770,14 @@ export const RosterTab: React.FC<Props> = ({
                     )}
                     {p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-cyan-500/20 text-cyan-300">아시아</span>}
                     {p.isForeign && !p.isAsianQuota && <span className="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300">외인</span>}
+                    {!p.isForeign && (() => {
+                      const cp = getContractPersonalityProfile(p, userTeam);
+                      return (
+                        <span className={`text-[9px] px-1 rounded font-semibold ${cp.badge}`} title={cp.desc}>
+                          {cp.label}
+                        </span>
+                      );
+                    })()}
                     {p.naturalizedDomestic && <span className="text-[9px] px-1 rounded bg-emerald-500/20 text-emerald-300">국내전환</span>}
                     {p.overseasReturn && <span className="text-[9px] px-1 rounded bg-indigo-500/25 text-indigo-200">{p.overseasReturn}리턴</span>}
                     {p.onTradeBlock && <span className="text-[9px] px-1 rounded bg-amber-500/20 text-amber-300">블록</span>}
@@ -783,24 +806,44 @@ export const RosterTab: React.FC<Props> = ({
                   </button>
                 )}
                 {(() => {
-                  const extBase = calcExtensionSalary(p);
-                  const extYears = p.isForeign ? 1 : 2;
-                  const diet = calcCapDietTerms(extBase, extYears, extendBonus);
+                  const faInfo = getFaEligibilityInfo(p);
+                  const extBase = calcExtensionSalary(p, 'annual', userTeam);
+                  const capped200 =
+                    !p.isForeign &&
+                    faInfo.isPreFa &&
+                    extBase >= Math.max(0.5, Math.round(p.salary * PRE_FA_MAX_SALARY_MULT * 10) / 10);
+                  const diet = calcCapDietTerms(extBase, 1, extendBonus);
                   const cantAffordBonus = extendBonus > 0 && userTeam.finances.cash < extendBonus;
+                  const multiOpen = multiOfferPlayerId === p.id;
                   return (
-                    <button
-                      disabled={cantAffordBonus}
-                      onClick={() => onExtendContract(p.id, extendBonus)}
-                      className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
-                        cantAffordBonus
-                          ? 'bg-slate-800 border-slate-700 text-slate-500'
-                          : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                      }`}
-                    >
-                      {p.isForeign
-                        ? `재계약(+1년 · 연${diet.reducedSalary}억${diet.discountPct > 0 ? `↓` : ''})`
-                        : `연장(+2년 · 연${diet.reducedSalary}억${diet.discountPct > 0 ? `↓` : ''})`}
-                    </button>
+                    <>
+                      <button
+                        disabled={cantAffordBonus}
+                        onClick={() => onExtendContract(p.id, extendBonus, 'annual')}
+                        className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                          cantAffordBonus
+                            ? 'bg-slate-800 border-slate-700 text-slate-500'
+                            : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                        }`}
+                      >
+                        {p.isForeign
+                          ? `재계약(+1년 · 연${diet.reducedSalary}억${diet.discountPct > 0 ? '↓' : ''})`
+                          : `1년연장(연${diet.reducedSalary}억${capped200 ? '·200%상한' : ''}${diet.discountPct > 0 ? '↓' : ''})`}
+                      </button>
+                      {!p.isForeign && (
+                        <button
+                          type="button"
+                          onClick={() => setMultiOfferPlayerId(multiOpen ? null : p.id)}
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold ${
+                            multiOpen
+                              ? 'bg-amber-400 border-amber-300 text-slate-950'
+                              : 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                          }`}
+                        >
+                          다년계약
+                        </button>
+                      )}
+                    </>
                   );
                 })()}
                 <button
@@ -820,6 +863,59 @@ export const RosterTab: React.FC<Props> = ({
                   {p.rosterLevel === 1 ? '2군말소' : '1군콜업'}
                 </button>
               </div>
+              {!p.isForeign && multiOfferPlayerId === p.id && (() => {
+                const faInfo = getFaEligibilityInfo(p);
+                const cp = getContractPersonalityProfile(p, userTeam);
+                const mBase = calcExtensionSalary(p, 'multi', userTeam);
+                const willRefuse =
+                  (cp.type === 'fa_seeker' && (faInfo.eligible || faInfo.yearsUntilFa <= 1)) ||
+                  (cp.type === 'contender_hunter' && cp.mustTestFa && faInfo.eligible) ||
+                  (p.morale < 35 && cp.type !== 'franchise_loyal');
+                return (
+                  <div className="bg-slate-950/85 border border-amber-500/35 rounded-xl p-2 space-y-1.5 text-[10px]">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-bold text-amber-300">
+                        별도 다년계약 ({cp.label} · {faInfo.label})
+                      </span>
+                      <span className="text-slate-400">{cp.desc}</span>
+                    </div>
+                    {willRefuse && (
+                      <div className="text-rose-300 font-semibold">
+                        ⚠ 현재 성향/사기 상태에서는 다년계약을 거절할 가능성이 높습니다.
+                      </div>
+                    )}
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[3, 4, 5].map((yrs) => {
+                        const diet = calcCapDietTerms(mBase, yrs, extendBonus);
+                        const sigBonus = calcSigningBonus(mBase, yrs, false);
+                        const totalUp = Math.round((sigBonus + diet.extraBonus) * 10) / 10;
+                        const cantPay = userTeam.finances.cash < totalUp;
+                        return (
+                          <button
+                            key={yrs}
+                            type="button"
+                            disabled={cantPay}
+                            onClick={() => {
+                              onExtendContract(p.id, extendBonus, 'multi', yrs);
+                              setMultiOfferPlayerId(null);
+                            }}
+                            className={`p-1.5 rounded-lg border text-center leading-tight ${
+                              cantPay
+                                ? 'bg-slate-900 border-slate-800 text-slate-500'
+                                : willRefuse
+                                ? 'bg-rose-500/10 border-rose-500/35 text-rose-200'
+                                : 'bg-amber-500/15 border-amber-400/40 text-amber-100'
+                            }`}
+                          >
+                            <div className="font-bold">+{yrs}년 · 연 {diet.reducedSalary}억</div>
+                            <div className="text-[9px] opacity-85">계약금 {totalUp}억</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
             );
           })}

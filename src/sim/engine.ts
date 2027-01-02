@@ -3616,6 +3616,7 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const growthMult = growthOpt === 'slow' ? 0.75 : growthOpt === 'fast' ? 1.3 : growthOpt === 'superstar' ? 1.55 : 1.0;
     const agingOpt = state.options?.agingRate ?? 'normal';
     const agingMult = agingOpt === 'slow' ? 0.55 : agingOpt === 'fast' ? 1.35 : 1.0;
+    const isElitePot = p.potential >= 90 || Boolean(p.isSuperstarProspect);
     let rawDelta: number;
     if (p.age <= effectivePeakAge) {
       if (capGap <= 0) {
@@ -3627,10 +3628,17 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       } else {
         const taper = Math.min(1, capGap / 6);
         const effDev = devBoost * taper;
-        rawDelta =
-          p.age <= 24
-            ? rand(-0.4, Math.min(2.6, 0.6 + capGap * 0.1)) + effDev + ethicBoost * taper
-            : rand(-0.6, Math.min(1.6, 0.4 + capGap * 0.07)) + effDev + ethicBoost * taper;
+        rawDelta = isElitePot
+          ? (p.age <= 24
+              ? rand(0.4, Math.min(4.6, 1.4 + capGap * 0.16))
+              : rand(-0.2, Math.min(2.8, 0.8 + capGap * 0.11))) +
+            effDev +
+            ethicBoost * taper
+          : (p.age <= 24
+              ? rand(-0.4, Math.min(2.6, 0.6 + capGap * 0.1))
+              : rand(-0.6, Math.min(1.6, 0.4 + capGap * 0.07))) +
+            effDev +
+            ethicBoost * taper;
       }
     } else if (p.age <= effectivePeakAge + 2) {
       rawDelta = rand(-1.5, 0.7) + ethicBoost * 0.4 + longevityBonus * 0.5 + antiAgingBonus * 0.65;
@@ -3647,7 +3655,21 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
     const maxNatural = Math.min(99, p.potential + 3);
     const applyStatGrowth = (cur: number, change: number, minVal: number): number => {
       if (change > 0) {
-        const mult = cur >= 90 ? 0.12 : cur >= 85 ? 0.3 : cur >= 80 ? 0.55 : 1.0;
+        const mult = isElitePot
+          ? cur >= 93
+            ? 0.35
+            : cur >= 88
+            ? 0.65
+            : cur >= 82
+            ? 0.85
+            : 1.0
+          : cur >= 90
+          ? 0.12
+          : cur >= 85
+          ? 0.3
+          : cur >= 80
+          ? 0.55
+          : 1.0;
         const ceil = Math.max(cur, maxNatural); // 특훈/PRO 등으로 이미 올린 92+ 능력치 보존
         return clamp(Math.round(cur + change * mult), minVal, ceil);
       }
@@ -3658,16 +3680,16 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       p.pitcher.stuff = applyStatGrowth(p.pitcher.stuff, delta, 25);
       p.pitcher.control = applyStatGrowth(p.pitcher.control, delta * 0.9, 25);
       p.pitcher.breaking = applyStatGrowth(p.pitcher.breaking, delta * 0.9, 25);
-      if (delta > 0 && p.age <= 26) {
-        p.pitcher.stamina = applyStatGrowth(p.pitcher.stamina, delta * 0.25, 25);
+      if (delta > 0 && p.age <= (isElitePot ? 27 : 26)) {
+        p.pitcher.stamina = applyStatGrowth(p.pitcher.stamina, delta * (isElitePot ? 0.45 : 0.25), 25);
       }
     } else if (p.batter) {
       p.batter.contact = applyStatGrowth(p.batter.contact, delta * 0.9, 25);
       p.batter.power = applyStatGrowth(p.batter.power, delta * 0.9, 25);
       p.batter.eye = applyStatGrowth(p.batter.eye, delta * 0.8, 25);
       p.batter.speed = applyStatGrowth(p.batter.speed, p.age > 28 ? -1.6 * agingMult : delta * 0.3, 20);
-      if (delta > 0 && p.age <= 26) {
-        p.batter.defense = applyStatGrowth(p.batter.defense, delta * 0.2, 25);
+      if (delta > 0 && p.age <= (isElitePot ? 27 : 26)) {
+        p.batter.defense = applyStatGrowth(p.batter.defense, delta * (isElitePot ? 0.35 : 0.2), 25);
       }
     }
     p.overall = calcOverall(p);
@@ -4158,12 +4180,29 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   state.foreignPool = generateForeignPool();
   const userTeam = state.teams.find((t) => t.id === state.userTeamId)!;
   const userRegion = REGIONS.find((r) => r.id === userTeam.regionId) ?? REGIONS[0];
+  const draftYear = state.year + 1;
+  if (state.nextSuperstarYear === undefined) {
+    state.nextSuperstarYear = draftYear + randInt(0, 1);
+  }
+  const spawnSuperstar = draftYear >= state.nextSuperstarYear;
+  if (spawnSuperstar) {
+    state.nextSuperstarYear = draftYear + randInt(2, 3);
+  }
   state.draftPool = generateDraftPool(
-    state.year + 1,
+    draftYear,
     userRegion.province,
     getYouthAcademyLevel(userTeam.facilities),
     hasUnlock(state, 'legend_draft_pool'),
+    spawnSuperstar,
   );
+  if (spawnSuperstar) {
+    const ss = state.draftPool.find((p) => p.isSuperstarProspect);
+    if (ss) {
+      const msg = `[세대급 슈퍼스타 등장!] ${ss.name}(${ss.position}, ${ss.age}세, OVR ${ss.overall}) 올해 신인 드래프트 참가 선언!`;
+      state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+      pushMediaArticle(state, state.day, 'board', msg, 'pos');
+    }
+  }
   state.draftRound = 1;
   state.draftPicksMade = 0;
   state.draftOrder = undefined;

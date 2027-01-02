@@ -552,6 +552,7 @@ export const MarketTab: React.FC<Props> = ({
                   <button type="button" onClick={() => setInspectPlayer(p)} className="text-left flex-1 min-w-0">
                     <div className="font-bold flex items-center gap-1 flex-wrap">
                       <span className="truncate">[{p.position}] {p.name} ({getRegionName(p.hometownRegionId)})</span>
+                      {p.isSuperstarProspect && <span className="text-[9px] px-1.5 py-0.5 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-200 font-black">⚡ 슈퍼스타</span>}
                       {p.isLegendProspect && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 font-black">🌟 레전드</span>}
                     </div>
                     <div className="text-[10px] text-slate-400">OVR {p.overall} · 잠재 {displayScoutPotential(p, scoutRating)}</div>
@@ -686,6 +687,7 @@ export const MarketTab: React.FC<Props> = ({
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800">{p.position}</span>
                           <span>{p.name}</span>
                           <span className="text-slate-400 font-normal">({p.age}세 · {getRegionName(p.hometownRegionId)})</span>
+                          {p.isSuperstarProspect && <span className="text-[9px] px-1.5 py-0.5 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-200 font-black">⚡ 슈퍼스타</span>}
                           {p.isLegendProspect && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 text-amber-200 font-black">🌟 레전드</span>}
                           {idx < 3 && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">추천 #{idx + 1}</span>}
                           {isLocal && <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">연고</span>}

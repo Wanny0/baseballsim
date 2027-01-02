@@ -563,6 +563,7 @@ export function generateDraftPool(
   userProvince?: string,
   academyLevel = 0,
   includeLegendProspect = false,
+  includeSuperstar = false,
 ): Player[] {
   const positions: Position[] = ['SP', 'SP', 'RP', 'RP', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF'];
   const pool: Player[] = [];
@@ -639,7 +640,52 @@ export function generateDraftPool(
     lp.isLegendProspect = true;
     pool.push(lp);
   }
-  return pool.sort((a, b) => (b.isLegendProspect ? 1 : 0) - (a.isLegendProspect ? 1 : 0) || b.potential - a.potential);
+  if (includeSuperstar) {
+    const ssPos = pick(['SP', 'SP', 'SS', 'CF', '3B', '1B', 'RF', 'C'] as Position[]);
+    const sp = generatePlayer({
+      teamId: null,
+      position: ssPos,
+      age: randInt(18, 19),
+      meanOvr: 62,
+      stdOvr: 2.5,
+      rosterLevel: 2,
+      salary: 0.5,
+    });
+    const h = pickWeightedHometown();
+    sp.hometownRegionId = h.id;
+    sp.hometownProvince = h.province;
+    if (sp.overall < 58 || sp.overall > 66) {
+      const target = sp.overall < 58 ? 58 : 66;
+      const ratio = target / Math.max(1, sp.overall);
+      if (sp.isPitcher && sp.pitcher) {
+        sp.pitcher.stuff = clamp(Math.round(sp.pitcher.stuff * ratio), 45, 78);
+        sp.pitcher.control = clamp(Math.round(sp.pitcher.control * ratio), 45, 78);
+        sp.pitcher.breaking = clamp(Math.round(sp.pitcher.breaking * ratio), 45, 78);
+        sp.pitcher.stamina = clamp(Math.round(sp.pitcher.stamina * ratio), 45, 78);
+      } else if (sp.batter) {
+        sp.batter.contact = clamp(Math.round(sp.batter.contact * ratio), 45, 78);
+        sp.batter.power = clamp(Math.round(sp.batter.power * ratio), 45, 78);
+        sp.batter.eye = clamp(Math.round(sp.batter.eye * ratio), 45, 78);
+        sp.batter.speed = clamp(Math.round(sp.batter.speed * ratio), 45, 78);
+        sp.batter.defense = clamp(Math.round(sp.batter.defense * ratio), 45, 78);
+      }
+      sp.overall = calcOverall(sp);
+    }
+    sp.potential = randInt(93, 99);
+    sp.peakAge = randInt(30, 33);
+    sp.personality.workEthic = randInt(78, 95);
+    sp.personality.clutch = randInt(78, 95);
+    sp.fame = randInt(64, 80);
+    sp.scoutNoise = randInt(-4, 4);
+    sp.contractYears = 3;
+    sp.isSuperstarProspect = true;
+    pool.push(sp);
+  }
+  return pool.sort(
+    (a, b) =>
+      (b.isSuperstarProspect ? 2 : b.isLegendProspect ? 1 : 0) -
+        (a.isSuperstarProspect ? 2 : a.isLegendProspect ? 1 : 0) || b.potential - a.potential,
+  );
 }
 
 function shuffleArray<T>(arr: T[]): T[] {

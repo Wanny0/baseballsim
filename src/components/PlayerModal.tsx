@@ -187,6 +187,11 @@ export const PlayerModal: React.FC<Props> = ({
                     {player.overseasReturn} 해외파 리턴
                   </span>
                 )}
+                {player.isSuperstarProspect && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-200 font-black">
+                    ⚡ 세대급 슈퍼스타
+                  </span>
+                )}
                 {player.retiringAfterSeason && <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">은퇴예고</span>}
                 {player.retirementRefused && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300">미계약예정</span>}
                 {player.onTradeBlock && <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">트레이드 블록</span>}

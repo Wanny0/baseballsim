@@ -182,6 +182,7 @@ export interface Player {
   postedFromTeamId?: string | null; // 포스팅 진출 원소속팀
   isIntlAmateur?: boolean; // 국제 아마추어 직영 스카우트 출신
   isLegendProspect?: boolean; // 클래식 레전드 드래프트 특별 유망주
+  isSuperstarProspect?: boolean; // 2~3시즌당 1명 등장하는 세대급 슈퍼스타
 }
 
 export interface VipOverseasAuction {
@@ -822,6 +823,7 @@ export interface GameState {
   draftPicksMade: number;
   draftOrder?: string[]; // teamId[] ordered by reverse-standings lottery balls
   draftLotteryBalls?: { teamId: string; balls: number }[];
+  nextSuperstarYear?: number; // 다음 세대급 슈퍼스타 등장 예정 시즌
   draftPicks?: DraftPickAsset[];
   faPool: Player[];
   foreignPool: Player[];

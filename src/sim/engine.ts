@@ -22,6 +22,7 @@ import {
   MatchPlayEvent,
   MediaArticle,
   NamingSponsor,
+  OverseasReturnOffer,
   OwnCorporation,
   OwnerSeasonMission,
   Player,
@@ -3879,9 +3880,19 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   // Keep player pool healthy and cap free agents to avoid bloat (strictly deduplicated)
   state.players = postedIds.size > 0 ? survivors.filter((p) => !postedIds.has(p.id)) : survivors;
 
-  // Posted players return directly to their original club (10% hometown discount); general returnees get origin teamId
-  const returningPosted: Player[] = [];
+  // Posted players & general overseas returnees: origin team decides whether to accept (10% discount) or release to FA before season starts
+  state.overseasReturnOffers = [];
+  const releasedReturnees: Player[] = [];
   const stillAbroad: NonNullable<GameState['postedPlayers']> = [];
+  interface ReturnCandidate {
+    player: Player;
+    originTeamId: string | null;
+    source: 'posted' | 'returnee';
+    sourceLeague: 'MLB' | 'NPB' | 'MiLB';
+    marketSalary: number;
+  }
+  const returnCandidates: ReturnCandidate[] = [];
+
   for (const entry of state.postedPlayers ?? []) {
     if (entry.returnYear <= state.year + 1) {
       const rp = structuredClone(entry.player);
@@ -3893,40 +3904,114 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
       rp.faGrade = 'C';
       rp.isForeign = false;
       rp.stats = emptyStats();
-      rp.salary = Math.round(calcSuggestedSalary(rp.overall, rp.age, false) * 0.9 * 10) / 10;
-      const originTeam = state.teams.find((t) => t.id === entry.originTeamId);
-      if (originTeam) {
-        const firstCount = state.players.filter((x) => x.teamId === originTeam.id && x.rosterLevel === 1).length;
-        rp.teamId = originTeam.id;
-        rp.contractYears = 2;
-        rp.rosterLevel = firstCount < 28 ? 1 : 2;
-        state.players = state.players.filter((x) => x.id !== rp.id);
-        state.players.push(rp);
-        autoSetLineupAndRotation(originTeam, state.players);
-        const msg = `[포스팅 친정 복귀] ${entry.targetLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) 원소속 ${originTeam.branding.shortName} 복귀! (연봉 ${rp.salary}억 · 친정 10%↓)`;
-        state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
-        pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
-      } else {
-        rp.teamId = null;
-        rp.teamTenureYears = 0;
-        rp.contractYears = 0;
-        returningPosted.push(rp);
-      }
+      const marketSalary = calcSuggestedSalary(rp.overall, rp.age, false);
+      rp.salary = marketSalary;
+      returnCandidates.push({
+        player: rp,
+        originTeamId: entry.originTeamId,
+        source: 'posted',
+        sourceLeague: entry.targetLeague,
+        marketSalary,
+      });
     } else {
       stillAbroad.push(entry);
     }
   }
   state.postedPlayers = stillAbroad;
 
-  const returnees = [...returningPosted, ...generateOverseasReturnees(undefined, state.teams.map((t) => t.id))];
-  for (const r of returnees) {
-    if (r.postedFromTeamId) continue;
-    const msg = `[해외파 리턴] ${r.overseasReturn} 출신 ${r.name}(${r.position}, OVR ${r.overall}) KBO 복귀 선언! FA 시장 합류`;
-    state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
-    pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+  const genReturnees = generateOverseasReturnees(undefined, state.teams.map((t) => t.id));
+  for (const r of genReturnees) {
+    returnCandidates.push({
+      player: r,
+      originTeamId: r.loyaltyTeamId ?? null,
+      source: 'returnee',
+      sourceLeague: r.overseasReturn ?? 'MLB',
+      marketSalary: r.salary,
+    });
   }
+
+  for (const cand of returnCandidates) {
+    const rp = cand.player;
+    const offerSalary = Math.round(cand.marketSalary * 0.9 * 10) / 10;
+    const contractYears = cand.source === 'posted' ? 2 : 3;
+    const signingBonus = cand.source === 'posted' ? 0 : calcSigningBonus(offerSalary, contractYears, false);
+    const originTeam = cand.originTeamId ? state.teams.find((t) => t.id === cand.originTeamId) : undefined;
+
+    if (originTeam && originTeam.id === state.userTeamId) {
+      state.overseasReturnOffers.push({
+        id: uid('oro'),
+        year: state.year + 1,
+        originTeamId: originTeam.id,
+        player: rp,
+        source: cand.source,
+        sourceLeague: cand.sourceLeague,
+        offerSalary,
+        marketSalary: cand.marketSalary,
+        contractYears,
+        signingBonus,
+      });
+      const srcLabel = cand.source === 'posted' ? '포스팅 복귀' : '해외파 리턴';
+      const msg = `[${srcLabel} 결정] ${cand.sourceLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) 복귀 선언! 시즌 시작 전 원소속 복귀(연 ${offerSalary}억·${contractYears}년) 또는 FA 방출을 결정하세요.`;
+      state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'warn' });
+      pushMediaArticle(state, state.day, 'transfer', msg, 'neutral');
+    } else if (originTeam) {
+      const aiTax = calcTeamTaxablePayroll(state.players.filter((x) => x.teamId === originTeam.id), offerSalary);
+      const accept =
+        (cand.source === 'posted' && rp.overall >= 60) ||
+        (rp.overall >= 66 &&
+          originTeam.finances.cash >= signingBonus + 12 &&
+          aiTax.taxablePayroll <= state.salaryCap * 1.15);
+      if (accept) {
+        if (signingBonus > 0) {
+          originTeam.finances.cash = Math.round((originTeam.finances.cash - signingBonus) * 10) / 10;
+          originTeam.finances.deadCapExpense = Math.round(((originTeam.finances.deadCapExpense ?? 0) + signingBonus) * 10) / 10;
+        }
+        const firstCount = state.players.filter((x) => x.teamId === originTeam.id && x.rosterLevel === 1).length;
+        rp.teamId = originTeam.id;
+        rp.salary = offerSalary;
+        rp.contractYears = contractYears;
+        rp.rosterLevel = firstCount < 28 ? 1 : 2;
+        rp.signedYear = state.year + 1;
+        rp.signingBonusPaid = signingBonus;
+        rp.faPrevTeamId = null;
+        rp.faGrade = undefined;
+        state.players = state.players.filter((x) => x.id !== rp.id);
+        state.players.push(rp);
+        autoSetLineupAndRotation(originTeam, state.players);
+        const tag = cand.source === 'posted' ? '포스팅 친정 복귀' : '해외파 원소속 복귀';
+        const msg = `[${tag}] ${cand.sourceLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) 원소속 ${originTeam.branding.shortName} 복귀! (연 ${offerSalary}억·${contractYears}년 · 친정 10%↓)`;
+        state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+        pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+      } else {
+        rp.teamId = null;
+        rp.teamTenureYears = 0;
+        rp.contractYears = 0;
+        rp.salary = cand.marketSalary;
+        rp.loyaltyTeamId = null;
+        rp.postedFromTeamId = null;
+        rp.faPrevTeamId = null;
+        rp.faGrade = 'C';
+        releasedReturnees.push(rp);
+        const msg = `[해외파 FA 방출] ${originTeam.branding.shortName}, ${cand.sourceLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) 보류권 포기 → FA 시장 합류!`;
+        state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
+        pushMediaArticle(state, state.day, 'transfer', msg, 'neutral');
+      }
+    } else {
+      rp.teamId = null;
+      rp.teamTenureYears = 0;
+      rp.contractYears = 0;
+      rp.salary = cand.marketSalary;
+      rp.faPrevTeamId = null;
+      rp.faGrade = 'C';
+      releasedReturnees.push(rp);
+      const msg = `[해외파 리턴] ${cand.sourceLeague} 출신 ${rp.name}(${rp.position}, OVR ${rp.overall}) KBO 복귀 선언! FA 시장 합류`;
+      state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+      pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+    }
+  }
+
   const faMap = new Map<string, Player>();
-  for (const fa of [...returnees, ...newFAs]) {
+  for (const fa of [...releasedReturnees, ...newFAs]) {
     if (!faMap.has(fa.id)) faMap.set(fa.id, fa);
   }
   state.faPool = [...faMap.values()].sort((a, b) => (b.overseasReturn ? 1 : 0) - (a.overseasReturn ? 1 : 0) || b.overall - a.overall).slice(0, 60);
@@ -4747,6 +4832,12 @@ export function startNextSeason(state: GameState): GameState {
   state.starBuzzBoost = Math.max(0, (state.starBuzzBoost ?? 0) * 0.35);
   state.regionalPickUsed = false;
   state.postingRequests = [];
+  if (state.overseasReturnOffers && state.overseasReturnOffers.length > 0) {
+    for (const offer of [...state.overseasReturnOffers]) {
+      respondOverseasReturnOffer(state, offer.id, false);
+    }
+  }
+  state.overseasReturnOffers = [];
   if (state.faCompOffers && state.faCompOffers.length > 0) {
     for (const offer of [...state.faCompOffers]) {
       resolveFaCompOffer(state, offer.id, null);
@@ -5126,6 +5217,23 @@ export function transferUserToTeam(
   state.retiredCoachOffers = [];
   state.playerDemands = [];
   state.postingRequests = [];
+  if (state.overseasReturnOffers && state.overseasReturnOffers.length > 0) {
+    for (const offer of state.overseasReturnOffers) {
+      const rp = structuredClone(offer.player);
+      rp.teamId = null;
+      rp.teamTenureYears = 0;
+      rp.contractYears = 0;
+      rp.salary = offer.marketSalary;
+      rp.loyaltyTeamId = null;
+      rp.postedFromTeamId = null;
+      rp.faPrevTeamId = null;
+      rp.faGrade = 'C';
+      if (!state.faPool.some((x) => x.id === rp.id)) {
+        state.faPool.unshift(rp);
+      }
+    }
+    state.overseasReturnOffers = [];
+  }
   state.hofCandidates = [];
   state.faCompOffers = [];
   state.fired = false;
@@ -6926,6 +7034,76 @@ export function dismissHofCandidate(state: GameState, candidateId: string): void
 // ============================================================================
 // 2. Overseas Posting System
 // ============================================================================
+
+/** 시즌 전 해외파 리턴 원소속 결정: 원소속 복귀 영입(10% 할인) vs 보류권 포기 및 FA 시장 방출 */
+export function respondOverseasReturnOffer(
+  state: GameState,
+  offerId: string,
+  accept: boolean,
+): { ok: boolean; message: string } {
+  const offers = state.overseasReturnOffers ?? [];
+  const offer = offers.find((o) => o.id === offerId);
+  if (!offer) return { ok: false, message: '해당 해외파 리턴 제안을 찾을 수 없습니다.' };
+  const t = state.teams.find((x) => x.id === state.userTeamId);
+  if (!t) return { ok: false, message: '구단을 찾을 수 없습니다.' };
+
+  if (accept) {
+    if (offer.signingBonus > 0 && t.finances.cash < offer.signingBonus) {
+      return {
+        ok: false,
+        message: `계약금 자금이 부족합니다. (필요 ${offer.signingBonus}억, 보유 ${t.finances.cash}억)`,
+      };
+    }
+    state.overseasReturnOffers = offers.filter((o) => o.id !== offerId);
+    if (offer.signingBonus > 0) {
+      t.finances.cash = Math.round((t.finances.cash - offer.signingBonus) * 10) / 10;
+      t.finances.deadCapExpense = Math.round(((t.finances.deadCapExpense ?? 0) + offer.signingBonus) * 10) / 10;
+    }
+    const p = structuredClone(offer.player);
+    const firstCount = state.players.filter((x) => x.teamId === t.id && x.rosterLevel === 1).length;
+    p.teamId = t.id;
+    p.salary = offer.offerSalary;
+    p.contractYears = offer.contractYears;
+    p.loyaltyTeamId = t.id;
+    p.faPrevTeamId = null;
+    p.faGrade = undefined;
+    p.signedYear = state.year;
+    p.signingBonusPaid = offer.signingBonus;
+    p.morale = clamp(p.morale + 10, 40, 99);
+    p.rosterLevel = firstCount < 28 ? 1 : 2;
+    state.players = state.players.filter((x) => x.id !== p.id);
+    state.players.push(p);
+    autoSetLineupAndRotation(t, state.players);
+    t.fanLoyalty = clamp(t.fanLoyalty + (p.overall >= 70 ? 4 : 2), 10, 100);
+    const tag = offer.source === 'posted' ? '포스팅 친정 복귀' : '해외파 원소속 복귀';
+    const bonusNote = offer.signingBonus > 0 ? ` · 계약금 ${offer.signingBonus}억` : '';
+    const msg = `[${tag}] ${offer.sourceLeague} 출신 ${p.name}(${p.position}, OVR ${p.overall}) 영입 완료! (연 ${offer.offerSalary}억·${offer.contractYears}년${bonusNote})`;
+    state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
+    pushMediaArticle(state, state.day, 'transfer', msg, 'pos');
+    return { ok: true, message: msg };
+  }
+
+  // 보류권 포기 → FA 시장 방출
+  state.overseasReturnOffers = offers.filter((o) => o.id !== offerId);
+  const p = structuredClone(offer.player);
+  p.teamId = null;
+  p.teamTenureYears = 0;
+  p.contractYears = 0;
+  p.salary = offer.marketSalary;
+  p.loyaltyTeamId = null;
+  p.postedFromTeamId = null;
+  p.faPrevTeamId = null;
+  p.faGrade = 'C';
+  if (!state.faPool.some((x) => x.id === p.id)) {
+    state.faPool.unshift(p);
+  }
+  state.faPool.sort((a, b) => (b.overseasReturn ? 1 : 0) - (a.overseasReturn ? 1 : 0) || b.overall - a.overall);
+  assignAiBidsToFaPool(state);
+  const msg = `[해외파 FA 방출] ${t.branding.shortName}, ${offer.sourceLeague} 출신 ${p.name}(${p.position}, OVR ${p.overall}) 보류권 포기 → FA 시장 합류! (기준가 ${offer.marketSalary}억)`;
+  state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'info' });
+  pushMediaArticle(state, state.day, 'transfer', msg, 'neutral');
+  return { ok: true, message: msg };
+}
 
 export function respondPostingRequest(state: GameState, reqId: string, approve: boolean): string {
   const reqs = state.postingRequests ?? [];

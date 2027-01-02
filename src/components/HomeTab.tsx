@@ -54,6 +54,7 @@ interface Props {
   onRetireNumber: (candId: string, customNumber?: number) => void;
   onDismissHof: (candId: string) => void;
   onResolveFaComp: (offerId: string, pickedPlayerId: string | null) => void;
+  onRespondOverseasReturn?: (offerId: string, accept: boolean) => void;
   onGoTradePlayer?: (playerId: string) => void;
   onEmergencyRehab?: (playerId: string) => void;
   onChangePrimaryPosition?: (playerId: string, pos: BatterPosition) => void;
@@ -88,6 +89,7 @@ export const HomeTab: React.FC<Props> = ({
   onRetireNumber,
   onDismissHof,
   onResolveFaComp,
+  onRespondOverseasReturn,
   onGoTradePlayer,
   onEmergencyRehab,
   onChangePrimaryPosition,
@@ -435,6 +437,7 @@ export const HomeTab: React.FC<Props> = ({
       {(() => {
         const retiredOffers = state.retiredCoachOffers ?? [];
         const postingReqs = state.postingRequests ?? [];
+        const overseasReturns = state.overseasReturnOffers ?? [];
         const hofCands = state.hofCandidates ?? [];
         const faComps = state.faCompOffers ?? [];
         const totalItems =
@@ -445,6 +448,7 @@ export const HomeTab: React.FC<Props> = ({
           demands.length +
           retiredOffers.length +
           postingReqs.length +
+          overseasReturns.length +
           hofCands.length +
           faComps.length;
         if (totalItems === 0) return null;
@@ -566,6 +570,54 @@ export const HomeTab: React.FC<Props> = ({
               </div>
             </div>
           ))}
+
+          {overseasReturns.map((offer) => {
+            const p = offer.player;
+            const cantPay = offer.signingBonus > 0 && userTeam.finances.cash < offer.signingBonus;
+            return (
+              <div key={offer.id} className="bg-indigo-500/12 border border-indigo-400/45 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setInspectPlayer(p)}
+                    className="font-bold text-indigo-200 underline decoration-indigo-400/50 text-left"
+                  >
+                    [{p.position}] {p.name} ({p.age}세 · OVR {p.overall}) 복귀 결정
+                  </button>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-100 font-bold shrink-0">
+                    {offer.sourceLeague} {offer.source === 'posted' ? '포스팅 복귀' : '해외파 리턴'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-300 leading-snug">
+                  원소속 복귀(10%↓): <b className="text-emerald-300">연 {offer.offerSalary}억 · {offer.contractYears}년</b>
+                  {offer.signingBonus > 0 ? ` (계약금 ${offer.signingBonus}억)` : ' (계약금 없음)'}
+                  {' '}· FA 방출 시 기준가 {offer.marketSalary}억 (미결정 시 개막 시 자동 FA 방출)
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={cantPay || !onRespondOverseasReturn}
+                    onClick={() => onRespondOverseasReturn?.(offer.id, true)}
+                    className={`py-1.5 rounded-lg font-bold text-[10px] ${
+                      cantPay || !onRespondOverseasReturn
+                        ? 'bg-slate-800 text-slate-500'
+                        : 'bg-emerald-500 text-slate-950'
+                    }`}
+                  >
+                    {cantPay ? `계약금 부족 (${offer.signingBonus}억)` : '원소속팀 복귀 영입'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!onRespondOverseasReturn}
+                    onClick={() => onRespondOverseasReturn?.(offer.id, false)}
+                    className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                  >
+                    보류권 포기 · FA 방출
+                  </button>
+                </div>
+              </div>
+            );
+          })}
 
           {faComps.map((fc) => {
             const cands = fc.candidatePlayerIds

@@ -73,6 +73,7 @@ interface Props {
   onScoutIntlAmateurs: () => void;
   onSignIntlAmateur: (playerId: string) => void;
   onBidVipOverseas: (bidAmount: number) => void;
+  onRespondOverseasReturn?: (offerId: string, accept: boolean) => void;
   proUnlocked?: boolean;
   onOpenProStore?: () => void;
   onEditPlayerRatings?: (playerId: string, patch: PlayerRatingPatch) => void;
@@ -99,6 +100,7 @@ export const MarketTab: React.FC<Props> = ({
   onScoutIntlAmateurs,
   onSignIntlAmateur,
   onBidVipOverseas,
+  onRespondOverseasReturn,
   proUnlocked,
   onOpenProStore,
   onEditPlayerRatings,
@@ -735,6 +737,63 @@ export const MarketTab: React.FC<Props> = ({
               </div>
             );
           })()}
+          {(state.overseasReturnOffers?.length ?? 0) > 0 && (
+            <div className="bg-indigo-500/10 border border-indigo-400/45 rounded-xl p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-indigo-200">
+                  시즌 전 해외파 리턴 원소속 결정 ({state.overseasReturnOffers!.length}명)
+                </span>
+                <span className="text-[10px] text-indigo-300/90">미결정 시 개막과 함께 FA 방출</span>
+              </div>
+              {state.overseasReturnOffers!.map((offer) => {
+                const p = offer.player;
+                const cantPay = offer.signingBonus > 0 && userTeam.finances.cash < offer.signingBonus;
+                return (
+                  <div key={offer.id} className="bg-slate-950/75 border border-indigo-400/35 rounded-xl p-2.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInspectPlayer(p)}
+                        className="font-bold text-slate-100 underline decoration-indigo-400/50 text-left"
+                      >
+                        [{p.position}] {p.name} ({p.age}세 · OVR {p.overall})
+                      </button>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-indigo-500/25 text-indigo-200 font-bold shrink-0">
+                        {offer.sourceLeague} {offer.source === 'posted' ? '포스팅 복귀' : '리턴'}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-slate-300 leading-snug">
+                      원소속 복귀(10%↓): <b className="text-emerald-300">연 {offer.offerSalary}억 · {offer.contractYears}년</b>
+                      {offer.signingBonus > 0 ? ` (계약금 ${offer.signingBonus}억)` : ' (계약금 없음)'}
+                      <span className="text-slate-400"> · FA 방출 시 기준가 {offer.marketSalary}억</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={cantPay || !onRespondOverseasReturn}
+                        onClick={() => onRespondOverseasReturn?.(offer.id, true)}
+                        className={`py-1.5 rounded-lg font-bold text-[10px] ${
+                          cantPay || !onRespondOverseasReturn
+                            ? 'bg-slate-800 text-slate-500'
+                            : 'bg-emerald-500 text-slate-950'
+                        }`}
+                      >
+                        {cantPay ? `계약금 부족 (${offer.signingBonus}억)` : '원소속팀 복귀 영입'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!onRespondOverseasReturn}
+                        onClick={() => onRespondOverseasReturn?.(offer.id, false)}
+                        className="py-1.5 rounded-lg bg-slate-800 text-slate-200 font-bold text-[10px]"
+                      >
+                        보류권 포기 · FA 방출
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {state.faPool.length > 0 && (() => {
             const { candidates, rep } = getCuratedMarketHighlights(state, userTeam, 'fa');
             if (candidates.length === 0) return null;

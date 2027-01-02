@@ -55,6 +55,7 @@ import {
   respondCoachPoachOffer,
   respondContractDemand,
   respondPlayerDemand,
+  respondOverseasReturnOffer,
   respondPostingRequest,
   respondRetiredCoachOffer,
   retirePlayerNumber,
@@ -872,6 +873,12 @@ export default function App() {
                 playSound(approve ? 'deal' : 'alert');
                 commit(next, msg);
               }}
+              onRespondOverseasReturn={(offerId, accept) => {
+                const next = structuredClone(state);
+                const res = respondOverseasReturnOffer(next, offerId, accept);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
               onRetireNumber={(candId, customNumber) => {
                 const next = structuredClone(state);
                 const msg = retirePlayerNumber(next, candId, customNumber);
@@ -1675,6 +1682,12 @@ export default function App() {
                 playSound('win');
                 commit(next, '드래프트 추첨볼 로터리 완료!');
               }}
+              onRespondOverseasReturn={(offerId, accept) => {
+                const next = structuredClone(state);
+                const res = respondOverseasReturnOffer(next, offerId, accept);
+                playSound(res.ok ? 'deal' : 'alert');
+                commit(next, res.message);
+              }}
               onSignFA={(playerId, bidSalary, bidYears, compMode, extraUpfrontBonus) => {
                 const next = structuredClone(state);
                 const res = signFreeAgentWithComp(next, playerId, bidSalary, bidYears, compMode ?? 'cash', extraUpfrontBonus ?? 0);
@@ -2181,6 +2194,7 @@ export default function App() {
                   (state.retiredCoachOffers?.length ?? 0) +
                   (state.playerDemands?.length ?? 0) +
                   (state.postingRequests?.length ?? 0) +
+                  (state.overseasReturnOffers?.length ?? 0) +
                   (state.hofCandidates?.length ?? 0) +
                   (state.faCompOffers?.length ?? 0),
               },
@@ -2195,7 +2209,10 @@ export default function App() {
                 id: 'market',
                 label: '이적·드래',
                 icon: ArrowLeftRight,
-                badge: (state.incomingOffers?.length ?? 0) + (state.phase === 'offseason' && state.draftPool.length > 0 ? 1 : 0),
+                badge:
+                  (state.incomingOffers?.length ?? 0) +
+                  (state.overseasReturnOffers?.length ?? 0) +
+                  (state.phase === 'offseason' && state.draftPool.length > 0 ? 1 : 0),
               },
               { id: 'records', label: '순위·기록', icon: BarChart3, badge: 0 },
             ].map((item) => {

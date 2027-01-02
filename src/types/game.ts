@@ -224,6 +224,19 @@ export interface PostedOverseasPlayer {
   originTeamId: string;
 }
 
+export interface OverseasReturnOffer {
+  id: string;
+  year: number;
+  originTeamId: string;
+  player: Player;
+  source: 'posted' | 'returnee';
+  sourceLeague: 'MLB' | 'NPB' | 'MiLB';
+  offerSalary: number; // 원소속 10% 할인 연봉 (억)
+  marketSalary: number; // FA 방출 시 기준 연봉 (억)
+  contractYears: number; // 포스팅 복귀 2년 / 일반 리턴 3년
+  signingBonus: number; // 포스팅 복귀 0 / 일반 리턴 calcSigningBonus
+}
+
 export interface RetiredNumberEntry {
   id: string;
   teamId: string;
@@ -835,6 +848,7 @@ export interface GameState {
   regionalPickUsed?: boolean; // 올해 연고지 1차 지명 완료 여부
   postingRequests?: PostingRequest[];
   postedPlayers?: PostedOverseasPlayer[];
+  overseasReturnOffers?: OverseasReturnOffer[];
   hofCandidates?: HofCandidate[];
   faCompOffers?: FaCompOffer[];
   allTimeRecords?: LeagueAllTimeRecords;

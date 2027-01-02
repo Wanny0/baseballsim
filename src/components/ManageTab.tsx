@@ -32,6 +32,7 @@ import {
   YOUTH_ACADEMY_COSTS,
   businessUpgradeCost,
   calcPayrollAndTax,
+  calcScaledTrainingRange,
   formatCash,
   formatPersonalityGrade,
   getClubReputation,
@@ -988,6 +989,7 @@ export const ManageTab: React.FC<Props> = ({
             </div>
             <div className="text-[10px] text-slate-400">
               상승폭 <b className="text-emerald-300">+{trainProfile.minGain}~{trainProfile.maxGain}</b> · 상한 <b className="text-slate-200">{trainProfile.statCap}</b>
+              <span className="text-amber-200/90"> (70↑ 50% · 80↑ 25% · 90↑ 15% 체감)</span>
               {trainProfile.hasFacilityBonus ? ' (시설 보너스 적용중)' : ''} · 트레이닝·안티에이징·퓨처스 돔·2군 시설 향상 시 증가
             </div>
             {(() => {
@@ -1242,6 +1244,7 @@ export const ManageTab: React.FC<Props> = ({
               심리 상담·멘탈 코칭 투자로 소심·게으름·비즈니스 성향을 직접 교정합니다. (회당{' '}
               <b className="text-fuchsia-200">+{mentalProfile.minGain}~{mentalProfile.maxGain}</b> 상승 · 상한{' '}
               <b className="text-slate-200">{mentalProfile.maxCap}</b> · 사기 +{mentalProfile.moraleGain})
+              <span className="text-amber-200/90"> · 70↑ 50% / 80↑ 25% / 90↑ 15%</span>
               <br />
               트레이닝·안티에이징·편의/박물관 시설 향상 시 횟수·상승폭 증가
               {mentalProfile.hasFacilityBonus ? ' (시설 보너스 적용중)' : ''}
@@ -1282,6 +1285,7 @@ export const ManageTab: React.FC<Props> = ({
                       const maxed = tr.val >= mentalProfile.maxCap - 3;
                       const limitHit = mentalUsed >= mentalProfile.maxPerYear;
                       const canCare = !maxed && !limitHit && userTeam.finances.cash >= cost;
+                      const sc = calcScaledTrainingRange(tr.val, mentalProfile.minGain, mentalProfile.maxGain);
                       return (
                         <button
                           key={tr.id}
@@ -1296,6 +1300,9 @@ export const ManageTab: React.FC<Props> = ({
                         >
                           <div className="text-[10px] font-bold">{tr.label}</div>
                           <div className="text-[9px] text-slate-300 mt-0.5">{tr.grade} ({tr.val})</div>
+                          <div className="text-[9px] text-emerald-300 mt-0.5">
+                            {maxed ? '-' : `+${sc.min}~${sc.max}${sc.mult < 1 ? ` (${sc.pctLabel})` : ''}`}
+                          </div>
                           <div className="text-[9px] text-fuchsia-300 font-bold mt-0.5">{maxed ? 'MAX' : `${cost}억`}</div>
                         </button>
                       );

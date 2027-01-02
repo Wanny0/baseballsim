@@ -6,6 +6,7 @@ import {
   SPECIAL_TRAINING_POS_COST,
   SPECIAL_TRAINING_POT_COST,
   SPECIAL_TRAINING_STAT_COST,
+  calcScaledTrainingRange,
   displayScoutPotential,
   formatCash,
   formatIP,
@@ -580,11 +581,26 @@ export const PlayerModal: React.FC<Props> = ({
                   )}
                 </div>
 
-                {activeCarePanel === 'training' && onSpecialTraining && (
+                {activeCarePanel === 'training' && onSpecialTraining && (() => {
+                  const getStatVal = (id: string) =>
+                    player.isPitcher && player.pitcher
+                      ? (player.pitcher[id as 'stuff' | 'control' | 'breaking' | 'stamina'] ?? 50)
+                      : player.batter
+                      ? (player.batter[id as 'contact' | 'power' | 'eye' | 'speed' | 'defense'] ?? 50)
+                      : 50;
+                  const curStatVal = effMode === 'potential' ? player.potential : getStatVal(effTarget);
+                  const scaled =
+                    effMode === 'potential'
+                      ? calcScaledTrainingRange(curStatVal, 2, 4)
+                      : calcScaledTrainingRange(curStatVal, trainProfile.minGain, trainProfile.maxGain);
+                  return (
                   <div className="bg-slate-900/90 border border-emerald-500/35 rounded-xl p-2.5 space-y-2 text-xs">
-                    <div className="flex items-center justify-between text-[10px]">
+                    <div className="flex items-center justify-between text-[10px] gap-1 flex-wrap">
                       <span className="font-bold text-emerald-300">
-                        상승폭 +{trainProfile.minGain}~{trainProfile.maxGain} · 상한 {trainProfile.statCap}
+                        {effMode === 'stat' || effMode === 'potential'
+                          ? `예상 +${scaled.min}~${scaled.max} (현재 ${curStatVal} · 효율 ${scaled.pctLabel})`
+                          : `상승폭 +${trainProfile.minGain}~${trainProfile.maxGain}`}
+                        {effMode === 'stat' ? ` · 상한 ${trainProfile.statCap}` : ''}
                       </span>
                       <span className="text-slate-400">보유 {formatCash(cash, 1)}</span>
                     </div>
@@ -752,7 +768,8 @@ export const PlayerModal: React.FC<Props> = ({
                         : `특훈 실행 (${trainCost}억)`}
                     </button>
                   </div>
-                )}
+                  );
+                })()}
 
                 {activeCarePanel === 'mental' && onMentalCare && (
                   <div className="bg-slate-900/90 border border-fuchsia-500/35 rounded-xl p-2.5 space-y-2 text-xs">
@@ -772,6 +789,7 @@ export const PlayerModal: React.FC<Props> = ({
                         const maxed = tr.val >= mentalProfile.maxCap - 3;
                         const limitHit = mentalUsed >= mentalProfile.maxPerYear;
                         const canCare = !maxed && !limitHit && cash >= cost;
+                        const sc = calcScaledTrainingRange(tr.val, mentalProfile.minGain, mentalProfile.maxGain);
                         return (
                           <button
                             key={tr.id}
@@ -786,6 +804,9 @@ export const PlayerModal: React.FC<Props> = ({
                           >
                             <div className="text-[10px] font-bold">{tr.label}</div>
                             <div className="text-[9px] text-slate-300 mt-0.5">{tr.grade} ({tr.val})</div>
+                            <div className="text-[9px] text-emerald-300 mt-0.5">
+                              {maxed ? '-' : `+${sc.min}~${sc.max}${sc.mult < 1 ? ` (${sc.pctLabel})` : ''}`}
+                            </div>
                             <div className="text-[9px] text-fuchsia-300 font-bold mt-0.5">
                               {maxed ? 'MAX' : limitHit ? '한도' : `${cost}억`}
                             </div>

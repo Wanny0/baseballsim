@@ -354,6 +354,25 @@ export function getMentalCareProfile(
   };
 }
 
+/** 특훈/멘탈케어 현재 능력치 구간별 상승 효율 (<70: 100%, 70~: 50%, 80~: 25%, 90~: 15%) */
+export function getTrainingDiminishingFactor(currentValue: number): { mult: number; pctLabel: string } {
+  if (currentValue >= 90) return { mult: 0.15, pctLabel: '15%' };
+  if (currentValue >= 80) return { mult: 0.25, pctLabel: '25%' };
+  if (currentValue >= 70) return { mult: 0.5, pctLabel: '50%' };
+  return { mult: 1.0, pctLabel: '100%' };
+}
+
+export function calcScaledTrainingRange(
+  currentValue: number,
+  minGain: number,
+  maxGain: number,
+): { min: number; max: number; mult: number; pctLabel: string } {
+  const { mult, pctLabel } = getTrainingDiminishingFactor(currentValue);
+  const min = Math.max(1, Math.round(minGain * mult));
+  const max = Math.max(min, Math.round(maxGain * mult));
+  return { min, max, mult, pctLabel };
+}
+
 export function getStadiumCapacity(f: Facilities): number {
   const lv = clamp(f.stadiumLevel, 1, 10);
   const base = lv <= 5 ? 12000 + (lv - 1) * 4500 : 30000 + (lv - 5) * 11200;
@@ -5898,7 +5917,8 @@ export function applySpecialTraining(
     if (p.potential >= 99 && p.peakAge >= 34) {
       return { ok: false, message: `${p.name} 선수는 이미 잠재력/전성기 상한에 도달했습니다.` };
     }
-    const potInc = randInt(2, 4);
+    const scaled = calcScaledTrainingRange(p.potential, 2, 4);
+    const potInc = randInt(scaled.min, scaled.max);
     const prevPot = p.potential;
     p.potential = clamp(p.potential + potInc, p.overall, 99);
     let peakNote = '';
@@ -5906,21 +5926,31 @@ export function applySpecialTraining(
       p.peakAge += 1;
       peakNote = ` · 전성기 +1세(${p.peakAge}세)`;
     }
-    detail = `잠재력 돌파 ${prevPot}→${p.potential}${peakNote}`;
+    const effNote = scaled.mult < 1 ? ` · 효율 ${scaled.pctLabel}` : '';
+    detail = `잠재력 돌파 ${prevPot}→${p.potential} (+${p.potential - prevPot}${effNote})${peakNote}`;
   } else if (mode === 'stat') {
-    const inc = randInt(profile.minGain, profile.maxGain);
     if (p.isPitcher && p.pitcher) {
       const valid: Record<string, string> = { stuff: '구위', control: '제구', breaking: '변화', stamina: '체력' };
       if (!(target in valid)) return { ok: false, message: '올바른 투수 능력치를 선택하세요.' };
       const key = target as 'stuff' | 'control' | 'breaking' | 'stamina';
-      p.pitcher[key] = clamp(p.pitcher[key] + inc, 25, profile.statCap);
-      detail = `${valid[key]} +${inc}`;
+      const curVal = p.pitcher[key];
+      const scaled = calcScaledTrainingRange(curVal, profile.minGain, profile.maxGain);
+      const inc = randInt(scaled.min, scaled.max);
+      const afterVal = clamp(curVal + inc, 25, Math.max(curVal, profile.statCap));
+      p.pitcher[key] = afterVal;
+      const effNote = scaled.mult < 1 ? ` · 효율 ${scaled.pctLabel}` : '';
+      detail = `${valid[key]} ${curVal}→${afterVal} (+${afterVal - curVal}${effNote})`;
     } else if (!p.isPitcher && p.batter) {
       const valid: Record<string, string> = { contact: '컨택', power: '파워', eye: '선구', speed: '주력', defense: '수비' };
       if (!(target in valid)) return { ok: false, message: '올바른 타자 능력치를 선택하세요.' };
       const key = target as 'contact' | 'power' | 'eye' | 'speed' | 'defense';
-      p.batter[key] = clamp(p.batter[key] + inc, 25, profile.statCap);
-      detail = `${valid[key]} +${inc}`;
+      const curVal = p.batter[key];
+      const scaled = calcScaledTrainingRange(curVal, profile.minGain, profile.maxGain);
+      const inc = randInt(scaled.min, scaled.max);
+      const afterVal = clamp(curVal + inc, 25, Math.max(curVal, profile.statCap));
+      p.batter[key] = afterVal;
+      const effNote = scaled.mult < 1 ? ` · 효율 ${scaled.pctLabel}` : '';
+      detail = `${valid[key]} ${curVal}→${afterVal} (+${afterVal - curVal}${effNote})`;
     } else {
       return { ok: false, message: '특훈 가능한 능력치가 없습니다.' };
     }
@@ -8577,7 +8607,8 @@ export function applyMentalCare(
   const gradeKey = trait === 'workEthic' ? 'ethic' : trait;
   const beforeVal = p.personality[trait];
   const beforeGrade = formatPersonalityGrade(p)[gradeKey];
-  const gain = randInt(profile.minGain, profile.maxGain);
+  const scaled = calcScaledTrainingRange(beforeVal, profile.minGain, profile.maxGain);
+  const gain = randInt(scaled.min, scaled.max);
   const afterVal = clamp(beforeVal + gain, 1, profile.maxCap);
   p.personality[trait] = afterVal;
   const afterGrade = formatPersonalityGrade(p)[gradeKey];
@@ -8591,7 +8622,8 @@ export function applyMentalCare(
   userTeam.mentalCareCount = used + 1;
 
   const traitKor = trait === 'clutch' ? '강심장/소심' : trait === 'workEthic' ? '성실도' : '충성도';
-  const msg = `[멘탈 케어] ${p.name} ${traitKor}: ${beforeGrade}(${beforeVal}) → ${afterGrade}(${afterVal}) · 사기 +${profile.moraleGain} (-${cost}억, ${used + 1}/${profile.maxPerYear})`;
+  const effNote = scaled.mult < 1 ? ` · 효율 ${scaled.pctLabel}` : '';
+  const msg = `[멘탈 케어] ${p.name} ${traitKor}: ${beforeGrade}(${beforeVal}) → ${afterGrade}(${afterVal}) (+${afterVal - beforeVal}${effNote}) · 사기 +${profile.moraleGain} (-${cost}억, ${used + 1}/${profile.maxPerYear})`;
   state.notifications.unshift({ id: uid('n'), day: state.day, text: msg, type: 'good' });
   return { ok: true, message: msg };
 }

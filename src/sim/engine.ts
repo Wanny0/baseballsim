@@ -766,6 +766,14 @@ export function sanitizeGameState(state: GameState): GameState {
       const reg = REGIONS.find((r) => r.id === tm.regionId) ?? REGIONS[0];
       tm.fanInterest = Math.round(clamp(reg.baseballInterest * 50 + (tm.fanLoyalty - 50) * 0.35, 22, 92));
     }
+    if (!tm.isUser) {
+      const l1P = state.players.filter((p) => p.teamId === tm.id && p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0).length;
+      const l1B = state.players.filter((p) => p.teamId === tm.id && !p.isPitcher && p.rosterLevel === 1 && p.injuryDays === 0).length;
+      const closerOverlap = Boolean(tm.closerId && (tm.rotationIds ?? []).includes(tm.closerId));
+      if (l1P < 10 || l1B < 12 || (tm.rotationIds?.length ?? 0) < 4 || closerOverlap) {
+        balanceAiFirstTeamRoster(tm, state.players);
+      }
+    }
   }
   const userTeam = state.teams.find((t) => t.id === state.userTeamId);
   if (userTeam) {
@@ -1024,19 +1032,41 @@ export function getTeamStarter(team: Team, players: Player[], gameNum: number): 
   const rot = team.rotationIds
     .map((id) => byId.get(id))
     .filter((p): p is Player => Boolean(p && p.teamId === team.id && p.isPitcher && p.injuryDays === 0));
+  if (rot.length < 3) {
+    const usedIds = new Set(rot.map((p) => p.id));
+    const extras = players
+      .filter((p) => p.teamId === team.id && p.isPitcher && p.injuryDays === 0 && !usedIds.has(p.id))
+      .sort(
+        (a, b) =>
+          (b.rosterLevel === 1 ? 10 : 0) +
+          (b.position === 'SP' ? 8 : 0) -
+          b.fatigue * 0.25 +
+          b.overall * 0.2 -
+          ((a.rosterLevel === 1 ? 10 : 0) + (a.position === 'SP' ? 8 : 0) - a.fatigue * 0.25 + a.overall * 0.2),
+      );
+    for (const ex of extras) {
+      if (rot.length >= 5) break;
+      rot.push(ex);
+    }
+  }
   if (rot.length > 0) return rot[gameNum % rot.length];
   return players.find((p) => p.teamId === team.id && p.isPitcher && p.injuryDays === 0) ?? null;
 }
 
 export function getTeamRelievers(team: Team, players: Player[], starterId: string | null): Player[] {
   const rotSet = new Set(team.rotationIds);
+  const byRest = (a: Player, b: Player) => a.fatigue - b.fatigue || b.overall - a.overall;
   const bullpen = players.filter(
     (p) => p.teamId === team.id && p.isPitcher && p.id !== starterId && p.injuryDays === 0 && p.rosterLevel === 1 && !rotSet.has(p.id),
   );
-  if (bullpen.length > 0) return bullpen.sort((a, b) => a.fatigue - b.fatigue || b.overall - a.overall);
+  if (bullpen.length > 0) return bullpen.sort(byRest);
+  const l1Any = players.filter(
+    (p) => p.teamId === team.id && p.isPitcher && p.id !== starterId && p.injuryDays === 0 && p.rosterLevel === 1,
+  );
+  if (l1Any.length > 0) return l1Any.sort(byRest);
   return players
-    .filter((p) => p.teamId === team.id && p.isPitcher && p.id !== starterId && p.injuryDays === 0 && p.rosterLevel === 1)
-    .sort((a, b) => a.fatigue - b.fatigue || b.overall - a.overall);
+    .filter((p) => p.teamId === team.id && p.isPitcher && p.id !== starterId && p.injuryDays === 0)
+    .sort(byRest);
 }
 
 function pickBullpenPitcher(
@@ -1414,8 +1444,8 @@ export function simulateMatch(
   const aRelievers = getTeamRelievers(away, players, aStarter?.id ?? null);
   const hCloser = home.closerId ? players.find((p) => p.id === home.closerId && p.teamId === home.id && p.injuryDays === 0) : undefined;
   const aCloser = away.closerId ? players.find((p) => p.id === away.closerId && p.teamId === away.id && p.injuryDays === 0) : undefined;
-  let hCloserUsed = false;
-  let aCloserUsed = false;
+  let hCloserUsed = Boolean(hCloser && hStarter && hCloser.id === hStarter.id);
+  let aCloserUsed = Boolean(aCloser && aStarter && aCloser.id === aStarter.id);
 
   const hStratBase = getEffectiveStrategy(home);
   const aStratBase = getEffectiveStrategy(away);
@@ -1641,7 +1671,7 @@ export function simulateMatch(
       ((inning >= 6 && (hCurrentOuts >= hHookOuts || hPitchCount >= getMaxPitches(hCurrentP, true))) ||
         (inning >= 4 && (hApps.get(hCurrentP?.id ?? '')?.runs ?? 0) >= 5));
     const hRelieverDone = hCurrentP !== hStarter && (hCurrentOuts >= (inning >= 9 ? 3 : 4) || hPitchCount >= getMaxPitches(hCurrentP, false));
-    if (inning >= 9 && hScore > aScore && hScore - aScore <= 3 && hCloser && !hCloserUsed) {
+    if (inning >= 9 && hScore > aScore && hScore - aScore <= 3 && hCloser && !hCloserUsed && !hUsedPitchers.has(hCloser.id)) {
       hCurrentP = hCloser;
       hCloserUsed = true;
       hCurrentOuts = 0;
@@ -1652,7 +1682,7 @@ export function simulateMatch(
       pushPlay(inning, 'top', outs, bases, '-', hCurrentP.name, 'PITCH_CHANGE', 0, `${home.branding.shortName} 마무리 ${hCurrentP.name} 등판!`, 'key');
     } else if (hStarterDone || hRelieverDone) {
       const nextP = pickBullpenPitcher(hRelievers, hCloser, hUsedPitchers, inning, hScore - aScore);
-      if (nextP) {
+      if (nextP && !hUsedPitchers.has(nextP.id)) {
         hCurrentP = nextP;
         if (nextP.id === hCloser?.id) hCloserUsed = true;
         hCurrentOuts = 0;
@@ -1668,7 +1698,7 @@ export function simulateMatch(
       const hLimit = getMaxPitches(hCurrentP, hCurrentP === hStarter);
       if (hPitchCount >= hLimit || (aScore - inningStartAway >= 3 && hCurrentOuts >= 1)) {
         const nextP = pickBullpenPitcher(hRelievers, hCloser, hUsedPitchers, inning, hScore - aScore);
-        if (nextP) {
+        if (nextP && !hUsedPitchers.has(nextP.id)) {
           hCurrentP = nextP;
           if (nextP.id === hCloser?.id) hCloserUsed = true;
           hCurrentOuts = 0;
@@ -1864,7 +1894,7 @@ export function simulateMatch(
       ((inning >= 6 && (aCurrentOuts >= aHookOuts || aPitchCount >= getMaxPitches(aCurrentP, true))) ||
         (inning >= 4 && (aApps.get(aCurrentP?.id ?? '')?.runs ?? 0) >= 5));
     const aRelieverDone = aCurrentP !== aStarter && (aCurrentOuts >= (inning >= 9 ? 3 : 4) || aPitchCount >= getMaxPitches(aCurrentP, false));
-    if (inning >= 9 && aScore > hScore && aScore - hScore <= 3 && aCloser && !aCloserUsed) {
+    if (inning >= 9 && aScore > hScore && aScore - hScore <= 3 && aCloser && !aCloserUsed && !aUsedPitchers.has(aCloser.id)) {
       aCurrentP = aCloser;
       aCloserUsed = true;
       aCurrentOuts = 0;
@@ -1875,7 +1905,7 @@ export function simulateMatch(
       pushPlay(inning, 'bot', outs, bases, '-', aCurrentP.name, 'PITCH_CHANGE', 0, `${away.branding.shortName} 마무리 ${aCurrentP.name} 등판!`, 'key');
     } else if (aStarterDone || aRelieverDone) {
       const nextP = pickBullpenPitcher(aRelievers, aCloser, aUsedPitchers, inning, aScore - hScore);
-      if (nextP) {
+      if (nextP && !aUsedPitchers.has(nextP.id)) {
         aCurrentP = nextP;
         if (nextP.id === aCloser?.id) aCloserUsed = true;
         aCurrentOuts = 0;
@@ -1890,7 +1920,7 @@ export function simulateMatch(
       const aLimit = getMaxPitches(aCurrentP, aCurrentP === aStarter);
       if (aPitchCount >= aLimit || (hScore - inningStartHome >= 3 && aCurrentOuts >= 1)) {
         const nextP = pickBullpenPitcher(aRelievers, aCloser, aUsedPitchers, inning, aScore - hScore);
-        if (nextP) {
+        if (nextP && !aUsedPitchers.has(nextP.id)) {
           aCurrentP = nextP;
           if (nextP.id === aCloser?.id) aCloserUsed = true;
           aCurrentOuts = 0;
@@ -4066,6 +4096,83 @@ function finalizeSeason(state: GameState, ks: PostseasonSeries): void {
   });
 }
 
+/** AI 1군 로스터를 타자 15명 · 투수 13명(총 28명, 부상자 제외)으로 자동 균형 보충/조정 */
+function balanceAiFirstTeamRoster(team: Team, players: Player[], preferRested = false): void {
+  const tp = players.filter((p) => p.teamId === team.id);
+  const byCallupPriority = (a: Player, b: Player) => {
+    if (preferRested) {
+      const aRest = a.fatigue < 75 ? 12 : 0;
+      const bRest = b.fatigue < 75 ? 12 : 0;
+      return (b.overall + bRest - b.fatigue * 0.12) - (a.overall + aRest - a.fatigue * 0.12);
+    }
+    return b.overall - a.overall;
+  };
+
+  // 1) 부상 1군 선수를 건강한 2군 선수가 있으면 우선 말소
+  for (const p of tp) {
+    if (p.rosterLevel === 1 && p.injuryDays > 0) {
+      const hasHealthySub = tp.some((x) => x.rosterLevel === 2 && x.injuryDays === 0 && x.isPitcher === p.isPitcher);
+      if (hasHealthySub) p.rosterLevel = 2;
+    }
+  }
+
+  // 2) 1군 타자 15명까지 보충 (미커버 수비 포지션 우선)
+  const defPositions: Position[] = ['C', 'SS', 'CF', '2B', '3B', '1B', 'LF', 'RF'];
+  let l1Bats = tp.filter((p) => p.rosterLevel === 1 && !p.isPitcher && p.injuryDays === 0);
+  while (l1Bats.length < 15) {
+    const cands = tp.filter((p) => p.rosterLevel === 2 && !p.isPitcher && p.injuryDays === 0);
+    if (cands.length === 0) break;
+    const covered = new Set(l1Bats.map((p) => p.primaryPosition ?? p.position));
+    const missingPos = defPositions.find((pos) => !covered.has(pos));
+    const pickBat =
+      (missingPos
+        ? [...cands].filter((p) => (p.primaryPosition ?? p.position) === missingPos).sort(byCallupPriority)[0]
+        : undefined) ?? [...cands].sort(byCallupPriority)[0];
+    if (!pickBat) break;
+    pickBat.rosterLevel = 1;
+    l1Bats.push(pickBat);
+  }
+
+  // 3) 1군 투수 13명까지 보충 (SP 최소 5명 우선 확보)
+  let l1Pits = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher && p.injuryDays === 0);
+  while (l1Pits.length < 13) {
+    const cands = tp.filter((p) => p.rosterLevel === 2 && p.isPitcher && p.injuryDays === 0);
+    if (cands.length === 0) break;
+    const spCount = l1Pits.filter((p) => p.position === 'SP').length;
+    const pickPit =
+      (spCount < 5 ? [...cands].filter((p) => p.position === 'SP').sort(byCallupPriority)[0] : undefined) ??
+      [...cands].sort(byCallupPriority)[0];
+    if (!pickPit) break;
+    pickPit.rosterLevel = 1;
+    l1Pits.push(pickPit);
+  }
+
+  // 4) 과잉 1군 인원 말소 (타자 15 / 투수 13 / 총 28 유지)
+  const trimGroup = (isPit: boolean, maxCount: number) => {
+    const grp = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit).sort((a, b) => a.overall - b.overall);
+    let over = grp.length - maxCount;
+    for (const p of grp) {
+      if (over <= 0) break;
+      if (!p.isForeign || p.injuryDays > 0) {
+        p.rosterLevel = 2;
+        over -= 1;
+      }
+    }
+  };
+  trimGroup(false, 15);
+  trimGroup(true, 13);
+  const level1 = tp.filter((p) => p.rosterLevel === 1).sort((a, b) => a.overall - b.overall);
+  let overflow = level1.length - 28;
+  for (let i = 0; i < level1.length && overflow > 0; i++) {
+    if (!level1[i].isForeign || level1[i].injuryDays > 0) {
+      level1[i].rosterLevel = 2;
+      overflow -= 1;
+    }
+  }
+
+  autoSetLineupAndRotation(team, players);
+}
+
 export function repairAiRosters(state: GameState): void {
   const minPos: Position[] = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'SP', 'SP', 'SP', 'SP', 'SP', 'RP', 'RP', 'RP', 'RP'];
   for (const t of state.teams) {
@@ -4178,29 +4285,7 @@ export function repairAiRosters(state: GameState): void {
         });
       }
     }
-    // Keep AI 1st team balanced at max 28 players (15 batters / 13 pitchers)
-    const trimGroup = (isPit: boolean, maxCount: number) => {
-      const grp = tp.filter((p) => p.rosterLevel === 1 && p.isPitcher === isPit).sort((a, b) => a.overall - b.overall);
-      let over = grp.length - maxCount;
-      for (const p of grp) {
-        if (over <= 0) break;
-        if (!p.isForeign) {
-          p.rosterLevel = 2;
-          over -= 1;
-        }
-      }
-    };
-    trimGroup(false, 15);
-    trimGroup(true, 13);
-    const level1 = tp.filter((p) => p.rosterLevel === 1).sort((a, b) => a.overall - b.overall);
-    let overflow = level1.length - 28;
-    for (let i = 0; i < level1.length && overflow > 0; i++) {
-      if (!level1[i].isForeign) {
-        level1[i].rosterLevel = 2;
-        overflow -= 1;
-      }
-    }
-    autoSetLineupAndRotation(t, state.players);
+    balanceAiFirstTeamRoster(t, state.players);
   }
 }
 
@@ -6087,7 +6172,21 @@ export function manageAiRostersInSeason(state: GameState): void {
         }
       }
     }
-    autoSetLineupAndRotation(t, state.players);
+    // Emergency depth guard: if total healthy pitchers fall below 9, add call-up depth RPs up to 10
+    let healthyPitCount = state.players.filter((p) => p.teamId === t.id && p.isPitcher && p.injuryDays === 0).length;
+    while (healthyPitCount < 10) {
+      const repl = generatePlayer({
+        teamId: t.id,
+        position: 'RP',
+        age: randInt(21, 27),
+        meanOvr: 50,
+        rosterLevel: 1,
+        salary: 0.4,
+      });
+      state.players.push(repl);
+      healthyPitCount += 1;
+    }
+    balanceAiFirstTeamRoster(t, state.players, true);
   }
 }
 

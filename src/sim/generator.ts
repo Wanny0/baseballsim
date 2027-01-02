@@ -1434,18 +1434,28 @@ export function autoSetLineupAndRotation(team: Team, players: Player[]): void {
     team.lineupIds = assigned.map((p) => p.id);
   }
 
-  const spPool = teamPlayers.filter((p) => p.isPitcher && p.position === 'SP');
-  const anyPitchers = teamPlayers.filter((p) => p.isPitcher);
-  const rpPool = teamPlayers.filter((p) => p.isPitcher && p.position === 'RP');
+  const l1Pitchers = teamPlayers.filter((p) => p.isPitcher);
+  const allHealthyPitchers = allTeamPlayers.filter((p) => p.isPitcher);
+  const pPool = l1Pitchers.length >= 6 ? l1Pitchers : allHealthyPitchers;
+  const spPool = pPool.filter((p) => p.position === 'SP');
   const chosenSP = [...spPool].sort((a, b) => b.overall - a.overall).slice(0, 5);
   if (chosenSP.length < 5) {
-    for (const p of [...anyPitchers].sort((a, b) => b.overall - a.overall)) {
+    const rest = [...pPool]
+      .filter((p) => !chosenSP.some((x) => x.id === p.id))
+      .sort((a, b) => (b.pitcher?.stamina ?? 55) * 0.4 + b.overall - ((a.pitcher?.stamina ?? 55) * 0.4 + a.overall));
+    for (const p of rest) {
       if (chosenSP.length >= 5) break;
-      if (!chosenSP.find((x) => x.id === p.id)) chosenSP.push(p);
+      chosenSP.push(p);
     }
   }
   team.rotationIds = chosenSP.map((p) => p.id);
-  const bestRP = [...rpPool].sort((a, b) => b.overall - a.overall)[0] ?? anyPitchers[0] ?? null;
+  const rotSet = new Set(team.rotationIds);
+  const nonRot = pPool.filter((p) => !rotSet.has(p.id));
+  const nonRotRp = nonRot.filter((p) => p.position === 'RP');
+  const bestRP =
+    [...nonRotRp].sort((a, b) => b.overall - a.overall)[0] ??
+    [...nonRot].sort((a, b) => b.overall - a.overall)[0] ??
+    null;
   team.closerId = bestRP ? bestRP.id : null;
 }
 
@@ -1533,9 +1543,15 @@ export function preserveAndPatchLineupAndRotation(team: Team, players: Player[])
   }
   team.rotationIds = nextRot.filter(Boolean);
 
-  // 3) Preserve closer if valid
+  // 3) Preserve closer if valid and not in rotation
   const curCloser = team.closerId ? byId.get(team.closerId) : undefined;
-  if (!curCloser || !curCloser.isPitcher || curCloser.injuryDays > 0 || (curCloser.rosterLevel !== 1 && healthyL1Pitchers.length >= 6)) {
+  if (
+    !curCloser ||
+    !curCloser.isPitcher ||
+    curCloser.injuryDays > 0 ||
+    usedPit.has(curCloser.id) ||
+    (curCloser.rosterLevel !== 1 && healthyL1Pitchers.length >= 6)
+  ) {
     const bestRP = pPool
       .filter((p) => !usedPit.has(p.id))
       .sort((a, b) => b.overall - a.overall)[0];
